@@ -1,3 +1,6 @@
+# Local library exports and derived data (personal)
+data/
+
 # Logs
 logs
 *.log

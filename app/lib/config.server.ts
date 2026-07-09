@@ -3,7 +3,12 @@ export function databasePath(): string {
 }
 
 export function sessionSecret(): string {
-  return process.env.SESSION_SECRET ?? "dev-secret-change-me";
+  const s = process.env.SESSION_SECRET;
+  if (s) return s;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET must be set in production");
+  }
+  return "dev-secret-change-me";
 }
 
 export function passwordHash(): string {

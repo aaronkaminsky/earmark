@@ -1,0 +1,24 @@
+import type { MetadataProvider, WorkCandidate } from "./types";
+
+const incrementalists: WorkCandidate = {
+  provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
+  authors: ["Steven Brust", "Skyler White"], firstPublicationYear: 2013,
+  isbns: ["9780765334220", "0765334224"],
+};
+const duneBooks: WorkCandidate[] = [
+  { provider: "fixture", externalId: "F-D1", title: "Dune", authors: ["Frank Herbert"], isbns: [], seriesName: "Dune Chronicles", seriesPosition: 1 },
+  { provider: "fixture", externalId: "F-D2", title: "Dune Messiah", authors: ["Frank Herbert"], isbns: [], seriesName: "Dune Chronicles", seriesPosition: 2 },
+  { provider: "fixture", externalId: "F-D3", title: "Children of Dune", authors: ["Frank Herbert"], isbns: [], seriesName: "Dune Chronicles", seriesPosition: 3 },
+];
+
+export function fixtureProvider(): MetadataProvider {
+  return {
+    name: "fixture",
+    async searchWorks({ title }) {
+      return title.toLowerCase().includes("dune") ? duneBooks : [];
+    },
+    async lookupByIsbn(isbn) {
+      return incrementalists.isbns.includes(isbn) ? incrementalists : null;
+    },
+  };
+}

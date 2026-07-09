@@ -1,0 +1,31 @@
+export function parseSjplTitle(raw: string): string {
+  const cut = raw.split(" / ")[0];
+  return cut.replace(/[\s./]+$/u, "").trim();
+}
+
+export function normalizeCreatorName(raw: string): string {
+  const parts = raw
+    .replace(/[.,\s]+$/u, "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p && !/^\d{4}\s*-?\s*(\d{4})?\.?$/.test(p));
+  const [last, first] = parts;
+  if (!first) return last ?? "";
+  return `${first} ${last}`.replace(/\s+/g, " ").trim();
+}
+
+export function cleanIsbn(raw: string): string | null {
+  const digits = raw.replace(/[^0-9Xx]/g, "");
+  if (digits.length === 13 || digits.length === 10) return digits.toUpperCase();
+  return null;
+}
+
+export function matchKey(title: string, author?: string): string {
+  const norm = (s: string) =>
+    s.toLowerCase()
+      .replace(/^(the|a|an)\s+/u, "")
+      .replace(/[^\p{L}\p{N}\s]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  return author ? `${norm(title)}|${norm(author)}` : `${norm(title)}|`;
+}

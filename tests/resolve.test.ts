@@ -1,0 +1,53 @@
+import { expect, test } from "vitest";
+import { resolveSjplRecord, type SjplRecord } from "../app/lib/resolve.server";
+import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
+
+const dune: WorkCandidate = {
+  provider: "fake", externalId: "W1", title: "Dune", authors: ["Frank Herbert"], isbns: [],
+};
+const duneMessiah: WorkCandidate = { ...dune, externalId: "W2", title: "Dune Messiah" };
+
+function fake(overrides: Partial<MetadataProvider>): MetadataProvider {
+  return {
+    name: "fake",
+    searchWorks: async () => [],
+    lookupByIsbn: async () => null,
+    ...overrides,
+  };
+}
+
+const rec = (r: Partial<SjplRecord>): SjplRecord =>
+  ({ title: null, authors: [], isbns: [], series: [], ...r });
+
+test("ISBN hit wins", async () => {
+  const p = fake({ lookupByIsbn: async () => dune });
+  const r = await resolveSjplRecord(rec({ title: "Dune / Frank Herbert.", isbns: ["9780441013593."] }), [p]);
+  expect(r).toMatchObject({ kind: "auto", method: "isbn" });
+});
+
+test("exact title+author match is auto", async () => {
+  const p = fake({ searchWorks: async () => [duneMessiah, dune] });
+  const r = await resolveSjplRecord(
+    rec({ title: "Dune / Frank Herbert.", authors: ["Herbert, Frank."] }), [p]);
+  expect(r).toMatchObject({ kind: "auto", method: "title_author", candidate: { externalId: "W1" } });
+});
+
+test("near matches go to needs_review", async () => {
+  const p = fake({ searchWorks: async () => [duneMessiah] });
+  const r = await resolveSjplRecord(rec({ title: "Dune / F. H.", authors: ["Herbert, Frank."] }), [p]);
+  expect(r.kind).toBe("needs_review");
+});
+
+test("provider errors degrade to unresolved, never throw", async () => {
+  const p = fake({
+    searchWorks: async () => { throw new Error("boom"); },
+    lookupByIsbn: async () => { throw new Error("boom"); },
+  });
+  const r = await resolveSjplRecord(rec({ title: "Dune", isbns: ["9780441013593"] }), [p]);
+  expect(r).toMatchObject({ kind: "unresolved" });
+});
+
+test("no title is unresolved", async () => {
+  const r = await resolveSjplRecord(rec({}), [fake({})]);
+  expect(r).toMatchObject({ kind: "unresolved", error: "no title" });
+});

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { importItem, libraryEntry, consumptionEvent, jobRun } from "../app/db/schema";
-import { createBatchFromJsonl, processBatch, resolveItemWithCandidate, skipItem } from "../app/lib/import.server";
+import { importBatch, importItem, libraryEntry, consumptionEvent, jobRun } from "../app/db/schema";
+import { createBatchFromJsonl, processBatch, resolveItemWithCandidate, retryItem, skipItem } from "../app/lib/import.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 import { eq } from "drizzle-orm";
 
@@ -53,6 +53,28 @@ test("re-borrow becomes duplicate with extra event", async () => {
   expect(stats.duplicate).toBe(1);
   expect(db.select().from(libraryEntry).all()).toHaveLength(1);
   expect(db.select().from(consumptionEvent).all()).toHaveLength(2);
+});
+
+test("processBatch isolates a per-item error instead of throwing", async () => {
+  const db = createTestDb();
+  const badLine =
+    '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":[]}\nnot json at all';
+  const { batchId } = createBatchFromJsonl(db, badLine);
+  const items = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  const bad = items.find((i) => i.status === "unresolved")!;
+  expect(bad.error).toBe("invalid json");
+  retryItem(db, bad.id);
+  expect(db.select().from(importItem).where(eq(importItem.id, bad.id)).all()[0].status).toBe("pending");
+
+  const stats = await processBatch(db, batchId, [provider]);
+  expect(stats).toEqual({ auto: 1, duplicate: 0, needsReview: 0, unresolved: 1 });
+
+  const badAfter = db.select().from(importItem).where(eq(importItem.id, bad.id)).all()[0];
+  expect(badAfter.status).toBe("unresolved");
+  expect(badAfter.error).not.toBeNull();
+
+  expect(db.select().from(importBatch).where(eq(importBatch.id, batchId)).all()[0].status).toBe("done");
+  expect(db.select().from(jobRun).all()[0]).toMatchObject({ type: "import", status: "done" });
 });
 
 test("review actions: resolve with candidate, skip", async () => {

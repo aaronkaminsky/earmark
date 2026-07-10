@@ -18,7 +18,13 @@ export function createBatchFromJsonl(db: Db, jsonl: string): { batchId: number; 
   return { batchId: batch.id, itemCount: lines.length };
 }
 
-function attachWork(db: Db, itemId: number, candidate: WorkCandidate, finalStatus: "auto" | "resolved") {
+function attachWork(
+  db: Db,
+  itemId: number,
+  candidate: WorkCandidate,
+  finalStatus: "auto" | "resolved",
+  method?: string,
+) {
   const { workId } = ingestCandidate(db, candidate);
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
   const isDuplicate = !!entry;
@@ -28,6 +34,7 @@ function attachWork(db: Db, itemId: number, candidate: WorkCandidate, finalStatu
   db.update(importItem).set({
     workId,
     status: finalStatus === "auto" && isDuplicate ? "duplicate" : finalStatus,
+    method,
     updatedAt: new Date().toISOString(),
   }).where(eq(importItem.id, itemId)).run();
   return isDuplicate;
@@ -46,18 +53,23 @@ export async function processBatch(
     .where(and(eq(importItem.batchId, batchId), eq(importItem.status, "pending"))).all();
 
   for (const item of pending) {
-    const record = JSON.parse(item.raw) as SjplRecord;
-    const resolution = await resolveSjplRecord(record, providers);
-    if (resolution.kind === "auto") {
-      const dup = attachWork(db, item.id, resolution.candidate, "auto");
-      db.update(importItem).set({ method: resolution.method }).where(eq(importItem.id, item.id)).run();
-      dup ? stats.duplicate++ : stats.auto++;
-    } else if (resolution.kind === "needs_review") {
-      db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify(resolution.candidates) })
-        .where(eq(importItem.id, item.id)).run();
-      stats.needsReview++;
-    } else {
-      db.update(importItem).set({ status: "unresolved", error: resolution.error ?? null })
+    try {
+      const record = JSON.parse(item.raw) as SjplRecord;
+      const resolution = await resolveSjplRecord(record, providers);
+      if (resolution.kind === "auto") {
+        const dup = attachWork(db, item.id, resolution.candidate, "auto", resolution.method);
+        dup ? stats.duplicate++ : stats.auto++;
+      } else if (resolution.kind === "needs_review") {
+        db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify(resolution.candidates) })
+          .where(eq(importItem.id, item.id)).run();
+        stats.needsReview++;
+      } else {
+        db.update(importItem).set({ status: "unresolved", error: resolution.error ?? null })
+          .where(eq(importItem.id, item.id)).run();
+        stats.unresolved++;
+      }
+    } catch (e) {
+      db.update(importItem).set({ status: "unresolved", error: String(e), updatedAt: new Date().toISOString() })
         .where(eq(importItem.id, item.id)).run();
       stats.unresolved++;
     }

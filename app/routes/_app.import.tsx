@@ -1,4 +1,4 @@
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { Form, Link, redirect, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.import";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
@@ -26,8 +26,12 @@ export async function action({ request }: Route.ActionArgs) {
   const intent = form.get("intent");
   if (intent === "create") {
     const jsonl = String(form.get("jsonl") ?? "");
-    const { batchId } = createBatchFromJsonl(db, jsonl);
-    return redirect(`/import/${batchId}`);
+    try {
+      const { batchId } = createBatchFromJsonl(db, jsonl);
+      return redirect(`/import/${batchId}`);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
   }
   if (intent === "process") {
     const batchId = Number(form.get("batchId"));
@@ -39,12 +43,14 @@ export async function action({ request }: Route.ActionArgs) {
 
 export default function ImportPage() {
   const { batches } = useLoaderData<typeof loader>();
+  const data = useActionData<typeof action>();
   return (
     <div>
       <h1>Import</h1>
       <Form method="post">
         <input type="hidden" name="intent" value="create" />
         <textarea name="jsonl" rows={6} placeholder="Paste JSONL from scripts/parse_sjpl_export.py" />
+        {data?.error ? <p>{data.error}</p> : null}
         <button type="submit">Stage import</button>
       </Form>
       <table>

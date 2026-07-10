@@ -25,3 +25,59 @@ test("POST /import creates a batch; POST process resolves items", async () => {
   expect(data.batches).toHaveLength(1);
   expect(data.batches[0].counts.pending).toBe(1);
 });
+
+test("create with empty jsonl returns error, no redirect", async () => {
+  const { action } = await import("../app/routes/_app.import");
+  const form = new FormData();
+  form.set("intent", "create");
+  form.set("jsonl", "");
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/import", { method: "POST", body: form }),
+  });
+  expect(res).toMatchObject({ error: expect.stringContaining("no records") });
+});
+
+test("resolve with unknown itemId 404s", async () => {
+  const { action } = await import("../app/routes/_app.import.$batchId");
+  const form = new FormData();
+  form.set("intent", "resolve");
+  form.set("itemId", "999999");
+  form.set("candidateIndex", "0");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/import/1", { method: "POST", body: form }),
+      params: { batchId: "1" },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+});
+
+test("resolve with missing candidateIndex 400s", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const { batchId } = createBatchFromJsonl(db, '{"title":"Some Book.","authors":[],"isbns":[],"series":[]}');
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+
+  const { action } = await import("../app/routes/_app.import.$batchId");
+  const form = new FormData();
+  form.set("intent", "resolve");
+  form.set("itemId", String(item.id));
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/import/${batchId}`, { method: "POST", body: form }),
+      params: { batchId: String(batchId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});

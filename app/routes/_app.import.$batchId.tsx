@@ -30,8 +30,17 @@ export async function action({ request, params }: Route.ActionArgs) {
   const itemId = Number(form.get("itemId"));
   if (intent === "resolve") {
     const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
+    if (!item) throw new Response("item not found", { status: 404 });
     const candidates = JSON.parse(item.candidates ?? "[]") as WorkCandidate[];
-    resolveItemWithCandidate(db, itemId, candidates[Number(form.get("candidateIndex"))]);
+    const rawCandidateIndex = form.get("candidateIndex");
+    if (rawCandidateIndex === null || rawCandidateIndex === "") {
+      throw new Response("bad candidate index", { status: 400 });
+    }
+    const candidateIndex = Number(rawCandidateIndex);
+    if (!Number.isInteger(candidateIndex) || candidateIndex < 0 || candidateIndex >= candidates.length) {
+      throw new Response("bad candidate index", { status: 400 });
+    }
+    resolveItemWithCandidate(db, itemId, candidates[candidateIndex]);
   } else if (intent === "skip") {
     skipItem(db, itemId);
   } else if (intent === "retry") {

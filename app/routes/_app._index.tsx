@@ -7,12 +7,16 @@ import { searchLibrary } from "../lib/search.server";
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const url = new URL(request.url);
+  const sortParam = url.searchParams.get("sort");
+  const dirParam = url.searchParams.get("dir");
+  const sort = ["title", "author", "series", "updated"].includes(sortParam ?? "") ? (sortParam as "title" | "author" | "series" | "updated") : undefined;
+  const dir = dirParam === "asc" || dirParam === "desc" ? dirParam : undefined;
   const rows = searchLibrary(getDb(), {
     q: url.searchParams.get("q") ?? undefined,
     status: url.searchParams.get("status") ?? undefined,
     mediaType: url.searchParams.get("type") ?? undefined,
-    sort: (url.searchParams.get("sort") as "title" | "author" | "series" | "updated") ?? undefined,
-    dir: (url.searchParams.get("dir") as "asc" | "desc") ?? undefined,
+    sort,
+    dir,
   });
   return { rows };
 }

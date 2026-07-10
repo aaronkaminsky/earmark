@@ -40,7 +40,7 @@ export function searchLibrary(
     author: "authors COLLATE NOCASE",
     series: "seriesName COLLATE NOCASE",
     updated: "le.updated_at",
-  }[opts.sort ?? "updated"];
+  }[opts.sort ?? "updated"] ?? "le.updated_at";
   const dir = opts.dir === "asc" ? "ASC" : opts.dir === "desc" ? "DESC" : opts.sort ? "ASC" : "DESC";
 
   return db.$client.prepare(

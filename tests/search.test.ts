@@ -44,3 +44,10 @@ test("hostile FTS input does not throw", () => {
   seed(db);
   expect(() => searchLibrary(db, { q: 'dune" OR 1 -' })).not.toThrow();
 });
+
+test("unknown sort/dir values fall back to defaults, no throw", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(() => searchLibrary(db, { sort: "foo" as never, dir: "bar" as never })).not.toThrow();
+  expect(searchLibrary(db, { sort: "foo" as never })).toHaveLength(2);
+});

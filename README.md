@@ -1,87 +1,68 @@
-# Welcome to React Router!
+# Did I Read That Already?
 
-A modern, production-ready template for building full-stack React applications using React Router.
+A single-user reading-history tracker: import your library's borrowing
+history, let it resolve items against OpenLibrary/Google Books, and search
+your library to answer "have I read this?" and "where did I leave off?"
 
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/remix-run/react-router-templates/tree/main/default)
+## Quickstart
 
-## Features
+1. Copy the env template and fill in a session secret:
 
-- 🚀 Server-side rendering
-- ⚡️ Hot Module Replacement (HMR)
-- 📦 Asset bundling and optimization
-- 🔄 Data loading and mutations
-- 🔒 TypeScript by default
-- 🎉 TailwindCSS for styling
-- 📖 [React Router docs](https://reactrouter.com/)
+   ```bash
+   cp .env.example .env
+   ```
 
-## Getting Started
+2. Generate a password hash for `APP_PASSWORD_HASH`:
 
-### Installation
+   ```bash
+   npx tsx scripts/hash-password.ts <your-password>
+   ```
 
-Install the dependencies:
+   Put the resulting hash in `.env` (or export it), along with a random
+   `SESSION_SECRET` (e.g. `openssl rand -hex 32`). `SESSION_SECRET` is
+   required whenever `NODE_ENV=production` — the app refuses to start
+   without it.
 
-```bash
-npm install
-```
+3. Run it, either with Docker:
 
-### Development
+   ```bash
+   docker compose up
+   ```
 
-Start the development server with HMR:
+   or locally with Node:
 
-```bash
-npm run dev
-```
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-Your application will be available at `http://localhost:5173`.
+The app serves on `http://localhost:3000` (Docker) or
+`http://localhost:5173` (`npm run dev`). Log in with the password you
+hashed in step 2.
 
-## Building for Production
+## Importing your borrowing history
 
-Create a production build:
-
-```bash
-npm run build
-```
-
-## Deployment
-
-### Docker Deployment
-
-To build and run using Docker:
+If you have an SJPL Classic Catalog "Full Display" export of your reading
+history, convert it to the JSONL format the importer expects:
 
 ```bash
-docker build -t my-app .
-
-# Run the container
-docker run -p 3000:3000 my-app
+python3 scripts/parse_sjpl_export.py data/export_full.txt -o data/sjpl_borrowing_history.jsonl
 ```
 
-The containerized application can be deployed to any platform that supports Docker, including:
+Then paste the JSONL into `/import` to create a batch, resolve items
+against the catalog providers, and review anything that didn't
+auto-resolve.
 
-- AWS ECS
-- Google Cloud Run
-- Azure Container Apps
-- Digital Ocean App Platform
-- Fly.io
-- Railway
+## Design docs
 
-### DIY Deployment
+The spec and implementation plan live under `docs/superpowers/`:
 
-If you're familiar with deploying Node applications, the built-in app server is production-ready.
+- [`docs/superpowers/specs/2026-07-07-did-i-read-that-design.md`](docs/superpowers/specs/2026-07-07-did-i-read-that-design.md)
+- [`docs/superpowers/plans/2026-07-07-phase-1-core-loop.md`](docs/superpowers/plans/2026-07-07-phase-1-core-loop.md)
 
-Make sure to deploy the output of `npm run build`
+## Backups
 
-```
-├── package.json
-├── package-lock.json (or pnpm-lock.yaml, or bun.lockb)
-├── build/
-│   ├── client/    # Static assets
-│   └── server/    # Server-side code
-```
-
-## Styling
-
-This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
-
----
-
-Built with ❤️ using React Router.
+The database is a single SQLite file (`DATABASE_PATH`, default
+`data/app.db`; `/data/app.db` inside the Docker volume). To back up, either
+copy that file while the app isn't writing to it, or use `/export` in the
+app to download your library as JSON or CSV.

@@ -1,0 +1,53 @@
+import { expect, test } from "vitest";
+import { createTestDb } from "../app/db/client.server";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { searchLibrary } from "../app/lib/search.server";
+
+function seed(db: ReturnType<typeof createTestDb>) {
+  const a = ingestCandidate(db, {
+    provider: "t", externalId: "W1", title: "The Incrementalists",
+    authors: ["Steven Brust"], isbns: [], seriesName: "Incrementalists", seriesPosition: 1,
+  });
+  const b = ingestCandidate(db, {
+    provider: "t", externalId: "W2", title: "Dune", authors: ["Frank Herbert"], isbns: [],
+  });
+  upsertLibraryEntry(db, a.workId, { status: "read", notes: "loved the vegas setting" });
+  upsertLibraryEntry(db, b.workId, { status: "abandoned" });
+  return { a, b };
+}
+
+test("no query returns all entries; filters work", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(searchLibrary(db, {})).toHaveLength(2);
+  expect(searchLibrary(db, { status: "abandoned" })).toHaveLength(1);
+});
+
+test("matches by title, author, series, and notes", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(searchLibrary(db, { q: "incrementalists" })).toHaveLength(1);
+  expect(searchLibrary(db, { q: "brust" })[0].title).toBe("The Incrementalists");
+  expect(searchLibrary(db, { q: "vegas" })[0].title).toBe("The Incrementalists");
+  expect(searchLibrary(db, { q: "zzzznope" })).toHaveLength(0);
+});
+
+test("sorts by title", () => {
+  const db = createTestDb();
+  seed(db);
+  const rows = searchLibrary(db, { sort: "title", dir: "asc" });
+  expect(rows.map((r) => r.title)).toEqual(["Dune", "The Incrementalists"]);
+});
+
+test("hostile FTS input does not throw", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(() => searchLibrary(db, { q: 'dune" OR 1 -' })).not.toThrow();
+});
+
+test("unknown sort/dir values fall back to defaults, no throw", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(() => searchLibrary(db, { sort: "foo" as never, dir: "bar" as never })).not.toThrow();
+  expect(searchLibrary(db, { sort: "foo" as never })).toHaveLength(2);
+});

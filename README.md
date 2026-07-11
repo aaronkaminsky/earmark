@@ -1,2 +1,70 @@
-# did-I-read-that-already
-For now this is a sandbox for personal projects
+# Did I Read That Already?
+
+A single-user reading-history tracker: import your library's borrowing
+history, let it resolve items against OpenLibrary/Google Books, and search
+your library to answer "have I read this?" and "where did I leave off?"
+
+## Quickstart
+
+1. Copy the env template and fill in a session secret:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Generate a password hash for `APP_PASSWORD_HASH`:
+
+   ```bash
+   npx tsx scripts/hash-password.ts <your-password>
+   ```
+
+   Put the resulting hash in `.env` (or export it), along with a random
+   `SESSION_SECRET` (e.g. `openssl rand -hex 32`). `SESSION_SECRET` is
+   required whenever `NODE_ENV=production` — the app refuses to start
+   without it.
+
+3. Run it, either with Docker:
+
+   ```bash
+   docker compose up
+   ```
+
+   or locally with Node:
+
+   ```bash
+   npm install
+   npm run dev
+   ```
+
+The app serves on `http://localhost:3000` (Docker) or
+`http://localhost:5173` (`npm run dev`). Log in with the password you
+hashed in step 2.
+
+## Importing your borrowing history
+
+If you have an SJPL Classic Catalog "Full Display" export of your reading
+history, convert it to the JSONL format the importer expects:
+
+```bash
+python3 scripts/parse_sjpl_export.py data/export_full.txt -o data/sjpl_borrowing_history.jsonl
+```
+
+Then paste the JSONL into `/import` to create a batch, resolve items
+against the catalog providers, and review anything that didn't
+auto-resolve. For large exports, paste in chunks of a few hundred lines
+per batch — processing runs synchronously in the request, and cold runs
+are rate-limited to roughly 1 second per provider lookup.
+
+## Design docs
+
+The spec and implementation plan live under `docs/superpowers/`:
+
+- [`docs/superpowers/specs/2026-07-07-did-i-read-that-design.md`](docs/superpowers/specs/2026-07-07-did-i-read-that-design.md)
+- [`docs/superpowers/plans/2026-07-07-phase-1-core-loop.md`](docs/superpowers/plans/2026-07-07-phase-1-core-loop.md)
+
+## Backups
+
+The database is a single SQLite file (`DATABASE_PATH`, default
+`data/app.db`; `/data/app.db` inside the Docker volume). To back up, either
+copy that file while the app isn't writing to it, or use `/export` in the
+app to download your library as JSON or CSV.

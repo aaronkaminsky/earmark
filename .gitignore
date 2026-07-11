@@ -1,6 +1,13 @@
 # Local library exports and derived data (personal)
 data/
 
+# macOS
+.DS_Store
+
+# React Router
+/.react-router/
+/build/
+
 # Logs
 logs
 *.log
@@ -140,3 +147,7 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# Playwright
+/test-results/
+/playwright-report/

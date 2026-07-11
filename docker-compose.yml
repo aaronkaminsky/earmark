@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      APP_PASSWORD_HASH: ${APP_PASSWORD_HASH:?run scripts/hash-password.ts}
+      SESSION_SECRET: ${SESSION_SECRET:?set a random string}
+    volumes:
+      - appdata:/data
+volumes:
+  appdata:

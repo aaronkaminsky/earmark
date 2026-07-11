@@ -1,0 +1,142 @@
+import { sql } from "drizzle-orm";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+const timestamps = {
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
+};
+
+export const work = sqliteTable("work", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  mediaType: text("media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull().default("book"),
+  firstPublicationYear: integer("first_publication_year"),
+  description: text("description"),
+  subjects: text("subjects").notNull().default("[]"),
+  ...timestamps,
+});
+
+export const edition = sqliteTable("edition", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  workId: integer("work_id").notNull().references(() => work.id),
+  isbn13: text("isbn_13"),
+  isbn10: text("isbn_10"),
+  format: text("format", { enum: ["print", "ebook", "audiobook", "other"] }).notNull().default("print"),
+  publisher: text("publisher"),
+  publicationDate: text("publication_date"),
+  coverUrl: text("cover_url"),
+  ...timestamps,
+}, (t) => [index("edition_work").on(t.workId), index("edition_isbn13").on(t.isbn13)]);
+
+export const creator = sqliteTable("creator", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  ...timestamps,
+}, (t) => [uniqueIndex("creator_name").on(t.name)]);
+
+export const workCreator = sqliteTable("work_creator", {
+  workId: integer("work_id").notNull().references(() => work.id),
+  creatorId: integer("creator_id").notNull().references(() => creator.id),
+  role: text("role").notNull().default("author"),
+}, (t) => [primaryKey({ columns: [t.workId, t.creatorId, t.role] })]);
+
+export const series = sqliteTable("series", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  mediaType: text("media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull().default("book"),
+  ...timestamps,
+}, (t) => [uniqueIndex("series_name_type").on(t.name, t.mediaType)]);
+
+export const seriesWork = sqliteTable("series_work", {
+  seriesId: integer("series_id").notNull().references(() => series.id),
+  workId: integer("work_id").notNull().references(() => work.id),
+  position: real("position"),
+}, (t) => [primaryKey({ columns: [t.seriesId, t.workId] })]);
+
+export const externalId = sqliteTable("external_id", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  entityType: text("entity_type", { enum: ["work", "edition", "creator", "series"] }).notNull(),
+  entityId: integer("entity_id").notNull(),
+  provider: text("provider").notNull(),
+  value: text("value").notNull(),
+}, (t) => [
+  uniqueIndex("external_id_unique").on(t.provider, t.value, t.entityType),
+  index("external_id_entity").on(t.entityType, t.entityId),
+]);
+
+export const libraryEntry = sqliteTable("library_entry", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  workId: integer("work_id").notNull().references(() => work.id).unique(),
+  status: text("status", { enum: ["want_to_read", "in_progress", "read", "abandoned"] }).notNull().default("read"),
+  rating: integer("rating"),
+  notes: text("notes"),
+  statusOverridden: integer("status_overridden", { mode: "boolean" }).notNull().default(false),
+  ...timestamps,
+});
+
+export const consumptionEvent = sqliteTable("consumption_event", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  workId: integer("work_id").notNull().references(() => work.id),
+  editionId: integer("edition_id").references(() => edition.id),
+  source: text("source", { enum: ["sjpl", "manual", "barcode", "vision"] }).notNull(),
+  occurredAt: text("occurred_at"),
+  rawData: text("raw_data"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (t) => [index("event_work").on(t.workId)]);
+
+export const follow = sqliteTable("follow", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  targetType: text("target_type", { enum: ["series", "creator"] }).notNull(),
+  targetId: integer("target_id").notNull(),
+  status: text("status", { enum: ["active", "paused", "dropped"] }).notNull().default("active"),
+  ...timestamps,
+}, (t) => [uniqueIndex("follow_target").on(t.targetType, t.targetId)]);
+
+export const release = sqliteTable("release", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  followId: integer("follow_id").notNull().references(() => follow.id),
+  title: text("title").notNull(),
+  provider: text("provider").notNull(),
+  providerRef: text("provider_ref").notNull(),
+  publicationDate: text("publication_date"),
+  state: text("state", { enum: ["new", "seen", "added", "dismissed"] }).notNull().default("new"),
+  ...timestamps,
+}, (t) => [uniqueIndex("release_ref").on(t.provider, t.providerRef)]);
+
+export const importBatch = sqliteTable("import_batch", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  source: text("source").notNull(),
+  status: text("status", { enum: ["created", "processing", "done"] }).notNull().default("created"),
+  ...timestamps,
+});
+
+export const importItem = sqliteTable("import_item", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  batchId: integer("batch_id").notNull().references(() => importBatch.id),
+  raw: text("raw").notNull(),
+  workId: integer("work_id").references(() => work.id),
+  status: text("status", {
+    enum: ["pending", "auto", "duplicate", "needs_review", "resolved", "skipped", "unresolved"],
+  }).notNull().default("pending"),
+  method: text("method"),
+  candidates: text("candidates"),
+  error: text("error"),
+  ...timestamps,
+}, (t) => [index("item_batch").on(t.batchId), index("item_status").on(t.status)]);
+
+export const providerCache = sqliteTable("provider_cache", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  provider: text("provider").notNull(),
+  key: text("key").notNull(),
+  payload: text("payload").notNull(),
+  expiresAt: text("expires_at").notNull(),
+}, (t) => [uniqueIndex("cache_key").on(t.provider, t.key)]);
+
+export const jobRun = sqliteTable("job_run", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  type: text("type").notNull(),
+  status: text("status", { enum: ["running", "done", "failed"] }).notNull().default("running"),
+  summary: text("summary"),
+  startedAt: text("started_at").notNull().default(sql`(datetime('now'))`),
+  finishedAt: text("finished_at"),
+});

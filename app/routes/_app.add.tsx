@@ -1,0 +1,103 @@
+import { Form, redirect, useLoaderData, useSearchParams } from "react-router";
+import type { Route } from "./+types/_app.add";
+import { getDb } from "../db/client.server";
+import { requireAuth } from "../lib/auth.server";
+import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
+import { matchKey } from "../lib/normalize";
+import { getProviders } from "../providers/index.server";
+import type { WorkCandidate } from "../providers/types";
+
+const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
+
+export async function loader({ request }: Route.LoaderArgs) {
+  await requireAuth(request);
+  const url = new URL(request.url);
+  const q = url.searchParams.get("q")?.trim();
+  if (!q) return { candidates: [] as WorkCandidate[] };
+  const db = getDb();
+  const author = url.searchParams.get("author")?.trim() || undefined;
+  const seen = new Set<string>();
+  const candidates: WorkCandidate[] = [];
+  for (const p of getProviders(db)) {
+    try {
+      for (const c of await p.searchWorks({ title: q, author })) {
+        const key = matchKey(c.title, c.authors[0]);
+        if (!seen.has(key)) { seen.add(key); candidates.push(c); }
+      }
+    } catch { /* provider down: show what we have */ }
+  }
+  return { candidates };
+}
+
+function isValidCandidate(v: unknown): v is WorkCandidate {
+  if (!v || typeof v !== "object") return false;
+  const c = v as Record<string, unknown>;
+  return (
+    typeof c.title === "string" && c.title.length > 0 &&
+    typeof c.provider === "string" &&
+    typeof c.externalId === "string" &&
+    Array.isArray(c.authors) &&
+    Array.isArray(c.isbns)
+  );
+}
+
+export async function action({ request }: Route.ActionArgs) {
+  await requireAuth(request);
+  const db = getDb();
+  const form = await request.formData();
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(String(form.get("candidate")));
+  } catch {
+    throw new Response("bad candidate", { status: 400 });
+  }
+  if (!isValidCandidate(parsed)) {
+    throw new Response("bad candidate", { status: 400 });
+  }
+  const candidate = parsed;
+
+  const rawStatus = String(form.get("status"));
+  if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
+    throw new Response("bad status", { status: 400 });
+  }
+  const status = rawStatus as (typeof STATUSES)[number];
+
+  const { workId } = ingestCandidate(db, candidate);
+  upsertLibraryEntry(db, workId, { status });
+  if (status === "read" || status === "in_progress") {
+    addConsumptionEvent(db, workId, { source: "manual" });
+  }
+  return redirect(`/works/${workId}`);
+}
+
+export default function AddPage() {
+  const { candidates } = useLoaderData<typeof loader>();
+  const [sp] = useSearchParams();
+  return (
+    <div>
+      <h1>Add</h1>
+      <Form method="get">
+        <input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" />
+        <input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" />
+        <button type="submit">Search</button>
+      </Form>
+      <ul>
+        {candidates.map((c, i) => (
+          <li key={i}>
+            {c.title} — {c.authors.join(", ")}
+            {c.firstPublicationYear ? ` (${c.firstPublicationYear})` : ""} [{c.provider}]
+            <Form method="post" style={{ display: "inline" }}>
+              <input type="hidden" name="intent" value="add" />
+              <input type="hidden" name="candidate" value={JSON.stringify(c)} />
+              <select name="status" defaultValue="read">
+                {["read", "in_progress", "want_to_read", "abandoned"].map((s) => <option key={s}>{s}</option>)}
+              </select>
+              <button type="submit">Add</button>
+            </Form>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

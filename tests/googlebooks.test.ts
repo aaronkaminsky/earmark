@@ -25,3 +25,12 @@ test("lookupByIsbn returns null on empty result", async () => {
   const p = googleBooksProvider(createTestDb());
   expect(await p.lookupByIsbn("9999999999999")).toBeNull();
 });
+
+test("searchWorks strips embedded double quotes from title/author before querying", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ totalItems: 0 })));
+  vi.stubGlobal("fetch", fetchMock);
+  const p = googleBooksProvider(createTestDb());
+  await p.searchWorks({ title: 'The "Great" Book', author: 'Steven "Steve" Brust' });
+  const calledUrl = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+  expect(calledUrl).toContain('intitle:"The Great Book" inauthor:"Steven Steve Brust"');
+});

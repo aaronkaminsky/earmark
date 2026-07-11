@@ -1,6 +1,5 @@
 import type { Db } from "../db/client.server";
 import { cachedFetchJson } from "./http.server";
-import { registerProvider } from "./index.server";
 import type { MetadataProvider, WorkCandidate } from "./types";
 
 type OlDoc = {
@@ -30,7 +29,9 @@ export function openLibraryProvider(db: Db): MetadataProvider {
   return {
     name: "openlibrary",
     async searchWorks({ title, author }) {
-      return query(db, author ? `title:"${title}" author:"${author}"` : `title:"${title}"`);
+      const t = title.replace(/"/g, "");
+      const a = author?.replace(/"/g, "");
+      return query(db, a ? `title:"${t}" author:"${a}"` : `title:"${t}"`);
     },
     async lookupByIsbn(isbn) {
       const results = await query(db, `isbn:${isbn}`);
@@ -38,5 +39,3 @@ export function openLibraryProvider(db: Db): MetadataProvider {
     },
   };
 }
-
-registerProvider(openLibraryProvider);

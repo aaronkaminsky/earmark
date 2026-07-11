@@ -1,6 +1,5 @@
 import type { Db } from "../db/client.server";
 import { cachedFetchJson } from "./http.server";
-import { registerProvider } from "./index.server";
 import type { MetadataProvider, WorkCandidate } from "./types";
 
 type Volume = {
@@ -37,7 +36,9 @@ export function googleBooksProvider(db: Db): MetadataProvider {
   return {
     name: "googlebooks",
     async searchWorks({ title, author }) {
-      return query(db, author ? `intitle:"${title}" inauthor:"${author}"` : `intitle:"${title}"`);
+      const t = title.replace(/"/g, "");
+      const a = author?.replace(/"/g, "");
+      return query(db, a ? `intitle:"${t}" inauthor:"${a}"` : `intitle:"${t}"`);
     },
     async lookupByIsbn(isbn) {
       const results = await query(db, `isbn:${isbn}`);
@@ -45,5 +46,3 @@ export function googleBooksProvider(db: Db): MetadataProvider {
     },
   };
 }
-
-registerProvider(googleBooksProvider);

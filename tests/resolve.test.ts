@@ -51,3 +51,19 @@ test("no title is unresolved", async () => {
   const r = await resolveSjplRecord(rec({}), [fake({})]);
   expect(r).toMatchObject({ kind: "unresolved", error: "no title" });
 });
+
+test("auto resolution fills in series from SJPL record when candidate lacks it", async () => {
+  const p = fake({ lookupByIsbn: async () => dune });
+  const r = await resolveSjplRecord(
+    rec({
+      title: "Dune / Frank Herbert.",
+      isbns: ["9780441013593."],
+      series: ["Dune chronicles ; bk. 1."],
+    }),
+    [p],
+  );
+  expect(r).toMatchObject({
+    kind: "auto",
+    candidate: { seriesName: "Dune chronicles", seriesPosition: 1 },
+  });
+});

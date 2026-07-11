@@ -20,6 +20,23 @@ export function cleanIsbn(raw: string): string | null {
   return null;
 }
 
+const seriesPositionRe = /(?:bk|book|v|vol|volume|no)\.?\s*(\d+(?:\.\d+)?)/i;
+
+export function parseSjplSeries(raw: string): { name: string; position: number | null } | null {
+  const segments = raw.split(";");
+  const name = segments[0].replace(/[\s./]+$/u, "").trim();
+  if (!name) return null;
+  let position: number | null = null;
+  for (const segment of segments.slice(1)) {
+    const match = segment.match(seriesPositionRe);
+    if (match) {
+      position = Number(match[1]);
+      break;
+    }
+  }
+  return { name, position };
+}
+
 export function matchKey(title: string, author?: string): string {
   const norm = (s: string) =>
     s.toLowerCase()

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { importBatch, importItem, libraryEntry, consumptionEvent, jobRun } from "../app/db/schema";
+import { importBatch, importItem, libraryEntry, consumptionEvent, jobRun, series, seriesWork } from "../app/db/schema";
 import { createBatchFromJsonl, processBatch, resolveItemWithCandidate, retryItem, skipItem } from "../app/lib/import.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 import { eq } from "drizzle-orm";
@@ -88,4 +88,23 @@ test("review actions: resolve with candidate, skip", async () => {
   const [item] = db.select().from(importItem).where(eq(importItem.batchId, fresh.batchId)).all();
   skipItem(db, item.id);
   expect(db.select().from(importItem).where(eq(importItem.id, item.id)).all()[0].status).toBe("skipped");
+});
+
+test("resolveItemWithCandidate merges series parsed from the item's raw record", async () => {
+  const db = createTestDb();
+  const raw = JSON.stringify({
+    title: "Dune / Frank Herbert.",
+    authors: ["Herbert, Frank."],
+    isbns: [],
+    series: ["Dune chronicles ; bk. 1."],
+  });
+  const { batchId } = createBatchFromJsonl(db, raw);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  resolveItemWithCandidate(db, item.id, dune);
+  const workId = db.select().from(importItem).where(eq(importItem.id, item.id)).all()[0].workId!;
+  const [s] = db.select().from(series).where(eq(series.name, "Dune chronicles")).all();
+  expect(s).toBeDefined();
+  const [sw] = db.select().from(seriesWork)
+    .where(eq(seriesWork.workId, workId)).all();
+  expect(sw).toMatchObject({ seriesId: s.id, position: 1 });
 });

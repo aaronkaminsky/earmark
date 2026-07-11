@@ -3,7 +3,7 @@ import type { Db } from "../db/client.server";
 import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
-import { resolveSjplRecord, type SjplRecord } from "./resolve.server";
+import { mergeSeriesFromRecord, resolveSjplRecord, type SjplRecord } from "./resolve.server";
 
 export function createBatchFromJsonl(db: Db, jsonl: string): { batchId: number; itemCount: number } {
   const lines = jsonl.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -25,19 +25,21 @@ function attachWork(
   finalStatus: "auto" | "resolved",
   method?: string,
 ) {
-  const { workId } = ingestCandidate(db, candidate);
-  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-  const isDuplicate = !!entry;
-  if (!entry) upsertLibraryEntry(db, workId, { status: "read" });
-  const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
-  addConsumptionEvent(db, workId, { source: "sjpl", rawData: item.raw });
-  db.update(importItem).set({
-    workId,
-    status: finalStatus === "auto" && isDuplicate ? "duplicate" : finalStatus,
-    method,
-    updatedAt: new Date().toISOString(),
-  }).where(eq(importItem.id, itemId)).run();
-  return isDuplicate;
+  return db.transaction(() => {
+    const { workId } = ingestCandidate(db, candidate);
+    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+    const isDuplicate = !!entry;
+    if (!entry) upsertLibraryEntry(db, workId, { status: "read" });
+    const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
+    addConsumptionEvent(db, workId, { source: "sjpl", rawData: item.raw });
+    db.update(importItem).set({
+      workId,
+      status: finalStatus === "auto" && isDuplicate ? "duplicate" : finalStatus,
+      method,
+      updatedAt: new Date().toISOString(),
+    }).where(eq(importItem.id, itemId)).run();
+    return isDuplicate;
+  });
 }
 
 export async function processBatch(
@@ -83,7 +85,17 @@ export async function processBatch(
 }
 
 export function resolveItemWithCandidate(db: Db, itemId: number, candidate: WorkCandidate): void {
-  attachWork(db, itemId, candidate, "resolved");
+  const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
+  let merged = candidate;
+  if (item) {
+    try {
+      const record = JSON.parse(item.raw) as SjplRecord;
+      merged = mergeSeriesFromRecord(candidate, record.series ?? []);
+    } catch {
+      // raw record isn't parseable JSON; fall back to the candidate as given
+    }
+  }
+  attachWork(db, itemId, merged, "resolved");
 }
 
 export function skipItem(db: Db, itemId: number): void {

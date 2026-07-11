@@ -1,5 +1,5 @@
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
-import { cleanIsbn, matchKey, normalizeCreatorName, parseSjplTitle } from "./normalize";
+import { cleanIsbn, matchKey, normalizeCreatorName, parseSjplSeries, parseSjplTitle } from "./normalize";
 
 export type SjplRecord = {
   title?: string | null;
@@ -14,6 +14,17 @@ export type Resolution =
   | { kind: "needs_review"; candidates: WorkCandidate[] }
   | { kind: "unresolved"; error?: string };
 
+export function mergeSeriesFromRecord(candidate: WorkCandidate, series: string[]): WorkCandidate {
+  if (candidate.seriesName || !series[0]) return candidate;
+  const parsed = parseSjplSeries(series[0]);
+  if (!parsed) return candidate;
+  return {
+    ...candidate,
+    seriesName: parsed.name,
+    ...(parsed.position !== null ? { seriesPosition: parsed.position } : {}),
+  };
+}
+
 export async function resolveSjplRecord(
   record: SjplRecord,
   providers: MetadataProvider[],
@@ -25,7 +36,7 @@ export async function resolveSjplRecord(
     for (const p of providers) {
       try {
         const hit = await p.lookupByIsbn(isbn);
-        if (hit) return { kind: "auto", candidate: hit, method: "isbn" };
+        if (hit) return { kind: "auto", candidate: mergeSeriesFromRecord(hit, record.series), method: "isbn" };
       } catch (e) {
         lastError = String(e);
       }
@@ -47,7 +58,7 @@ export async function resolveSjplRecord(
 
   const key = matchKey(title, author);
   const exact = candidates.find((c) => matchKey(c.title, c.authors[0]) === key);
-  if (exact) return { kind: "auto", candidate: exact, method: "title_author" };
+  if (exact) return { kind: "auto", candidate: mergeSeriesFromRecord(exact, record.series), method: "title_author" };
   if (candidates.length) return { kind: "needs_review", candidates: candidates.slice(0, 5) };
   return { kind: "unresolved", error: lastError };
 }

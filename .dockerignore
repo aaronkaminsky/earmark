@@ -4,3 +4,6 @@ data
 e2e
 tests
 docs
+build
+.react-router
+.env

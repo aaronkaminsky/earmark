@@ -51,7 +51,9 @@ python3 scripts/parse_sjpl_export.py data/export_full.txt -o data/sjpl_borrowing
 
 Then paste the JSONL into `/import` to create a batch, resolve items
 against the catalog providers, and review anything that didn't
-auto-resolve.
+auto-resolve. For large exports, paste in chunks of a few hundred lines
+per batch — processing runs synchronously in the request, and cold runs
+are rate-limited to roughly 1 second per provider lookup.
 
 ## Design docs
 

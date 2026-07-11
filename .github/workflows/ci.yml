@@ -11,3 +11,23 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t did-i-read-that .
+      - name: Smoke test
+        run: |
+          docker run -d --name app -p 3000:3000 \
+            -e APP_PASSWORD_HASH='$2b$10$4bzztOsIJkNx27DnGQhukuPgCrQVY9cqXX2xu57zQyeDIxTH2N5GC' \
+            -e SESSION_SECRET=ci-smoke-secret \
+            did-i-read-that
+          for i in $(seq 1 20); do
+            curl -sfo /dev/null http://localhost:3000/login && break
+            sleep 2
+          done
+          test "$(curl -so /dev/null -w '%{http_code}' http://localhost:3000/login)" = "200"
+          test "$(curl -so /dev/null -w '%{http_code}' http://localhost:3000/)" = "302"
+          curl -si -X POST -d 'password=e2e-password' http://localhost:3000/login | grep -qi '^set-cookie: __session'
+      - if: failure()
+        run: docker logs app

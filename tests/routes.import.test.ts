@@ -56,6 +56,32 @@ test("resolve with unknown itemId 404s", async () => {
   expect(caught.status).toBe(404);
 });
 
+test("batch loader tolerates invalid-JSON items instead of 500ing", async () => {
+  const { action: createAction } = await import("../app/routes/_app.import");
+  const form = new FormData();
+  form.set("intent", "create");
+  form.set(
+    "jsonl",
+    '{"title":"Ok / X.","authors":[],"isbns":[],"series":[]}\nnot json at all',
+  );
+  const res: any = await (createAction as any)({
+    request: await authedRequest("http://x/import", { method: "POST", body: form }),
+  });
+  expect(res.status).toBe(302);
+  const location = res.headers.get("Location") as string;
+  const batchId = location.split("/").pop()!;
+
+  const { loader } = await import("../app/routes/_app.import.$batchId");
+  const data: any = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId },
+  });
+
+  expect(data.items).toHaveLength(2);
+  expect(data.items.some((i: any) => i.display === "Ok")).toBe(true);
+  expect(data.items.some((i: any) => i.display.startsWith("not json"))).toBe(true);
+});
+
 test("resolve with missing candidateIndex 400s", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { importItem } = await import("../app/db/schema");

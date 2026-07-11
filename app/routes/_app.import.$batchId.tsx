@@ -14,11 +14,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const db = getDb();
   const items = db.select().from(importItem)
     .where(eq(importItem.batchId, Number(params.batchId))).all()
-    .map((i) => ({
-      ...i,
-      display: parseSjplTitle((JSON.parse(i.raw).title as string) ?? "(untitled)"),
-      candidateList: i.candidates ? (JSON.parse(i.candidates) as WorkCandidate[]) : [],
-    }));
+    .map((i) => {
+      let display: string;
+      try {
+        display = parseSjplTitle((JSON.parse(i.raw).title as string) ?? "(untitled)");
+      } catch {
+        display = i.raw.slice(0, 80);
+      }
+      let candidateList: WorkCandidate[];
+      try {
+        candidateList = i.candidates ? (JSON.parse(i.candidates) as WorkCandidate[]) : [];
+      } catch {
+        candidateList = [];
+      }
+      return { ...i, display, candidateList };
+    });
   return { items, batchId: params.batchId };
 }
 

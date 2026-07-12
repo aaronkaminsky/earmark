@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { series, seriesWork } from "../db/schema";
+import { normalizeSeriesName } from "./normalize";
 
 export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
   if (targetId === sourceId) return;
@@ -51,4 +52,21 @@ export function seriesProgress(db: Db, seriesId: number) {
   }
 
   return { seriesName: meta?.name ?? "(unknown)", works, lastReadWorkId, nextUnreadWorkId };
+}
+
+export function mergeDuplicateSeries(db: Db): number {
+  const groups = new Map<string, { id: number }[]>();
+  for (const s of db.select().from(series).all()) {
+    const key = `${normalizeSeriesName(s.name)}|${s.mediaType}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  let merged = 0;
+  for (const group of groups.values()) {
+    const [target, ...rest] = [...group].sort((a, b) => a.id - b.id);
+    for (const s of rest) {
+      mergeSeries(db, target.id, s.id);
+      merged++;
+    }
+  }
+  return merged;
 }

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { mergeSeries, seriesProgress } from "../app/lib/series.server";
+import { mergeDuplicateSeries, mergeSeries, seriesProgress } from "../app/lib/series.server";
 
 test("seriesProgress orders works and finds last-read / next-up", () => {
   const db = createTestDb();
@@ -69,4 +69,15 @@ test("mergeSeries rejects unknown ids and self-merge is a no-op", () => {
   expect(() => mergeSeries(db, s.id, 999)).toThrow("series not found");
   mergeSeries(db, s.id, s.id);
   expect(db.select().from(seriesWork).where(eq(seriesWork.workId, w)).all()).toHaveLength(1);
+});
+
+test("mergeDuplicateSeries collapses normalized-name duplicates", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "The Dresden files" }).run();
+  db.insert(series).values({ name: "Dresden files" }).run();
+  db.insert(series).values({ name: "Murderbot" }).run();
+  expect(mergeDuplicateSeries(db)).toBe(1);
+  const names = db.select().from(series).all().map((s) => s.name).sort();
+  expect(names).toEqual(["Murderbot", "The Dresden files"]);
+  expect(mergeDuplicateSeries(db)).toBe(0);
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cleanIsbn, matchKey, normalizeCreatorName, parseSjplSeries, parseSjplTitle } from "../app/lib/normalize";
+import { cleanIsbn, matchKey, normalizeCreatorName, normalizeSeriesName, parseSjplSeries, parseSjplTitle } from "../app/lib/normalize";
 
 test("parseSjplTitle strips responsibility statement", () => {
   expect(parseSjplTitle("The incrementalists / Steven Brust and Skyler White.")).toBe("The incrementalists");
@@ -29,4 +29,13 @@ test("parseSjplSeries extracts name and position", () => {
   expect(parseSjplSeries("Incrementalists.")).toEqual({ name: "Incrementalists", position: null });
   expect(parseSjplSeries("Wheel of time ; v. 4.")).toEqual({ name: "Wheel of time", position: 4 });
   expect(parseSjplSeries("")).toBeNull();
+});
+
+test("normalizeSeriesName collapses casing, articles, punctuation", () => {
+  expect(normalizeSeriesName("The Dresden files")).toBe("dresden files");
+  expect(normalizeSeriesName("Dresden files.")).toBe("dresden files");
+  expect(normalizeSeriesName("A series of unfortunate events")).toBe(
+    normalizeSeriesName("Series of unfortunate events ;"),
+  );
+  expect(normalizeSeriesName("Who was-- ?")).toBe(normalizeSeriesName("Who was?"));
 });

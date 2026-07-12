@@ -38,7 +38,7 @@ test("create with empty jsonl returns error, no redirect", async () => {
 });
 
 test("resolve with unknown itemId 404s", async () => {
-  const { action } = await import("../app/routes/_app.import.$batchId");
+  const { action } = await import("../app/routes/_app.import_.$batchId");
   const form = new FormData();
   form.set("intent", "resolve");
   form.set("itemId", "999999");
@@ -71,7 +71,7 @@ test("batch loader tolerates invalid-JSON items instead of 500ing", async () => 
   const location = res.headers.get("Location") as string;
   const batchId = location.split("/").pop()!;
 
-  const { loader } = await import("../app/routes/_app.import.$batchId");
+  const { loader } = await import("../app/routes/_app.import_.$batchId");
   const data: any = await (loader as any)({
     request: await authedRequest(`http://x/import/${batchId}`),
     params: { batchId },
@@ -91,7 +91,7 @@ test("resolve with missing candidateIndex 400s", async () => {
   const { batchId } = createBatchFromJsonl(db, '{"title":"Some Book.","authors":[],"isbns":[],"series":[]}');
   const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
 
-  const { action } = await import("../app/routes/_app.import.$batchId");
+  const { action } = await import("../app/routes/_app.import_.$batchId");
   const form = new FormData();
   form.set("intent", "resolve");
   form.set("itemId", String(item.id));

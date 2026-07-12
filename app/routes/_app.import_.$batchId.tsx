@@ -1,5 +1,5 @@
 import { Form, Link, useLoaderData } from "react-router";
-import type { Route } from "./+types/_app.import.$batchId";
+import type { Route } from "./+types/_app.import_.$batchId";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { importItem } from "../db/schema";

@@ -1,4 +1,33 @@
+import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
+import { series, seriesWork } from "../db/schema";
+
+export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
+  if (targetId === sourceId) return;
+  db.transaction(() => {
+    const [target] = db.select().from(series).where(eq(series.id, targetId)).all();
+    const [source] = db.select().from(series).where(eq(series.id, sourceId)).all();
+    if (!target || !source) throw new Error("series not found");
+    const byWork = new Map(
+      db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
+        .map((l) => [l.workId, l]),
+    );
+    for (const link of db.select().from(seriesWork).where(eq(seriesWork.seriesId, sourceId)).all()) {
+      const existing = byWork.get(link.workId);
+      if (!existing) {
+        db.insert(seriesWork).values({ seriesId: targetId, workId: link.workId, position: link.position }).run();
+      } else if (existing.position === null && link.position !== null) {
+        db.update(seriesWork).set({ position: link.position })
+          .where(and(eq(seriesWork.seriesId, targetId), eq(seriesWork.workId, link.workId))).run();
+      }
+    }
+    db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
+    db.delete(series).where(eq(series.id, sourceId)).run();
+    if (source.name.length > target.name.length) {
+      db.update(series).set({ name: source.name }).where(eq(series.id, targetId)).run();
+    }
+  });
+}
 
 export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name FROM series WHERE id=?").all(seriesId) as { name: string }[];

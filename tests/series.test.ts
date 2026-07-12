@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series } from "../app/db/schema";
+import { series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { seriesProgress } from "../app/lib/series.server";
+import { mergeSeries, seriesProgress } from "../app/lib/series.server";
 
 test("seriesProgress orders works and finds last-read / next-up", () => {
   const db = createTestDb();
@@ -36,4 +36,37 @@ test("fully read series has no next-up", () => {
   const p = seriesProgress(db, s.id);
   expect(p.lastReadWorkId).toBe(w);
   expect(p.nextUnreadWorkId).toBeNull();
+});
+
+test("mergeSeries repoints links, keeps positions and longer name", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string, pos?: number) =>
+    ingestCandidate(db, {
+      provider: "t", externalId: ext, title, authors: [], isbns: [],
+      seriesName, ...(pos !== undefined ? { seriesPosition: pos } : {}),
+    }).workId;
+  const shared = mk("M1", "Storm Front", "Dresden Files X");
+  const only = mk("M2", "Cold Days", "Dresden Files Y!!", 14);
+  const [a] = db.select().from(series).where(eq(series.name, "Dresden Files X")).all();
+  const [b] = db.select().from(series).where(eq(series.name, "Dresden Files Y!!")).all();
+  db.insert(seriesWork).values({ seriesId: b.id, workId: shared, position: 1 }).onConflictDoNothing().run();
+
+  mergeSeries(db, a.id, b.id);
+
+  expect(db.select().from(series).all().map((s) => s.name)).toEqual(["Dresden Files Y!!"]);
+  const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, a.id)).all();
+  expect(links).toHaveLength(2);
+  expect(links.find((l) => l.workId === shared)?.position).toBe(1);
+  expect(links.find((l) => l.workId === only)?.position).toBe(14);
+});
+
+test("mergeSeries rejects unknown ids and self-merge is a no-op", () => {
+  const db = createTestDb();
+  const w = ingestCandidate(db, {
+    provider: "t", externalId: "M3", title: "Solo", authors: [], isbns: [], seriesName: "Only",
+  }).workId;
+  const [s] = db.select().from(series).where(eq(series.name, "Only")).all();
+  expect(() => mergeSeries(db, s.id, 999)).toThrow("series not found");
+  mergeSeries(db, s.id, s.id);
+  expect(db.select().from(seriesWork).where(eq(seriesWork.workId, w)).all()).toHaveLength(1);
 });

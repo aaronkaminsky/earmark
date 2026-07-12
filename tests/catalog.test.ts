@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
+import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { ingestCandidate, upsertLibraryEntry, addConsumptionEvent } from "../app/lib/catalog.server";
+import { series, seriesWork } from "../app/db/schema";
 import type { WorkCandidate } from "../app/providers/types";
 
 const candidate: WorkCandidate = {
@@ -45,4 +47,21 @@ test("upsertLibraryEntry and events", () => {
   addConsumptionEvent(db, workId, { source: "sjpl", rawData: "{}" });
   const n = db.$client.prepare("SELECT count(*) n FROM consumption_event").get() as { n: number };
   expect(n.n).toBe(1);
+});
+
+test("ingestCandidate reuses series whose normalized name matches", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "S1", title: "Storm Front", authors: ["Jim Butcher"], isbns: [],
+    seriesName: "The Dresden files", seriesPosition: 1,
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "S2", title: "Cold Days", authors: ["Jim Butcher"], isbns: [],
+    seriesName: "Dresden files.", seriesPosition: 14,
+  });
+  const rows = db.select().from(series).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].name).toBe("The Dresden files");
+  const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, rows[0].id)).all();
+  expect(links).toHaveLength(2);
 });

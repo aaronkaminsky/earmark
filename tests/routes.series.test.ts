@@ -1,5 +1,8 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
+import { getDb } from "../app/db/client.server";
+import { series } from "../app/db/schema";
+import { ingestCandidate } from "../app/lib/catalog.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -33,4 +36,26 @@ test("series loader tolerates unknown numeric id", async () => {
   expect(result.works).toEqual([]);
   expect(result.lastReadWorkId).toBe(null);
   expect(result.nextUnreadWorkId).toBe(null);
+});
+
+test("merge action folds current series into target and redirects", async () => {
+  const db = getDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("R1", "Storm Front", "Dresden A");
+  mk("R2", "Cold Days", "Dresden B");
+  const all = db.select().from(series).all();
+  const a = all.find((s) => s.name === "Dresden A")!;
+  const b = all.find((s) => s.name === "Dresden B")!;
+  const form = new FormData();
+  form.set("intent", "merge");
+  form.set("targetId", String(a.id));
+  const { action } = await import("../app/routes/_app.series.$id");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${b.id}`, { method: "POST", body: form }),
+    params: { id: String(b.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${a.id}`);
+  expect(db.select().from(series).all().map((s) => s.name)).not.toContain("Dresden B");
 });

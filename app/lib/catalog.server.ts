@@ -108,7 +108,7 @@ export function upsertLibraryEntry(
 export function addConsumptionEvent(
   db: Db,
   workId: number,
-  e: { source: "sjpl" | "manual" | "barcode" | "vision"; occurredAt?: string; rawData?: string; editionId?: number },
+  e: { source: "sjpl" | "manual" | "barcode" | "vision"; occurredAt?: string; rawData?: string; editionId?: number; sourceOrdinal?: number },
 ): void {
   db.insert(consumptionEvent).values({ workId, ...e }).run();
 }

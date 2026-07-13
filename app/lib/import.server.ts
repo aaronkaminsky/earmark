@@ -31,7 +31,14 @@ function attachWork(
     const isDuplicate = !!entry;
     if (!entry) upsertLibraryEntry(db, workId, { status: "read" });
     const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
-    addConsumptionEvent(db, workId, { source: "sjpl", rawData: item.raw });
+    let sourceOrdinal: number | undefined;
+    try {
+      const raw = JSON.parse(item.raw) as { record_num?: unknown };
+      if (typeof raw.record_num === "number") sourceOrdinal = raw.record_num;
+    } catch {
+      // raw isn't JSON; no ordinal
+    }
+    addConsumptionEvent(db, workId, { source: "sjpl", rawData: item.raw, sourceOrdinal });
     db.update(importItem).set({
       workId,
       status: finalStatus === "auto" && isDuplicate ? "duplicate" : finalStatus,

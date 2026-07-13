@@ -16,3 +16,7 @@ export function passwordHash(): string {
   if (!h) throw new Error("APP_PASSWORD_HASH is not set");
   return h;
 }
+
+export function googleBooksApiKey(): string | undefined {
+  return process.env.GOOGLE_BOOKS_API_KEY || undefined;
+}

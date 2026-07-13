@@ -1,4 +1,5 @@
 import type { Db } from "../db/client.server";
+import { googleBooksApiKey } from "../lib/config.server";
 import { cachedFetchJson } from "./http.server";
 import type { MetadataProvider, WorkCandidate } from "./types";
 
@@ -28,7 +29,9 @@ function toCandidate(v: Volume): WorkCandidate {
 
 async function query(db: Db, q: string): Promise<WorkCandidate[]> {
   const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10`;
-  const json = (await cachedFetchJson(db, "googlebooks", url, { minIntervalMs: 500 })) as { items?: Volume[] };
+  const key = googleBooksApiKey();
+  const fetchUrl = key ? `${url}&key=${encodeURIComponent(key)}` : url;
+  const json = (await cachedFetchJson(db, "googlebooks", url, { minIntervalMs: 500, fetchUrl })) as { items?: Volume[] };
   return (json.items ?? []).filter((v) => v.volumeInfo?.title).map(toCandidate);
 }
 

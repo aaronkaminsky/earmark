@@ -15,7 +15,7 @@ export async function cachedFetchJson(
   db: Db,
   provider: string,
   url: string,
-  opts: { ttlSeconds?: number; minIntervalMs?: number } = {},
+  opts: { ttlSeconds?: number; minIntervalMs?: number; fetchUrl?: string } = {},
 ): Promise<unknown> {
   const { ttlSeconds = 60 * 60 * 24 * 7, minIntervalMs = 1000 } = opts;
   const now = new Date().toISOString();
@@ -25,7 +25,7 @@ export async function cachedFetchJson(
   if (hit) return JSON.parse(hit.payload);
 
   await throttle(provider, minIntervalMs);
-  const res = await fetch(url, { headers: { "User-Agent": "did-I-read-that (personal tracker)" } });
+  const res = await fetch(opts.fetchUrl ?? url, { headers: { "User-Agent": "did-I-read-that (personal tracker)" } });
   if (!res.ok) throw new Error(`${provider} ${res.status} for ${url}`);
   const json = await res.json();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();

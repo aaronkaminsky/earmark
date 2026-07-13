@@ -15,17 +15,22 @@ export async function cachedFetchJson(
   db: Db,
   provider: string,
   url: string,
-  opts: { ttlSeconds?: number; minIntervalMs?: number; fetchUrl?: string } = {},
+  opts: { ttlSeconds?: number; minIntervalMs?: number; fetchUrl?: string; retryDelaysMs?: number[] } = {},
 ): Promise<unknown> {
-  const { ttlSeconds = 60 * 60 * 24 * 7, minIntervalMs = 1000 } = opts;
+  const { ttlSeconds = 60 * 60 * 24 * 7, minIntervalMs = 1000, fetchUrl, retryDelaysMs = [2000, 8000, 30000] } = opts;
   const now = new Date().toISOString();
   const hit = db.select().from(providerCache)
     .where(and(eq(providerCache.provider, provider), eq(providerCache.key, url), gt(providerCache.expiresAt, now)))
     .get();
   if (hit) return JSON.parse(hit.payload);
 
-  await throttle(provider, minIntervalMs);
-  const res = await fetch(opts.fetchUrl ?? url, { headers: { "User-Agent": "did-I-read-that (personal tracker)" } });
+  let res: Response;
+  for (let attempt = 0; ; attempt++) {
+    await throttle(provider, minIntervalMs);
+    res = await fetch(fetchUrl ?? url, { headers: { "User-Agent": "did-I-read-that (personal tracker)" } });
+    if (res.status !== 429 || attempt >= retryDelaysMs.length) break;
+    await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+  }
   if (!res.ok) throw new Error(`${provider} ${res.status} for ${url}`);
   const json = await res.json();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();

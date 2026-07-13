@@ -49,6 +49,7 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
   const [w] = db.insert(work).values({
     title: c.title,
     firstPublicationYear: c.firstPublicationYear,
+    ...(c.mediaType ? { mediaType: c.mediaType } : {}),
   }).returning().all();
 
   for (const name of c.authors) {

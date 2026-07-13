@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { ingestCandidate, upsertLibraryEntry, addConsumptionEvent } from "../app/lib/catalog.server";
-import { series, seriesWork } from "../app/db/schema";
+import { series, seriesWork, work } from "../app/db/schema";
 import type { WorkCandidate } from "../app/providers/types";
 
 const candidate: WorkCandidate = {
@@ -64,4 +64,13 @@ test("ingestCandidate reuses series whose normalized name matches", () => {
   expect(rows[0].name).toBe("The Dresden files");
   const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, rows[0].id)).all();
   expect(links).toHaveLength(2);
+});
+
+test("ingestCandidate honors candidate mediaType", () => {
+  const db = createTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "sjpl", externalId: "movie:big", title: "Big", authors: [], isbns: [], mediaType: "movie",
+  });
+  const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+  expect(w.mediaType).toBe("movie");
 });

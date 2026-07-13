@@ -8,6 +8,7 @@ export interface WorkCandidate {
   coverUrl?: string;
   seriesName?: string;
   seriesPosition?: number;
+  mediaType?: "book" | "movie" | "tv" | "podcast";
 }
 
 export interface MetadataProvider {

@@ -32,7 +32,7 @@ The design spec gates Phase 3 on "observed quality problems, not scheduled ambit
 One merge routine, two callers:
 
 - **Migration:** group existing `series` rows by normalized name; merge each group — re-point `series_work` to the survivor (dedupe work links, keep non-null positions on conflict), keep the longest display name among the group (new series created after this slice keep first-seen casing per §1), delete losers.
-- **Manual tool:** the series detail page gains a "merge into…" action (no series list page exists yet) (target series picker) for forks normalization can't see (e.g. "Jim Butcher's the Dresden files"). Calls the same routine.
+- **Manual tool:** the series detail page gains a "merge into…" action with a target-series picker (no series list page exists yet) for forks normalization can't see (e.g. "Jim Butcher's the Dresden files"). Calls the same routine.
 
 ### 3. Google Books hardening
 

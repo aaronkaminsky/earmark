@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { series, seriesWork } from "../app/db/schema";
-import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { mergeDuplicateSeries, mergeSeries, seriesProgress } from "../app/lib/series.server";
 
 test("seriesProgress orders works and finds last-read / next-up", () => {
@@ -80,4 +80,22 @@ test("mergeDuplicateSeries collapses normalized-name duplicates", () => {
   const names = db.select().from(series).all().map((s) => s.name).sort();
   expect(names).toEqual(["Murderbot", "The Dresden files"]);
   expect(mergeDuplicateSeries(db)).toBe(0);
+});
+
+test("last read follows source_ordinal, not alphabetical order", () => {
+  const db = createTestDb();
+  const mk = (n: number, title: string) =>
+    ingestCandidate(db, {
+      provider: "t", externalId: `O${n}`, title, authors: [], isbns: [],
+      seriesName: "Ordinal Series",
+    }).workId;
+  const storm = mk(1, "Storm Front");
+  const battle = mk(2, "Battle Ground");
+  upsertLibraryEntry(db, storm, { status: "read" });
+  upsertLibraryEntry(db, battle, { status: "read" });
+  addConsumptionEvent(db, storm, { source: "sjpl", sourceOrdinal: 481 });
+  addConsumptionEvent(db, battle, { source: "sjpl", sourceOrdinal: 532 });
+  const [s] = db.select().from(series).where(eq(series.name, "Ordinal Series")).all();
+  const p = seriesProgress(db, s.id);
+  expect(p.lastReadWorkId).toBe(battle);
 });

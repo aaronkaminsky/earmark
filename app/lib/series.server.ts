@@ -33,16 +33,32 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
 export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name FROM series WHERE id=?").all(seriesId) as { name: string }[];
   const works = db.$client.prepare(
-    `SELECT w.id workId, w.title, sw.position, le.status, le.updated_at lastRead
+    `SELECT w.id workId, w.title, sw.position, le.status,
+            ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
+     LEFT JOIN (
+       SELECT work_id, max(occurred_at) max_occurred, max(source_ordinal) max_ordinal
+       FROM consumption_event GROUP BY work_id
+     ) ce ON ce.work_id = w.id
      WHERE sw.series_id = ?
      ORDER BY sw.position IS NULL, sw.position, w.title COLLATE NOCASE`,
-  ).all(seriesId) as { workId: number; title: string; position: number | null; status: string | null; lastRead: string | null }[];
+  ).all(seriesId) as {
+    workId: number; title: string; position: number | null; status: string | null;
+    lastReadAt: string | null; lastOrdinal: number | null;
+  }[];
 
   let lastReadWorkId: number | null = null;
-  for (const w of works) if (w.status === "read") lastReadWorkId = w.workId;
+  let best: { at: string; ord: number } | null = null;
+  for (const w of works) {
+    if (w.status !== "read") continue;
+    const cur = { at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 };
+    if (!best || cur.at > best.at || (cur.at === best.at && cur.ord >= best.ord)) {
+      best = cur;
+      lastReadWorkId = w.workId;
+    }
+  }
 
   let nextUnreadWorkId: number | null = null;
   const lastIdx = works.findIndex((w) => w.workId === lastReadWorkId);

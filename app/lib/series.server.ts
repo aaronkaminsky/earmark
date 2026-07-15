@@ -24,9 +24,6 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     }
     db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
     db.delete(series).where(eq(series.id, sourceId)).run();
-    if (source.name.length > target.name.length) {
-      db.update(series).set({ name: source.name }).where(eq(series.id, targetId)).run();
-    }
   });
 }
 
@@ -71,7 +68,7 @@ export function seriesProgress(db: Db, seriesId: number) {
 }
 
 export function mergeDuplicateSeries(db: Db): number {
-  const groups = new Map<string, { id: number }[]>();
+  const groups = new Map<string, { id: number; name: string }[]>();
   for (const s of db.select().from(series).all()) {
     const key = `${normalizeSeriesName(s.name)}|${s.mediaType}`;
     groups.set(key, [...(groups.get(key) ?? []), s]);
@@ -79,9 +76,13 @@ export function mergeDuplicateSeries(db: Db): number {
   let merged = 0;
   for (const group of groups.values()) {
     const [target, ...rest] = [...group].sort((a, b) => a.id - b.id);
+    const longest = group.reduce((a, b) => (b.name.length > a.name.length ? b : a));
     for (const s of rest) {
       mergeSeries(db, target.id, s.id);
       merged++;
+    }
+    if (longest.name !== target.name) {
+      db.update(series).set({ name: longest.name }).where(eq(series.id, target.id)).run();
     }
   }
   return merged;

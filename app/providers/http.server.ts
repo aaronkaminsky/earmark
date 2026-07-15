@@ -29,6 +29,7 @@ export async function cachedFetchJson(
     await throttle(provider, minIntervalMs);
     res = await fetch(fetchUrl ?? url, { headers: { "User-Agent": "did-I-read-that (personal tracker)" } });
     if (res.status !== 429 || attempt >= retryDelaysMs.length) break;
+    await res.body?.cancel();
     await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
   }
   if (!res.ok) throw new Error(`${provider} ${res.status} for ${url}`);

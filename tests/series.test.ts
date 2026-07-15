@@ -38,7 +38,7 @@ test("fully read series has no next-up", () => {
   expect(p.nextUnreadWorkId).toBeNull();
 });
 
-test("mergeSeries repoints links, keeps positions and longer name", () => {
+test("mergeSeries repoints links, keeps positions and target name", () => {
   const db = createTestDb();
   const mk = (ext: string, title: string, seriesName: string, pos?: number) =>
     ingestCandidate(db, {
@@ -53,7 +53,7 @@ test("mergeSeries repoints links, keeps positions and longer name", () => {
 
   mergeSeries(db, a.id, b.id);
 
-  expect(db.select().from(series).all().map((s) => s.name)).toEqual(["Dresden Files Y!!"]);
+  expect(db.select().from(series).all().map((s) => s.name)).toEqual(["Dresden Files X"]);
   const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, a.id)).all();
   expect(links).toHaveLength(2);
   expect(links.find((l) => l.workId === shared)?.position).toBe(1);
@@ -80,6 +80,15 @@ test("mergeDuplicateSeries collapses normalized-name duplicates", () => {
   const names = db.select().from(series).all().map((s) => s.name).sort();
   expect(names).toEqual(["Murderbot", "The Dresden files"]);
   expect(mergeDuplicateSeries(db)).toBe(0);
+});
+
+test("mergeDuplicateSeries renames the lower-id survivor when a later duplicate has the longer name", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Dresden files" }).run();
+  db.insert(series).values({ name: "The Dresden files" }).run();
+  expect(mergeDuplicateSeries(db)).toBe(1);
+  const names = db.select().from(series).all().map((s) => s.name);
+  expect(names).toEqual(["The Dresden files"]);
 });
 
 test("last read follows source_ordinal, not alphabetical order", () => {

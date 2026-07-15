@@ -16,7 +16,8 @@ function create(path: string) {
   sqlite.pragma("foreign_keys = ON");
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder: "drizzle" });
-  mergeDuplicateSeries(db);
+  const mergedCount = mergeDuplicateSeries(db);
+  if (mergedCount > 0) console.log(`merged ${mergedCount} duplicate series`);
   return db;
 }
 

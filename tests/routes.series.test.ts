@@ -59,3 +59,29 @@ test("merge action folds current series into target and redirects", async () => 
   expect(res.headers.get("Location")).toBe(`/series/${a.id}`);
   expect(db.select().from(series).all().map((s) => s.name)).not.toContain("Dresden B");
 });
+
+test("merge action with missing targetId 400s", async () => {
+  const db = getDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("TEST1", "Test Book 1", "Test Series A");
+  mk("TEST2", "Test Book 2", "Test Series B");
+  const all = db.select().from(series).all();
+  const b = all.find((s) => s.name === "Test Series B")!;
+
+  const { action } = await import("../app/routes/_app.series.$id");
+  const form = new FormData();
+  form.set("intent", "merge");
+  // NOT setting targetId - should 400
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${b.id}`, { method: "POST", body: form }),
+      params: { id: String(b.id) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});

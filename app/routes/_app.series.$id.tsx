@@ -18,7 +18,11 @@ export async function action({ request, params }: Route.ActionArgs) {
   await requireAuth(request);
   const form = await request.formData();
   if (String(form.get("intent")) !== "merge") throw new Response("bad intent", { status: 400 });
-  const targetId = Number(form.get("targetId"));
+  const rawTargetId = form.get("targetId");
+  if (rawTargetId === null || rawTargetId === "") {
+    throw new Response("bad target", { status: 400 });
+  }
+  const targetId = Number(rawTargetId);
   if (!Number.isInteger(targetId)) throw new Response("bad target", { status: 400 });
   try {
     mergeSeries(getDb(), targetId, Number(params.id));

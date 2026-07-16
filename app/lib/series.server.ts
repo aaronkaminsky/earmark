@@ -3,6 +3,30 @@ import type { Db } from "../db/client.server";
 import { follow, release, series, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
+export function restampSeriesMediaTypes(db: Db): number {
+  let changed = 0;
+  for (const s of db.select().from(series).all()) {
+    const counts = db.$client.prepare(
+      `SELECT w.media_type t, count(*) n FROM series_work sw
+       JOIN work w ON w.id = sw.work_id
+       WHERE sw.series_id = ? GROUP BY w.media_type ORDER BY n DESC`,
+    ).all(s.id) as { t: "book" | "movie" | "tv" | "podcast"; n: number }[];
+    if (!counts.length) continue;
+    const top = counts.filter((c) => c.n === counts[0].n);
+    if (top.length > 1 || top[0].t === s.mediaType) continue;
+    const majority = top[0].t;
+    const [collision] = db.select().from(series)
+      .where(and(eq(series.name, s.name), eq(series.mediaType, majority))).all();
+    if (collision) {
+      mergeSeries(db, collision.id, s.id);
+    } else {
+      db.update(series).set({ mediaType: majority }).where(eq(series.id, s.id)).run();
+    }
+    changed++;
+  }
+  return changed;
+}
+
 export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
   if (targetId === sourceId) return;
   db.transaction(() => {

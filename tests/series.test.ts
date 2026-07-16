@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series, seriesWork, follow, release } from "../app/db/schema";
+import { series, seriesWork, follow, release, work } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { mergeDuplicateSeries, mergeSeries, seriesProgress } from "../app/lib/series.server";
+import { mergeDuplicateSeries, mergeSeries, restampSeriesMediaTypes, seriesProgress } from "../app/lib/series.server";
 
 test("seriesProgress orders works and finds last-read / next-up", () => {
   const db = createTestDb();
@@ -144,4 +144,45 @@ test("mergeSeries keeps the target follow and repoints source releases", () => {
   const releases = db.select().from(release).all();
   expect(releases).toHaveLength(1);
   expect(releases[0].followId).toBe(tf.id);
+});
+
+function mkWork(db: ReturnType<typeof createTestDb>, title: string, mediaType: "book" | "movie", seriesId: number) {
+  const [w] = db.insert(work).values({ title, mediaType }).returning().all();
+  db.insert(seriesWork).values({ seriesId, workId: w.id }).run();
+  return w.id;
+}
+
+test("restampSeriesMediaTypes flips a series to its members' majority type", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Mission Impossible" }).returning().all();
+  mkWork(db, "MI Fallout", "movie", s.id);
+  mkWork(db, "MI Dead Reckoning", "movie", s.id);
+  expect(restampSeriesMediaTypes(db)).toBe(1);
+  expect(db.select().from(series).all()[0].mediaType).toBe("movie");
+  expect(restampSeriesMediaTypes(db)).toBe(0);
+});
+
+test("restampSeriesMediaTypes leaves ties and empty series alone", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Mixed" }).returning().all();
+  db.insert(series).values({ name: "Empty" }).run();
+  mkWork(db, "The Book", "book", s.id);
+  mkWork(db, "The Movie", "movie", s.id);
+  expect(restampSeriesMediaTypes(db)).toBe(0);
+  expect(db.select().from(series).all().map((x) => x.mediaType)).toEqual(["book", "book"]);
+});
+
+test("restampSeriesMediaTypes merges into an existing series on name collision", () => {
+  const db = createTestDb();
+  const [movieSeries] = db.insert(series).values({ name: "Dune", mediaType: "movie" }).returning().all();
+  const [bookSeries] = db.insert(series).values({ name: "Dune", mediaType: "book" }).returning().all();
+  const wReal = mkWork(db, "Dune Part One", "movie", movieSeries.id);
+  const wStray = mkWork(db, "Dune Part Two", "movie", bookSeries.id);
+  expect(restampSeriesMediaTypes(db)).toBe(1);
+  const remaining = db.select().from(series).all();
+  expect(remaining).toHaveLength(1);
+  expect(remaining[0].id).toBe(movieSeries.id);
+  const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, movieSeries.id)).all()
+    .map((l) => l.workId).sort();
+  expect(linked).toEqual([wReal, wStray].sort());
 });

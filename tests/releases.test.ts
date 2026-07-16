@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { follow, jobRun, release, series } from "../app/db/schema";
+import { follow, jobRun, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
-  isReleaseCheckStale, lastReleaseCheckAt, maybeStartBackgroundReleaseCheck, runReleaseCheck,
+  addReleaseToLibrary, isReleaseCheckStale, lastReleaseCheckAt, listReleases,
+  maybeStartBackgroundReleaseCheck, runReleaseCheck,
 } from "../app/lib/releases.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
@@ -121,4 +122,45 @@ test("maybeStartBackgroundReleaseCheck starts only when stale and not running", 
   await new Promise((r) => setTimeout(r, 10));
   expect(isReleaseCheckStale(db)).toBe(false);
   expect(maybeStartBackgroundReleaseCheck(db, [stub([])])).toBe(false);
+});
+
+test("addReleaseToLibrary creates work, series link, want_to_read entry", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const [r] = db.select().from(release).all();
+  const workId = addReleaseToLibrary(db, r.id);
+  const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+  expect(w.title).toBe("Twelve Months");
+  expect(db.select().from(seriesWork).where(eq(seriesWork.workId, workId)).all())
+    .toEqual([expect.objectContaining({ seriesId: sid })]);
+  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  expect(entry.status).toBe("want_to_read");
+  expect(db.select().from(release).all()[0].state).toBe("added");
+  expect(db.select().from(series).all()).toHaveLength(1);
+});
+
+test("addReleaseToLibrary links an existing work without downgrading its status", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const { workId } = ingestCandidate(db, {
+    provider: "other", externalId: "X9", title: "Twelve Months", authors: ["Jim Butcher"], isbns: [],
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const [r] = db.select().from(release).all();
+  expect(addReleaseToLibrary(db, r.id)).toBe(workId);
+  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  expect(entry.status).toBe("read");
+});
+
+test("listReleases orders new first", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values({ followId: f.id, title: "Old", provider: "s", providerRef: "a", state: "dismissed" }).run();
+  db.insert(release).values({ followId: f.id, title: "Fresh", provider: "s", providerRef: "b" }).run();
+  const rows = listReleases(db);
+  expect(rows.map((r) => r.title)).toEqual(["Fresh", "Old"]);
+  expect(rows[0].seriesName).toBe("The Dresden Files");
 });

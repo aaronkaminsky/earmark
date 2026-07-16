@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, jobRun, release, series } from "../db/schema";
+import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
-import { findWorkByMatchKey } from "./catalog.server";
+import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
 import { matchKey, normalizeSeriesName } from "./normalize";
 
 export type ReleaseCheckStats = { checked: number; found: number; failures: number };
@@ -112,4 +112,38 @@ export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProv
   if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db)) return false;
   void runReleaseCheck(db, providers).catch((e) => console.error("release check failed:", e));
   return true;
+}
+
+export function addReleaseToLibrary(db: Db, releaseId: number): number {
+  const [r] = db.select().from(release).where(eq(release.id, releaseId)).all();
+  if (!r) throw new Error("release not found");
+  if (!r.rawData) throw new Error("release has no payload");
+  const [f] = db.select().from(follow).where(eq(follow.id, r.followId)).all();
+  if (!f) throw new Error("release not found");
+  const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
+  return db.transaction(() => {
+    const { workId } = ingestCandidate(db, bare as WorkCandidate);
+    db.insert(seriesWork).values({ seriesId: f.targetId, workId, position: seriesPosition ?? null })
+      .onConflictDoNothing().run();
+    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+    if (!entry) upsertLibraryEntry(db, workId, { status: "want_to_read" });
+    db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
+      .where(eq(release.id, releaseId)).run();
+    return workId;
+  });
+}
+
+export function listReleases(db: Db) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state,
+            s.id seriesId, s.name seriesName
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     JOIN series s ON s.id = f.target_id
+     ORDER BY CASE r.state WHEN 'new' THEN 0 WHEN 'seen' THEN 1 WHEN 'added' THEN 2 ELSE 3 END,
+              r.created_at DESC, r.id DESC`,
+  ).all() as {
+    id: number; title: string; publicationDate: string | null; provider: string;
+    state: "new" | "seen" | "added" | "dismissed"; seriesId: number; seriesName: string;
+  }[];
 }

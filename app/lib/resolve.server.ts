@@ -10,9 +10,26 @@ export type SjplRecord = {
 };
 
 export type Resolution =
-  | { kind: "auto"; candidate: WorkCandidate; method: "isbn" | "title_author" }
+  | { kind: "auto"; candidate: WorkCandidate; method: "isbn" | "title_author" | "direct" }
   | { kind: "needs_review"; candidates: WorkCandidate[] }
   | { kind: "unresolved"; error?: string };
+
+const movieMarkerRe = /\[(?:videorecording|dvd|blu-?ray(?:\s+disc)?)\]/i;
+
+export function detectMovie(record: SjplRecord): WorkCandidate | null {
+  const rawTitle = record.title ?? "";
+  if (!movieMarkerRe.test(rawTitle)) return null;
+  const title = parseSjplTitle(rawTitle.replace(movieMarkerRe, " ").replace(/\s+/g, " "));
+  if (!title) return null;
+  return {
+    provider: "sjpl",
+    externalId: `movie:${matchKey(title)}`,
+    title,
+    authors: record.authors.map(normalizeCreatorName).filter(Boolean),
+    isbns: [],
+    mediaType: "movie",
+  };
+}
 
 export function mergeSeriesFromRecord(candidate: WorkCandidate, series: string[]): WorkCandidate {
   if (candidate.seriesName || !series[0]) return candidate;
@@ -30,6 +47,9 @@ export async function resolveSjplRecord(
   providers: MetadataProvider[],
 ): Promise<Resolution> {
   let lastError: string | undefined;
+
+  const movie = detectMovie(record);
+  if (movie) return { kind: "auto", candidate: mergeSeriesFromRecord(movie, record.series), method: "direct" };
 
   const isbns = record.isbns.map(cleanIsbn).filter((i): i is string => !!i);
   for (const isbn of isbns) {

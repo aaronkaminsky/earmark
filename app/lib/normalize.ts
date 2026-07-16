@@ -37,12 +37,17 @@ export function parseSjplSeries(raw: string): { name: string; position: number |
   return { name, position };
 }
 
+export function normalizeSeriesName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/^(the|a|an)\s+/u, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function matchKey(title: string, author?: string): string {
-  const norm = (s: string) =>
-    s.toLowerCase()
-      .replace(/^(the|a|an)\s+/u, "")
-      .replace(/[^\p{L}\p{N}\s]/gu, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  return author ? `${norm(title)}|${norm(author)}` : `${norm(title)}|`;
+  return author
+    ? `${normalizeSeriesName(title)}|${normalizeSeriesName(author)}`
+    : `${normalizeSeriesName(title)}|`;
 }

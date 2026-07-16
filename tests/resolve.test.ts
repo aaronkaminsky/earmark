@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { resolveSjplRecord, type SjplRecord } from "../app/lib/resolve.server";
+import { detectMovie, resolveSjplRecord, type SjplRecord } from "../app/lib/resolve.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
 const dune: WorkCandidate = {
@@ -66,4 +66,21 @@ test("auto resolution fills in series from SJPL record when candidate lacks it",
     kind: "auto",
     candidate: { seriesName: "Dune chronicles", seriesPosition: 1 },
   });
+});
+
+test("detectMovie recognizes videorecording markers and cleans title", () => {
+  const c = detectMovie({
+    title: "Big [videorecording] / Twentieth Century Fox ; director, Penny Marshall.",
+    authors: [], isbns: [], series: [],
+  });
+  expect(c).toMatchObject({ provider: "sjpl", title: "Big", mediaType: "movie" });
+  expect(detectMovie({ title: "Dune / Frank Herbert.", authors: [], isbns: [], series: [] })).toBeNull();
+});
+
+test("resolveSjplRecord resolves movies directly without providers", async () => {
+  const r = await resolveSjplRecord(
+    { title: "Split [DVD] / Universal.", authors: [], isbns: [], series: [] },
+    [],
+  );
+  expect(r).toMatchObject({ kind: "auto", method: "direct" });
 });

@@ -80,6 +80,7 @@ export const consumptionEvent = sqliteTable("consumption_event", {
   editionId: integer("edition_id").references(() => edition.id),
   source: text("source", { enum: ["sjpl", "manual", "barcode", "vision"] }).notNull(),
   occurredAt: text("occurred_at"),
+  sourceOrdinal: integer("source_ordinal"),
   rawData: text("raw_data"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 }, (t) => [index("event_work").on(t.workId)]);

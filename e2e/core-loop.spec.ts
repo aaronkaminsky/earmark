@@ -18,6 +18,7 @@ test("login → import → process → add → search → series next-up", async
   await page.goBack();
   await page.click("text=Process");
   await page.waitForURL(/\/import\/\d+/);
+  await expect(page.locator("h1")).toContainText("Batch #");
 
   await page.goto("/add?q=dune");
   const row = page.locator("li", { hasText: "Children of Dune" });

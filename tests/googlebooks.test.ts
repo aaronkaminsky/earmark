@@ -4,7 +4,10 @@ import { createTestDb } from "../app/db/client.server";
 import { googleBooksProvider } from "../app/providers/googlebooks.server";
 
 const fixture = JSON.parse(readFileSync("tests/fixtures/googlebooks-volumes.json", "utf8"));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.GOOGLE_BOOKS_API_KEY;
+});
 
 test("searchWorks maps volumes to WorkCandidates", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture))));
@@ -33,4 +36,16 @@ test("searchWorks strips embedded double quotes from title/author before queryin
   await p.searchWorks({ title: 'The "Great" Book', author: 'Steven "Steve" Brust' });
   const calledUrl = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
   expect(calledUrl).toContain('intitle:"The Great Book" inauthor:"Steven Steve Brust"');
+});
+
+test("appends API key to request but not cache key", async () => {
+  process.env.GOOGLE_BOOKS_API_KEY = "k123";
+  const db = createTestDb();
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] })));
+  vi.stubGlobal("fetch", fetchMock);
+  await googleBooksProvider(db).searchWorks({ title: "Dune" });
+  expect(String(fetchMock.mock.calls[0][0])).toContain("key=k123");
+  const [row] = db.$client.prepare("SELECT key FROM provider_cache").all() as { key: string }[];
+  expect(row.key).not.toContain("key=k123");
+  delete process.env.GOOGLE_BOOKS_API_KEY;
 });

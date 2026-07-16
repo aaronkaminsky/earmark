@@ -21,3 +21,29 @@ test("throws on non-2xx and caches nothing", async () => {
   await expect(cachedFetchJson(db, "test", "https://x/2", { minIntervalMs: 0 })).rejects.toThrow("500");
   expect(db.$client.prepare("SELECT count(*) c FROM provider_cache").get()).toMatchObject({ c: 0 });
 });
+
+test("retries 429 with backoff then succeeds", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("slow down", { status: 429 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: 2 })));
+  vi.stubGlobal("fetch", fetchMock);
+  const out = await cachedFetchJson(db, "test", "https://x/3", { minIntervalMs: 0, retryDelaysMs: [0] });
+  expect(out).toEqual({ ok: 2 });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("gives up after retries exhausted and does not retry non-429", async () => {
+  const db = createTestDb();
+  const always429 = vi.fn().mockResolvedValue(new Response("no", { status: 429 }));
+  vi.stubGlobal("fetch", always429);
+  await expect(cachedFetchJson(db, "test", "https://x/4", { minIntervalMs: 0, retryDelaysMs: [0, 0] }))
+    .rejects.toThrow("429");
+  expect(always429).toHaveBeenCalledTimes(3);
+
+  const once500 = vi.fn().mockResolvedValue(new Response("no", { status: 500 }));
+  vi.stubGlobal("fetch", once500);
+  await expect(cachedFetchJson(db, "test", "https://x/5", { minIntervalMs: 0, retryDelaysMs: [0] }))
+    .rejects.toThrow("500");
+  expect(once500).toHaveBeenCalledTimes(1);
+});

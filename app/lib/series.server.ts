@@ -1,18 +1,61 @@
+import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
+import { series, seriesWork } from "../db/schema";
+import { normalizeSeriesName } from "./normalize";
+
+export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
+  if (targetId === sourceId) return;
+  db.transaction(() => {
+    const [target] = db.select().from(series).where(eq(series.id, targetId)).all();
+    const [source] = db.select().from(series).where(eq(series.id, sourceId)).all();
+    if (!target || !source) throw new Error("series not found");
+    const byWork = new Map(
+      db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
+        .map((l) => [l.workId, l]),
+    );
+    for (const link of db.select().from(seriesWork).where(eq(seriesWork.seriesId, sourceId)).all()) {
+      const existing = byWork.get(link.workId);
+      if (!existing) {
+        db.insert(seriesWork).values({ seriesId: targetId, workId: link.workId, position: link.position }).run();
+      } else if (existing.position === null && link.position !== null) {
+        db.update(seriesWork).set({ position: link.position })
+          .where(and(eq(seriesWork.seriesId, targetId), eq(seriesWork.workId, link.workId))).run();
+      }
+    }
+    db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
+    db.delete(series).where(eq(series.id, sourceId)).run();
+  });
+}
 
 export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name FROM series WHERE id=?").all(seriesId) as { name: string }[];
   const works = db.$client.prepare(
-    `SELECT w.id workId, w.title, sw.position, le.status, le.updated_at lastRead
+    `SELECT w.id workId, w.title, sw.position, le.status,
+            ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
+     LEFT JOIN (
+       SELECT work_id, max(occurred_at) max_occurred, max(source_ordinal) max_ordinal
+       FROM consumption_event GROUP BY work_id
+     ) ce ON ce.work_id = w.id
      WHERE sw.series_id = ?
      ORDER BY sw.position IS NULL, sw.position, w.title COLLATE NOCASE`,
-  ).all(seriesId) as { workId: number; title: string; position: number | null; status: string | null; lastRead: string | null }[];
+  ).all(seriesId) as {
+    workId: number; title: string; position: number | null; status: string | null;
+    lastReadAt: string | null; lastOrdinal: number | null;
+  }[];
 
   let lastReadWorkId: number | null = null;
-  for (const w of works) if (w.status === "read") lastReadWorkId = w.workId;
+  let best: { at: string; ord: number } | null = null;
+  for (const w of works) {
+    if (w.status !== "read") continue;
+    const cur = { at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 };
+    if (!best || cur.at > best.at || (cur.at === best.at && cur.ord >= best.ord)) {
+      best = cur;
+      lastReadWorkId = w.workId;
+    }
+  }
 
   let nextUnreadWorkId: number | null = null;
   const lastIdx = works.findIndex((w) => w.workId === lastReadWorkId);
@@ -22,4 +65,25 @@ export function seriesProgress(db: Db, seriesId: number) {
   }
 
   return { seriesName: meta?.name ?? "(unknown)", works, lastReadWorkId, nextUnreadWorkId };
+}
+
+export function mergeDuplicateSeries(db: Db): number {
+  const groups = new Map<string, { id: number; name: string }[]>();
+  for (const s of db.select().from(series).all()) {
+    const key = `${normalizeSeriesName(s.name)}|${s.mediaType}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  let merged = 0;
+  for (const group of groups.values()) {
+    const [target, ...rest] = [...group].sort((a, b) => a.id - b.id);
+    const longest = group.reduce((a, b) => (b.name.length > a.name.length ? b : a));
+    for (const s of rest) {
+      mergeSeries(db, target.id, s.id);
+      merged++;
+    }
+    if (longest.name !== target.name) {
+      db.update(series).set({ name: longest.name }).where(eq(series.id, target.id)).run();
+    }
+  }
+  return merged;
 }

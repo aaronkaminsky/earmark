@@ -90,6 +90,17 @@ test("review actions: resolve with candidate, skip", async () => {
   expect(db.select().from(importItem).where(eq(importItem.id, item.id)).all()[0].status).toBe("skipped");
 });
 
+test("processBatch stamps source_ordinal from record_num", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromJsonl(
+    db,
+    '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":[],"record_num":42}',
+  );
+  await processBatch(db, batchId, [provider]);
+  const [ev] = db.select().from(consumptionEvent).all();
+  expect(ev.sourceOrdinal).toBe(42);
+});
+
 test("resolveItemWithCandidate merges series parsed from the item's raw record", async () => {
   const db = createTestDb();
   const raw = JSON.stringify({

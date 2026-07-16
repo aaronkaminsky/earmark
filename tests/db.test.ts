@@ -11,3 +11,9 @@ test("schema round-trips a work with edition and entry", () => {
   expect(rows).toHaveLength(1);
   expect(rows[0].mediaType).toBe("book");
 });
+
+test("consumption_event has source_ordinal", () => {
+  const db = createTestDb();
+  const cols = db.$client.prepare("PRAGMA table_info(consumption_event)").all() as { name: string }[];
+  expect(cols.map((c) => c.name)).toContain("source_ordinal");
+});

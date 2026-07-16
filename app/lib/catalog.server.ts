@@ -5,7 +5,7 @@ import {
   series, seriesWork, work, workCreator,
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
-import { cleanIsbn, matchKey } from "./normalize";
+import { cleanIsbn, matchKey, normalizeSeriesName } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string): number | null {
   const rows = db.$client.prepare(
@@ -49,6 +49,7 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
   const [w] = db.insert(work).values({
     title: c.title,
     firstPublicationYear: c.firstPublicationYear,
+    ...(c.mediaType ? { mediaType: c.mediaType } : {}),
   }).returning().all();
 
   for (const name of c.authors) {
@@ -68,9 +69,17 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
     .onConflictDoNothing().run();
 
   if (c.seriesName) {
-    db.insert(series).values({ name: c.seriesName }).onConflictDoNothing().run();
-    const [s] = db.select().from(series).where(eq(series.name, c.seriesName)).all();
-    db.insert(seriesWork).values({ seriesId: s.id, workId: w.id, position: c.seriesPosition })
+    const wanted = normalizeSeriesName(c.seriesName);
+    const match = db.select().from(series).all()
+      .find((s) => normalizeSeriesName(s.name) === wanted);
+    let seriesId: number;
+    if (match) {
+      seriesId = match.id;
+    } else {
+      const [s] = db.insert(series).values({ name: c.seriesName }).returning().all();
+      seriesId = s.id;
+    }
+    db.insert(seriesWork).values({ seriesId, workId: w.id, position: c.seriesPosition })
       .onConflictDoNothing().run();
   }
 
@@ -100,7 +109,7 @@ export function upsertLibraryEntry(
 export function addConsumptionEvent(
   db: Db,
   workId: number,
-  e: { source: "sjpl" | "manual" | "barcode" | "vision"; occurredAt?: string; rawData?: string; editionId?: number },
+  e: { source: "sjpl" | "manual" | "barcode" | "vision"; occurredAt?: string; rawData?: string; editionId?: number; sourceOrdinal?: number },
 ): void {
   db.insert(consumptionEvent).values({ workId, ...e }).run();
 }

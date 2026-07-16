@@ -138,6 +138,17 @@ export function newReleaseCount(db: Db): number {
   return row.n;
 }
 
+export function latestNewReleases(db: Db, limit = 5) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, s.name seriesName
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     JOIN series s ON s.id = f.target_id
+     WHERE r.state = 'new'
+     ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+  ).all(limit) as { id: number; title: string; seriesName: string }[];
+}
+
 export function listReleases(db: Db) {
   return db.$client.prepare(
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state,

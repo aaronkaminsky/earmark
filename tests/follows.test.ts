@@ -1,0 +1,39 @@
+import { expect, test } from "vitest";
+import { createTestDb } from "../app/db/client.server";
+import { follow, series } from "../app/db/schema";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { getSeriesFollow, setSeriesFollowStatus, suggestedFollows } from "../app/lib/follows.server";
+
+function seed(db: ReturnType<typeof createTestDb>, seriesName: string, readCount: number) {
+  for (let i = 1; i <= readCount; i++) {
+    const { workId } = ingestCandidate(db, {
+      provider: "t", externalId: `${seriesName}-${i}`, title: `${seriesName} ${i}`,
+      authors: [], isbns: [], seriesName, seriesPosition: i,
+    });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  return db.select().from(series).all().find((s) => s.name === seriesName)!.id;
+}
+
+test("setSeriesFollowStatus upserts and getSeriesFollow reads back", () => {
+  const db = createTestDb();
+  const sid = seed(db, "Dresden", 2);
+  expect(getSeriesFollow(db, sid)).toBeNull();
+  setSeriesFollowStatus(db, sid, "active");
+  expect(getSeriesFollow(db, sid)?.status).toBe("active");
+  setSeriesFollowStatus(db, sid, "paused");
+  expect(getSeriesFollow(db, sid)?.status).toBe("paused");
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
+test("suggestedFollows needs 2+ read works and no follow row", () => {
+  const db = createTestDb();
+  seed(db, "OneRead", 1);
+  const big = seed(db, "BigSeries", 3);
+  const dismissed = seed(db, "Dismissed", 2);
+  setSeriesFollowStatus(db, dismissed, "dropped");
+  const s = suggestedFollows(db);
+  expect(s.map((x) => x.name)).toEqual(["BigSeries"]);
+  expect(s[0].seriesId).toBe(big);
+  expect(s[0].readCount).toBe(3);
+});

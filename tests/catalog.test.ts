@@ -74,3 +74,21 @@ test("ingestCandidate honors candidate mediaType", () => {
   const [w] = db.select().from(work).where(eq(work.id, workId)).all();
   expect(w.mediaType).toBe("movie");
 });
+
+test("ingestCandidate keeps book and movie series separate by mediaType", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "MT1", title: "Dune", authors: ["Frank Herbert"],
+    isbns: [], seriesName: "Dune",
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "MT2", title: "Dune Part Two", authors: [],
+    isbns: [], seriesName: "Dune", mediaType: "movie",
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "MT3", title: "Dune", authors: [],
+    isbns: [], seriesName: "The Dune", mediaType: "movie",
+  });
+  const rows = db.select().from(series).all().map((s) => s.mediaType).sort();
+  expect(rows).toEqual(["book", "movie"]);
+});

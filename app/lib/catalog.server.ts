@@ -69,14 +69,15 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
     .onConflictDoNothing().run();
 
   if (c.seriesName) {
+    const mediaType = c.mediaType ?? "book";
     const wanted = normalizeSeriesName(c.seriesName);
     const match = db.select().from(series).all()
-      .find((s) => normalizeSeriesName(s.name) === wanted);
+      .find((s) => s.mediaType === mediaType && normalizeSeriesName(s.name) === wanted);
     let seriesId: number;
     if (match) {
       seriesId = match.id;
     } else {
-      const [s] = db.insert(series).values({ name: c.seriesName }).returning().all();
+      const [s] = db.insert(series).values({ name: c.seriesName, mediaType }).returning().all();
       seriesId = s.id;
     }
     db.insert(seriesWork).values({ seriesId, workId: w.id, position: c.seriesPosition })

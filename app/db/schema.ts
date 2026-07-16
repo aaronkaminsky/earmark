@@ -90,6 +90,7 @@ export const follow = sqliteTable("follow", {
   targetType: text("target_type", { enum: ["series", "creator"] }).notNull(),
   targetId: integer("target_id").notNull(),
   status: text("status", { enum: ["active", "paused", "dropped"] }).notNull().default("active"),
+  lastCheckedAt: text("last_checked_at"),
   ...timestamps,
 }, (t) => [uniqueIndex("follow_target").on(t.targetType, t.targetId)]);
 
@@ -101,6 +102,7 @@ export const release = sqliteTable("release", {
   providerRef: text("provider_ref").notNull(),
   publicationDate: text("publication_date"),
   state: text("state", { enum: ["new", "seen", "added", "dismissed"] }).notNull().default("new"),
+  rawData: text("raw_data"),
   ...timestamps,
 }, (t) => [uniqueIndex("release_ref").on(t.provider, t.providerRef)]);
 

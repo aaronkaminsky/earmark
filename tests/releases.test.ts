@@ -1,0 +1,124 @@
+import { expect, test } from "vitest";
+import { eq } from "drizzle-orm";
+import { createTestDb } from "../app/db/client.server";
+import { follow, jobRun, release, series } from "../app/db/schema";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import {
+  isReleaseCheckStale, lastReleaseCheckAt, maybeStartBackgroundReleaseCheck, runReleaseCheck,
+} from "../app/lib/releases.server";
+import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
+
+function stub(results: WorkCandidate[]): MetadataProvider {
+  return { name: "stub", async searchWorks() { return results; }, async lookupByIsbn() { return null; } };
+}
+
+function seedDresden(db: ReturnType<typeof createTestDb>) {
+  for (const [i, title] of ["Storm Front", "Fool Moon"].entries()) {
+    const { workId } = ingestCandidate(db, {
+      provider: "t", externalId: `D${i}`, title, authors: ["Jim Butcher"],
+      isbns: [], seriesName: "The Dresden Files", seriesPosition: i + 1,
+    });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const s = db.select().from(series).all().find((x) => x.name === "The Dresden Files")!;
+  setSeriesFollowStatus(db, s.id, "active");
+  return s.id;
+}
+
+const twelveMonths: WorkCandidate = {
+  provider: "stub", externalId: "N1", title: "Twelve Months", authors: ["Jim Butcher"],
+  isbns: [], seriesName: "The Dresden Files", firstPublicationYear: 2026,
+};
+
+test("runReleaseCheck inserts a release for an unknown series entry", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
+  expect(stats).toEqual({ checked: 1, found: 1, failures: 0 });
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].title).toBe("Twelve Months");
+  expect(rows[0].state).toBe("new");
+  expect(rows[0].providerRef).toBe("N1");
+  expect(rows[0].publicationDate).toBe("2026");
+  expect(JSON.parse(rows[0].rawData!).title).toBe("Twelve Months");
+  const [f] = db.select().from(follow).all();
+  expect(f.lastCheckedAt).not.toBeNull();
+  expect(lastReleaseCheckAt(db)).not.toBeNull();
+  expect(isReleaseCheckStale(db)).toBe(false);
+});
+
+test("runReleaseCheck filters known works, wrong authors, wrong mediaType, unrelated titles", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const noise: WorkCandidate[] = [
+    { provider: "stub", externalId: "K1", title: "Storm Front", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "K2", title: "Dresden Files Encyclopedia", authors: ["Somebody Else"], isbns: [] },
+    { provider: "stub", externalId: "K3", title: "The Dresden Files Movie", authors: ["Jim Butcher"], isbns: [], mediaType: "movie" },
+    { provider: "stub", externalId: "K4", title: "Completely Unrelated", authors: ["Jim Butcher"], isbns: [] },
+  ];
+  const stats = await runReleaseCheck(db, [stub(noise)]);
+  expect(stats.found).toBe(0);
+  expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("a second run and dismissed rows never duplicate or re-alert", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  db.update(release).set({ state: "dismissed" }).where(eq(release.title, "Twelve Months")).run();
+  const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
+  expect(stats.found).toBe(0);
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].state).toBe("dismissed");
+});
+
+test("paused and dropped follows are skipped", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  setSeriesFollowStatus(db, sid, "paused");
+  const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
+  expect(stats).toEqual({ checked: 0, found: 0, failures: 0 });
+});
+
+test("a provider failure on one follow doesn't fail the run", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  for (let i = 1; i <= 2; i++) {
+    const { workId } = ingestCandidate(db, {
+      provider: "t", externalId: `V${i}`, title: `Vlad ${i}`, authors: ["Steven Brust"],
+      isbns: [], seriesName: "Vlad Taltos", seriesPosition: i,
+    });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const vlad = db.select().from(series).all().find((x) => x.name === "Vlad Taltos")!;
+  setSeriesFollowStatus(db, vlad.id, "active");
+  const flaky: MetadataProvider = {
+    name: "flaky",
+    async searchWorks({ title }) {
+      if (title.toLowerCase().includes("vlad")) throw new Error("boom");
+      return [twelveMonths];
+    },
+    async lookupByIsbn() { return null; },
+  };
+  const stats = await runReleaseCheck(db, [flaky]);
+  expect(stats.checked).toBe(1);
+  expect(stats.found).toBe(1);
+  expect(stats.failures).toBe(1);
+  const [run] = db.select().from(jobRun).all();
+  expect(run.status).toBe("done");
+  expect(JSON.parse(run.summary!)).toEqual({ checked: 1, found: 1, failures: 1 });
+});
+
+test("maybeStartBackgroundReleaseCheck starts only when stale and not running", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  expect(isReleaseCheckStale(db)).toBe(true);
+  expect(maybeStartBackgroundReleaseCheck(db, [stub([])])).toBe(true);
+  expect(maybeStartBackgroundReleaseCheck(db, [stub([])])).toBe(false);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(isReleaseCheckStale(db)).toBe(false);
+  expect(maybeStartBackgroundReleaseCheck(db, [stub([])])).toBe(false);
+});

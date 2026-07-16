@@ -1,0 +1,115 @@
+import { and, eq } from "drizzle-orm";
+import type { Db } from "../db/client.server";
+import { follow, jobRun, release, series } from "../db/schema";
+import type { MetadataProvider, WorkCandidate } from "../providers/types";
+import { findWorkByMatchKey } from "./catalog.server";
+import { matchKey, normalizeSeriesName } from "./normalize";
+
+export type ReleaseCheckStats = { checked: number; found: number; failures: number };
+
+function seriesAuthors(db: Db, seriesId: number): string[] {
+  return (db.$client.prepare(
+    `SELECT c.name, count(*) n FROM series_work sw
+     JOIN work_creator wc ON wc.work_id = sw.work_id AND wc.role = 'author'
+     JOIN creator c ON c.id = wc.creator_id
+     WHERE sw.series_id = ? GROUP BY c.name ORDER BY n DESC, c.name LIMIT 3`,
+  ).all(seriesId) as { name: string }[]).map((r) => r.name);
+}
+
+function isSeriesEntry(
+  c: WorkCandidate,
+  s: { name: string; mediaType: string },
+  authors: string[],
+): boolean {
+  if ((c.mediaType ?? "book") !== s.mediaType) return false;
+  const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
+  if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
+  const sname = normalizeSeriesName(s.name);
+  return (!!c.seriesName && normalizeSeriesName(c.seriesName) === sname)
+    || normalizeSeriesName(c.title).includes(sname);
+}
+
+async function checkFollow(
+  db: Db,
+  f: { id: number; targetId: number },
+  providers: MetadataProvider[],
+): Promise<number> {
+  const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
+  if (!s) return 0;
+  const authors = seriesAuthors(db, s.id);
+  const candidates: WorkCandidate[] = [];
+  for (const p of providers) {
+    candidates.push(...(await p.searchWorks({ title: s.name, author: authors[0] })));
+  }
+  let found = 0;
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    const ref = `${c.provider}|${c.externalId}`;
+    if (seen.has(ref)) continue;
+    seen.add(ref);
+    if (!isSeriesEntry(c, s, authors)) continue;
+    if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
+    const res = db.insert(release).values({
+      followId: f.id,
+      title: c.title,
+      provider: c.provider,
+      providerRef: c.externalId,
+      publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
+      rawData: JSON.stringify(c),
+    }).onConflictDoNothing().run();
+    if (res.changes > 0) found++;
+  }
+  db.update(follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(follow.id, f.id)).run();
+  return found;
+}
+
+export async function runReleaseCheck(db: Db, providers: MetadataProvider[]): Promise<ReleaseCheckStats> {
+  const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
+  const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0 };
+  try {
+    const active = db.select().from(follow)
+      .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+    for (const f of active) {
+      try {
+        stats.found += await checkFollow(db, f, providers);
+        stats.checked++;
+      } catch {
+        stats.failures++;
+      }
+    }
+  } catch (e) {
+    db.update(jobRun).set({ status: "failed", summary: String(e), finishedAt: new Date().toISOString() })
+      .where(eq(jobRun.id, run.id)).run();
+    throw e;
+  }
+  db.update(jobRun).set({ status: "done", summary: JSON.stringify(stats), finishedAt: new Date().toISOString() })
+    .where(eq(jobRun.id, run.id)).run();
+  return stats;
+}
+
+export function lastReleaseCheckAt(db: Db): string | null {
+  const [row] = db.$client.prepare(
+    `SELECT finished_at f FROM job_run WHERE type = 'release_check' AND status = 'done'
+     ORDER BY finished_at DESC LIMIT 1`,
+  ).all() as { f: string }[];
+  return row?.f ?? null;
+}
+
+export function isReleaseCheckStale(db: Db): boolean {
+  const last = lastReleaseCheckAt(db);
+  return !last || last < new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function isReleaseCheckRunning(db: Db): boolean {
+  const [row] = db.$client.prepare(
+    `SELECT 1 x FROM job_run WHERE type = 'release_check' AND status = 'running'
+     AND started_at > datetime('now', '-10 minutes') LIMIT 1`,
+  ).all() as { x: number }[];
+  return !!row;
+}
+
+export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[]): boolean {
+  if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db)) return false;
+  void runReleaseCheck(db, providers).catch((e) => console.error("release check failed:", e));
+  return true;
+}

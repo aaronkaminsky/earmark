@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { series, seriesWork } from "../db/schema";
+import { follow, release, series, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
 export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
@@ -23,6 +23,19 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       }
     }
     db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
+    const [targetFollow] = db.select().from(follow)
+      .where(and(eq(follow.targetType, "series"), eq(follow.targetId, targetId))).all();
+    const [sourceFollow] = db.select().from(follow)
+      .where(and(eq(follow.targetType, "series"), eq(follow.targetId, sourceId))).all();
+    if (sourceFollow) {
+      if (!targetFollow) {
+        db.update(follow).set({ targetId }).where(eq(follow.id, sourceFollow.id)).run();
+      } else {
+        db.update(release).set({ followId: targetFollow.id })
+          .where(eq(release.followId, sourceFollow.id)).run();
+        db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
+      }
+    }
     db.delete(series).where(eq(series.id, sourceId)).run();
   });
 }

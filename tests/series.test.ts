@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series, seriesWork } from "../app/db/schema";
+import { series, seriesWork, follow, release } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { mergeDuplicateSeries, mergeSeries, seriesProgress } from "../app/lib/series.server";
 
@@ -107,4 +107,41 @@ test("last read follows source_ordinal, not alphabetical order", () => {
   const [s] = db.select().from(series).where(eq(series.name, "Ordinal Series")).all();
   const p = seriesProgress(db, s.id);
   expect(p.lastReadWorkId).toBe(battle);
+});
+
+test("mergeSeries repoints a source-only follow", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Target" }).run();
+  db.insert(series).values({ name: "Source" }).run();
+  const [t] = db.select().from(series).where(eq(series.name, "Target")).all();
+  const [s] = db.select().from(series).where(eq(series.name, "Source")).all();
+  db.insert(follow).values({ targetType: "series", targetId: s.id }).run();
+
+  mergeSeries(db, t.id, s.id);
+
+  const follows = db.select().from(follow).all();
+  expect(follows).toHaveLength(1);
+  expect(follows[0].targetType).toBe("series");
+  expect(follows[0].targetId).toBe(t.id);
+});
+
+test("mergeSeries keeps the target follow and repoints source releases", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Target" }).run();
+  db.insert(series).values({ name: "Source" }).run();
+  const [t] = db.select().from(series).where(eq(series.name, "Target")).all();
+  const [s] = db.select().from(series).where(eq(series.name, "Source")).all();
+  const [tf] = db.insert(follow).values({ targetType: "series", targetId: t.id, status: "paused" }).returning().all();
+  const [sf] = db.insert(follow).values({ targetType: "series", targetId: s.id }).returning().all();
+  db.insert(release).values({ followId: sf.id, title: "New Book", provider: "t", providerRef: "R1" }).run();
+
+  mergeSeries(db, t.id, s.id);
+
+  const follows = db.select().from(follow).all();
+  expect(follows).toHaveLength(1);
+  expect(follows[0].id).toBe(tf.id);
+  expect(follows[0].status).toBe("paused");
+  const releases = db.select().from(release).all();
+  expect(releases).toHaveLength(1);
+  expect(releases[0].followId).toBe(tf.id);
 });

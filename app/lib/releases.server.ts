@@ -133,6 +133,11 @@ export function addReleaseToLibrary(db: Db, releaseId: number): number {
   });
 }
 
+export function newReleaseCount(db: Db): number {
+  const [row] = db.$client.prepare(`SELECT count(*) n FROM release WHERE state = 'new'`).all() as { n: number }[];
+  return row.n;
+}
+
 export function listReleases(db: Db) {
   return db.$client.prepare(
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state,

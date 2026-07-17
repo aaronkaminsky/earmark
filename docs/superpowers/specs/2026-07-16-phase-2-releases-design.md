@@ -69,8 +69,11 @@ For each `active` series follow:
    - `mediaType` (default `book`) equals the series' `mediaType`;
    - at least one candidate author matches a series author (normalized);
    - it looks like a series entry: candidate `seriesName` normalizes to the series name, **or** the candidate title contains the normalized series name;
-   - it matches no known work — reuse the normalize/resolve title-matching machinery against the series' works and the whole library;
+   - it matches no known work — reuse the normalize/resolve title-matching machinery against the series' works and the whole library, **also retrying with trailing parentheticals/brackets stripped from the title** (reissues like "Dead Beat (The Dresden Files, Book 7)" must match the known "Dead Beat");
+   - it is not a collection: title contains no omnibus/collection keyword (omnibus, collection, complete, anthology, box set/boxed set), does not contain **two or more** known work titles from the series, and is not just the series name with an optional trailing number (provider junk records like "Codex Alera 5");
    - no existing `release` row has the same `(provider, providerRef)` (dismissed rows therefore never re-alert).
+
+   *(Noise-filter amendment 2026-07-16: the stripped-title retry and the collection rules were added after the first real-corpus acceptance run surfaced reissue and box-set noise — 24 releases, ~1 genuine.)*
 4. Survivors insert as `release` rows: `state=new`, `title`, `provider`, `providerRef`, `publicationDate` (best available: full date or year), `rawData` (full candidate payload).
 5. Update the follow's `lastCheckedAt`.
 

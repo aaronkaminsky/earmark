@@ -1770,3 +1770,121 @@ cp /Users/aaronkaminsky/code/did-I-read-that-already/data/app.db /Users/aaronkam
   - Run "Check for new releases"; review inbox quality — new Dresden entries after Battle Ground should appear; known-complete series should surface nothing; junk rate should be low enough to live with.
   - Exercise seen/dismiss/add; verify the badge and widgets.
 - [ ] **Step 4: Record acceptance results** in the plan/ledger and commit any fixes made along the way.
+
+---
+
+### Task 12 (amendment): Release-check noise filters
+
+Added after acceptance run 1 (24 releases, ~1 genuine). User chose to tighten filters before merge.
+
+**Files:**
+- Modify: `app/lib/releases.server.ts`
+- Test: `tests/releases.test.ts`
+
+**Interfaces:**
+- Consumes: existing `isSeriesEntry`, `checkFollow`, `matchKey`, `normalizeSeriesName`, `findWorkByMatchKey`.
+- Produces: same public API; `isSeriesEntry` gains a `knownTitles: string[]` parameter (normalized series work titles).
+
+- [ ] **Step 1: Write the failing tests** — append to `tests/releases.test.ts`:
+
+```ts
+test("noise filters exclude reissues, collections, and junk records", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const noise: WorkCandidate[] = [
+    { provider: "stub", externalId: "Z1", title: "Storm Front (The Dresden Files, Book 1)", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "Z2", title: "The Dresden Files Omnibus Vol. 2", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "Z3", title: "The Dresden Files: War Cry Collection", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "Z4", title: "The Complete Dresden Files", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "Z5", title: "The Dresden Files 5", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "Z6", title: "The Dresden Files", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "Z7", title: "[DRESDEN FILES] STORM FRONT and FOOL MOON", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+  ];
+  const stats = await runReleaseCheck(db, [stub([...noise, twelveMonths])]);
+  expect(stats.found).toBe(1);
+  const rows = db.select().from(release).all();
+  expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
+});
+```
+
+- [ ] **Step 2: Run to verify failure**
+
+Run: `npx vitest run tests/releases.test.ts`
+Expected: FAIL — noise candidates inserted as releases (found > 1).
+
+- [ ] **Step 3: Implement** — in `app/lib/releases.server.ts`:
+
+Add near the top (after imports):
+
+```ts
+const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
+
+function stripParentheticals(title: string): string {
+  return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
+}
+```
+
+Add a helper to fetch known titles:
+
+```ts
+function seriesWorkTitles(db: Db, seriesId: number): string[] {
+  return (db.$client.prepare(
+    `SELECT w.title FROM series_work sw JOIN work w ON w.id = sw.work_id WHERE sw.series_id = ?`,
+  ).all(seriesId) as { title: string }[]).map((r) => r.title);
+}
+```
+
+Change `isSeriesEntry` to take known titles and apply the collection rules (full replacement):
+
+```ts
+function isSeriesEntry(
+  c: WorkCandidate,
+  s: { name: string; mediaType: string },
+  authors: string[],
+  knownTitles: string[],
+): boolean {
+  if ((c.mediaType ?? "book") !== s.mediaType) return false;
+  const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
+  if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
+  const sname = normalizeSeriesName(s.name);
+  const inSeries = (!!c.seriesName && normalizeSeriesName(c.seriesName) === sname)
+    || normalizeSeriesName(c.title).includes(sname);
+  if (!inSeries) return false;
+  if (collectionRe.test(c.title)) return false;
+  const nt = normalizeSeriesName(stripParentheticals(c.title));
+  if (nt === sname) return false;
+  if (nt.startsWith(sname) && /^\d+$/.test(nt.slice(sname.length).trim())) return false;
+  const contained = knownTitles.filter((t) => {
+    const k = normalizeSeriesName(t);
+    return k.length >= 4 && nt.includes(k);
+  });
+  if (contained.length >= 2) return false;
+  return true;
+}
+```
+
+In `checkFollow`, fetch titles once and pass them, and add the stripped-title known-work retry:
+
+```ts
+  const authors = seriesAuthors(db, s.id);
+  const knownTitles = seriesWorkTitles(db, s.id);
+```
+
+```ts
+    if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
+    const stripped = stripParentheticals(c.title);
+    if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;
+```
+
+- [ ] **Step 4: Run the full suite**
+
+Run: `npx vitest run`
+Expected: PASS — all existing engine tests (incl. "Twelve Months" insertion) must keep passing.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add app/lib/releases.server.ts tests/releases.test.ts docs/superpowers
+git commit -m "feat: release-check noise filters — reissues, collections, junk records"
+```

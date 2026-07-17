@@ -3,6 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
 import { series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
+import { getSeriesFollow } from "../app/lib/follows.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -83,5 +84,29 @@ test("merge action with missing targetId 400s", async () => {
     caught = e;
   }
   expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("follow intent creates and updates a series follow", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "F1", title: "Follow Test Book", authors: [], isbns: [], seriesName: "Dresden Follow" });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Dresden Follow");
+  const { action } = await import("../app/routes/_app.series.$id");
+  const post = async (status: string) => {
+    const form = new FormData();
+    form.set("intent", "follow");
+    form.set("status", status);
+    return (await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    })) as Response;
+  };
+  const res = await post("active");
+  expect(res.status).toBe(302);
+  expect(getSeriesFollow(db, s.id)?.status).toBe("active");
+  await post("dropped");
+  expect(getSeriesFollow(db, s.id)?.status).toBe("dropped");
+  let caught: any;
+  try { await post("nonsense"); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
 });

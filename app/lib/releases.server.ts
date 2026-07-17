@@ -1,0 +1,192 @@
+import { and, eq } from "drizzle-orm";
+import type { Db } from "../db/client.server";
+import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import type { MetadataProvider, WorkCandidate } from "../providers/types";
+import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { matchKey, normalizeSeriesName } from "./normalize";
+
+export type ReleaseCheckStats = { checked: number; found: number; failures: number };
+
+const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
+
+function stripParentheticals(title: string): string {
+  return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function seriesWorkTitles(db: Db, seriesId: number): string[] {
+  return (db.$client.prepare(
+    `SELECT w.title FROM series_work sw JOIN work w ON w.id = sw.work_id WHERE sw.series_id = ?`,
+  ).all(seriesId) as { title: string }[]).map((r) => r.title);
+}
+
+function seriesAuthors(db: Db, seriesId: number): string[] {
+  return (db.$client.prepare(
+    `SELECT c.name, count(*) n FROM series_work sw
+     JOIN work_creator wc ON wc.work_id = sw.work_id AND wc.role = 'author'
+     JOIN creator c ON c.id = wc.creator_id
+     WHERE sw.series_id = ? GROUP BY c.name ORDER BY n DESC, c.name LIMIT 3`,
+  ).all(seriesId) as { name: string }[]).map((r) => r.name);
+}
+
+function isSeriesEntry(
+  c: WorkCandidate,
+  s: { name: string; mediaType: string },
+  authors: string[],
+  knownTitles: string[],
+): boolean {
+  if ((c.mediaType ?? "book") !== s.mediaType) return false;
+  const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
+  if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
+  const sname = normalizeSeriesName(s.name);
+  const inSeries = (!!c.seriesName && normalizeSeriesName(c.seriesName) === sname)
+    || normalizeSeriesName(c.title).includes(sname);
+  if (!inSeries) return false;
+  if (collectionRe.test(c.title)) return false;
+  const nt = normalizeSeriesName(stripParentheticals(c.title));
+  if (nt === sname) return false;
+  if (nt.startsWith(sname) && /^\d+$/.test(nt.slice(sname.length).trim())) return false;
+  const contained = knownTitles.filter((t) => {
+    const k = normalizeSeriesName(t);
+    return k.length >= 4 && nt.includes(k);
+  });
+  if (contained.length >= 2) return false;
+  return true;
+}
+
+async function checkFollow(
+  db: Db,
+  f: { id: number; targetId: number },
+  providers: MetadataProvider[],
+): Promise<number> {
+  const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
+  if (!s) return 0;
+  const authors = seriesAuthors(db, s.id);
+  const knownTitles = seriesWorkTitles(db, s.id);
+  const candidates: WorkCandidate[] = [];
+  for (const p of providers) {
+    candidates.push(...(await p.searchWorks({ title: s.name, author: authors[0] })));
+  }
+  let found = 0;
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    const ref = `${c.provider}|${c.externalId}`;
+    if (seen.has(ref)) continue;
+    seen.add(ref);
+    if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
+    const stripped = stripParentheticals(c.title);
+    if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;
+    const res = db.insert(release).values({
+      followId: f.id,
+      title: c.title,
+      provider: c.provider,
+      providerRef: c.externalId,
+      publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
+      rawData: JSON.stringify(c),
+    }).onConflictDoNothing().run();
+    if (res.changes > 0) found++;
+  }
+  db.update(follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(follow.id, f.id)).run();
+  return found;
+}
+
+export async function runReleaseCheck(db: Db, providers: MetadataProvider[]): Promise<ReleaseCheckStats> {
+  const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
+  const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0 };
+  try {
+    const active = db.select().from(follow)
+      .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+    for (const f of active) {
+      try {
+        stats.found += await checkFollow(db, f, providers);
+        stats.checked++;
+      } catch {
+        stats.failures++;
+      }
+    }
+  } catch (e) {
+    db.update(jobRun).set({ status: "failed", summary: String(e), finishedAt: new Date().toISOString() })
+      .where(eq(jobRun.id, run.id)).run();
+    throw e;
+  }
+  db.update(jobRun).set({ status: "done", summary: JSON.stringify(stats), finishedAt: new Date().toISOString() })
+    .where(eq(jobRun.id, run.id)).run();
+  return stats;
+}
+
+export function lastReleaseCheckAt(db: Db): string | null {
+  const [row] = db.$client.prepare(
+    `SELECT finished_at f FROM job_run WHERE type = 'release_check' AND status = 'done'
+     ORDER BY finished_at DESC LIMIT 1`,
+  ).all() as { f: string }[];
+  return row?.f ?? null;
+}
+
+export function isReleaseCheckStale(db: Db): boolean {
+  const last = lastReleaseCheckAt(db);
+  return !last || last < new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function isReleaseCheckRunning(db: Db): boolean {
+  const [row] = db.$client.prepare(
+    `SELECT 1 x FROM job_run WHERE type = 'release_check' AND status = 'running'
+     AND started_at > datetime('now', '-10 minutes') LIMIT 1`,
+  ).all() as { x: number }[];
+  return !!row;
+}
+
+export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[]): boolean {
+  if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db)) return false;
+  void runReleaseCheck(db, providers).catch((e) => console.error("release check failed:", e));
+  return true;
+}
+
+export function addReleaseToLibrary(db: Db, releaseId: number): number {
+  const [r] = db.select().from(release).where(eq(release.id, releaseId)).all();
+  if (!r) throw new Error("release not found");
+  if (!r.rawData) throw new Error("release has no payload");
+  const [f] = db.select().from(follow).where(eq(follow.id, r.followId)).all();
+  if (!f) throw new Error("release not found");
+  const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
+  return db.transaction(() => {
+    const { workId } = ingestCandidate(db, bare as WorkCandidate);
+    db.insert(seriesWork).values({ seriesId: f.targetId, workId, position: seriesPosition ?? null })
+      .onConflictDoNothing().run();
+    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+    if (!entry) upsertLibraryEntry(db, workId, { status: "want_to_read" });
+    db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
+      .where(eq(release.id, releaseId)).run();
+    return workId;
+  });
+}
+
+export function newReleaseCount(db: Db): number {
+  const [row] = db.$client.prepare(`SELECT count(*) n FROM release WHERE state = 'new'`).all() as { n: number }[];
+  return row.n;
+}
+
+export function latestNewReleases(db: Db, limit = 5) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, s.name seriesName
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     JOIN series s ON s.id = f.target_id
+     WHERE r.state = 'new'
+     ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+  ).all(limit) as { id: number; title: string; seriesName: string }[];
+}
+
+export function listReleases(db: Db) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state,
+            s.id seriesId, s.name seriesName
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     JOIN series s ON s.id = f.target_id
+     ORDER BY CASE r.state WHEN 'new' THEN 0 WHEN 'seen' THEN 1 WHEN 'added' THEN 2 ELSE 3 END,
+              r.created_at DESC, r.id DESC`,
+  ).all() as {
+    id: number; title: string; publicationDate: string | null; provider: string;
+    state: "new" | "seen" | "added" | "dismissed"; seriesId: number; seriesName: string;
+  }[];
+}

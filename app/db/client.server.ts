@@ -4,7 +4,7 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { databasePath } from "../lib/config.server";
-import { mergeDuplicateSeries } from "../lib/series.server";
+import { mergeDuplicateSeries, restampSeriesMediaTypes } from "../lib/series.server";
 import * as schema from "./schema";
 
 export type Db = ReturnType<typeof create>;
@@ -16,6 +16,8 @@ function create(path: string) {
   sqlite.pragma("foreign_keys = ON");
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder: "drizzle" });
+  const restamped = restampSeriesMediaTypes(db);
+  if (restamped > 0) console.log(`restamped ${restamped} series media types`);
   const mergedCount = mergeDuplicateSeries(db);
   if (mergedCount > 0) console.log(`merged ${mergedCount} duplicate series`);
   return db;

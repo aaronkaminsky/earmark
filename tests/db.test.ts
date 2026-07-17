@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { work, edition, libraryEntry } from "../app/db/schema";
+import { work, edition, libraryEntry, follow, release, series } from "../app/db/schema";
 
 test("schema round-trips a work with edition and entry", () => {
   const db = createTestDb();
@@ -16,4 +16,18 @@ test("consumption_event has source_ordinal", () => {
   const db = createTestDb();
   const cols = db.$client.prepare("PRAGMA table_info(consumption_event)").all() as { name: string }[];
   expect(cols.map((c) => c.name)).toContain("source_ordinal");
+});
+
+test("follow.lastCheckedAt and release.rawData round-trip", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "S" }).run();
+  const [s] = db.select().from(series).all();
+  const [f] = db.insert(follow)
+    .values({ targetType: "series", targetId: s.id, lastCheckedAt: "2026-07-16T00:00:00.000Z" })
+    .returning().all();
+  db.insert(release)
+    .values({ followId: f.id, title: "T", provider: "p", providerRef: "r", rawData: "{\"title\":\"T\"}" })
+    .run();
+  expect(db.select().from(follow).all()[0].lastCheckedAt).toBe("2026-07-16T00:00:00.000Z");
+  expect(db.select().from(release).all()[0].rawData).toBe("{\"title\":\"T\"}");
 });

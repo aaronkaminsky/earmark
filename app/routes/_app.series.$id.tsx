@@ -1,9 +1,10 @@
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series.$id";
-import { ne } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import { mergeSeries, seriesProgress } from "../lib/series.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -11,13 +12,25 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const db = getDb();
   const otherSeries = db.select({ id: series.id, name: series.name }).from(series)
     .where(ne(series.id, Number(params.id))).all();
-  return { ...seriesProgress(db, Number(params.id)), otherSeries };
+  return { ...seriesProgress(db, Number(params.id)), otherSeries, follow: getSeriesFollow(db, Number(params.id)) };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
   await requireAuth(request);
   const form = await request.formData();
-  if (String(form.get("intent")) !== "merge") throw new Response("bad intent", { status: 400 });
+  const intent = String(form.get("intent"));
+  if (intent === "follow") {
+    const status = String(form.get("status"));
+    if (!(FOLLOW_STATUSES as readonly string[]).includes(status)) {
+      throw new Response("bad status", { status: 400 });
+    }
+    const seriesId = Number(params.id);
+    const [s] = getDb().select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    setSeriesFollowStatus(getDb(), seriesId, status as FollowStatus);
+    return redirect(`/series/${seriesId}`);
+  }
+  if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");
   if (rawTargetId === null || rawTargetId === "") {
     throw new Response("bad target", { status: 400 });
@@ -43,6 +56,22 @@ export default function SeriesPage() {
         <strong>Last read:</strong> {last ? last.title : "none"} ·{" "}
         <strong>Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}
       </p>
+      <Form method="post">
+        <input type="hidden" name="intent" value="follow" />
+        {p.follow && p.follow.status !== "dropped" ? (
+          <>
+            <select name="status" defaultValue={p.follow.status}>
+              {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
+            </select>{" "}
+            <button type="submit">Update follow</button>
+          </>
+        ) : (
+          <>
+            <input type="hidden" name="status" value="active" />
+            <button type="submit">Follow</button>
+          </>
+        )}
+      </Form>
       <ol>
         {p.works.map((w) => (
           <li key={w.workId} value={w.position ?? undefined}>

@@ -164,3 +164,21 @@ test("listReleases orders new first", async () => {
   expect(rows.map((r) => r.title)).toEqual(["Fresh", "Old"]);
   expect(rows[0].seriesName).toBe("The Dresden Files");
 });
+
+test("noise filters exclude reissues, collections, and junk records", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const noise: WorkCandidate[] = [
+    { provider: "stub", externalId: "Z1", title: "Storm Front (The Dresden Files, Book 1)", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "Z2", title: "The Dresden Files Omnibus Vol. 2", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "Z3", title: "The Dresden Files: War Cry Collection", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "Z4", title: "The Complete Dresden Files", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "Z5", title: "The Dresden Files 5", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "Z6", title: "The Dresden Files", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+    { provider: "stub", externalId: "Z7", title: "[DRESDEN FILES] STORM FRONT and FOOL MOON", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+  ];
+  const stats = await runReleaseCheck(db, [stub([...noise, twelveMonths])]);
+  expect(stats.found).toBe(1);
+  const rows = db.select().from(release).all();
+  expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
+});

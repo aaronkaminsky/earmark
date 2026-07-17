@@ -7,6 +7,18 @@ import { matchKey, normalizeSeriesName } from "./normalize";
 
 export type ReleaseCheckStats = { checked: number; found: number; failures: number };
 
+const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
+
+function stripParentheticals(title: string): string {
+  return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function seriesWorkTitles(db: Db, seriesId: number): string[] {
+  return (db.$client.prepare(
+    `SELECT w.title FROM series_work sw JOIN work w ON w.id = sw.work_id WHERE sw.series_id = ?`,
+  ).all(seriesId) as { title: string }[]).map((r) => r.title);
+}
+
 function seriesAuthors(db: Db, seriesId: number): string[] {
   return (db.$client.prepare(
     `SELECT c.name, count(*) n FROM series_work sw
@@ -20,13 +32,25 @@ function isSeriesEntry(
   c: WorkCandidate,
   s: { name: string; mediaType: string },
   authors: string[],
+  knownTitles: string[],
 ): boolean {
   if ((c.mediaType ?? "book") !== s.mediaType) return false;
   const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
   if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
   const sname = normalizeSeriesName(s.name);
-  return (!!c.seriesName && normalizeSeriesName(c.seriesName) === sname)
+  const inSeries = (!!c.seriesName && normalizeSeriesName(c.seriesName) === sname)
     || normalizeSeriesName(c.title).includes(sname);
+  if (!inSeries) return false;
+  if (collectionRe.test(c.title)) return false;
+  const nt = normalizeSeriesName(stripParentheticals(c.title));
+  if (nt === sname) return false;
+  if (nt.startsWith(sname) && /^\d+$/.test(nt.slice(sname.length).trim())) return false;
+  const contained = knownTitles.filter((t) => {
+    const k = normalizeSeriesName(t);
+    return k.length >= 4 && nt.includes(k);
+  });
+  if (contained.length >= 2) return false;
+  return true;
 }
 
 async function checkFollow(
@@ -37,6 +61,7 @@ async function checkFollow(
   const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
   if (!s) return 0;
   const authors = seriesAuthors(db, s.id);
+  const knownTitles = seriesWorkTitles(db, s.id);
   const candidates: WorkCandidate[] = [];
   for (const p of providers) {
     candidates.push(...(await p.searchWorks({ title: s.name, author: authors[0] })));
@@ -47,8 +72,10 @@ async function checkFollow(
     const ref = `${c.provider}|${c.externalId}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
-    if (!isSeriesEntry(c, s, authors)) continue;
+    if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
     if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
+    const stripped = stripParentheticals(c.title);
+    if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;
     const res = db.insert(release).values({
       followId: f.id,
       title: c.title,

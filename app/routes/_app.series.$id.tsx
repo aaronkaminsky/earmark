@@ -5,14 +5,19 @@ import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
-import { mergeSeries, seriesProgress } from "../lib/series.server";
+import { mergeSeries, pendingUndoForTarget, seriesProgress, undoLastMerge } from "../lib/series.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
   const otherSeries = db.select({ id: series.id, name: series.name }).from(series)
     .where(ne(series.id, Number(params.id))).all();
-  return { ...seriesProgress(db, Number(params.id)), otherSeries, follow: getSeriesFollow(db, Number(params.id)) };
+  return {
+    ...seriesProgress(db, Number(params.id)),
+    otherSeries,
+    follow: getSeriesFollow(db, Number(params.id)),
+    pendingUndo: pendingUndoForTarget(db, Number(params.id)),
+  };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -44,6 +49,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     db.update(series).set({ name }).where(eq(series.id, seriesId)).run();
     return redirect(`/series/${seriesId}`);
+  }
+  if (intent === "undo_merge") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    if (!pendingUndoForTarget(db, seriesId)) throw new Response("nothing to undo", { status: 400 });
+    const newSourceId = undoLastMerge(db);
+    return redirect(`/series/${newSourceId}`);
   }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");
@@ -92,6 +104,12 @@ export default function SeriesPage() {
         <input name="name" defaultValue={p.seriesName} />
         <button type="submit">Rename</button>
       </Form>
+      {p.pendingUndo ? (
+        <Form method="post">
+          <input type="hidden" name="intent" value="undo_merge" />
+          <button type="submit">Undo merge of {p.pendingUndo}</button>
+        </Form>
+      ) : null}
       <ol>
         {p.works.map((w) => (
           <li key={w.workId} value={w.position ?? undefined}>

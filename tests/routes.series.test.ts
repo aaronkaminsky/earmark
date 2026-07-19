@@ -5,6 +5,7 @@ import { getDb } from "../app/db/client.server";
 import { series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { getSeriesFollow } from "../app/lib/follows.server";
+import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -149,4 +150,51 @@ test("rename to a name already used by another series of the same type 400s", as
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
   expect(db.select().from(series).where(eq(series.id, target.id)).all()[0].name).toBe("Rename Me");
+});
+
+test("series page offers and performs undo after a merge", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "UM1", title: "Undo Merge Book", authors: [], isbns: [], seriesName: "Undo Merge Source" });
+  ingestCandidate(db, { provider: "t", externalId: "UM2", title: "Undo Merge Book 2", authors: [], isbns: [], seriesName: "Undo Merge Target" });
+  const all = db.select().from(series).all();
+  const source = all.find((x) => x.name === "Undo Merge Source")!;
+  const target = all.find((x) => x.name === "Undo Merge Target")!;
+
+  mergeSeries(db, target.id, source.id);
+
+  const { loader, action } = await import("../app/routes/_app.series.$id");
+  const loaded = await (loader as any)({
+    request: await authedRequest(`http://x/series/${target.id}`),
+    params: { id: String(target.id) },
+  });
+  expect(loaded.pendingUndo).toBe("Undo Merge Source");
+
+  const form = new FormData();
+  form.set("intent", "undo_merge");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${target.id}`, { method: "POST", body: form }),
+    params: { id: String(target.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(pendingUndoForTarget(db, target.id)).toBeNull();
+  const restoredNames = db.select().from(series).all().map((s) => s.name);
+  expect(restoredNames).toContain("Undo Merge Source");
+});
+
+test("undo_merge 400s when there is nothing pending for this series", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "UM3", title: "No Undo Book", authors: [], isbns: [], seriesName: "No Undo Series" });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "No Undo Series");
+  const { action } = await import("../app/routes/_app.series.$id");
+  const form = new FormData();
+  form.set("intent", "undo_merge");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
 });

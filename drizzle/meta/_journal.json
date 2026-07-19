@@ -29,6 +29,13 @@
       "when": 1784229679768,
       "tag": "0003_follow_release",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1784481848022,
+      "tag": "0004_series_merge_undo",
+      "breakpoints": true
     }
   ]
 }

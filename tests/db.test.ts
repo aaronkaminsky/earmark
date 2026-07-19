@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { work, edition, libraryEntry, follow, release, series } from "../app/db/schema";
+import { work, edition, libraryEntry, follow, release, series, seriesMergeUndo } from "../app/db/schema";
 
 test("schema round-trips a work with edition and entry", () => {
   const db = createTestDb();
@@ -30,4 +30,18 @@ test("follow.lastCheckedAt and release.rawData round-trip", () => {
     .run();
   expect(db.select().from(follow).all()[0].lastCheckedAt).toBe("2026-07-16T00:00:00.000Z");
   expect(db.select().from(release).all()[0].rawData).toBe("{\"title\":\"T\"}");
+});
+
+test("seriesMergeUndo round-trips all fields", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Target" }).run();
+  const [t] = db.select().from(series).all();
+  const [row] = db.insert(seriesMergeUndo).values({
+    sourceName: "Source", sourceMediaType: "book", targetSeriesId: t.id,
+    movedWorkIds: "[]", repointedFollowId: 7, deletedFollowStatus: null,
+    deletedFollowLastCheckedAt: null, movedReleaseIds: null,
+  }).returning().all();
+  expect(row.sourceName).toBe("Source");
+  expect(row.repointedFollowId).toBe(7);
+  expect(row.deletedFollowStatus).toBeNull();
 });

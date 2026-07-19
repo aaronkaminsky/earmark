@@ -53,6 +53,19 @@ export const seriesWork = sqliteTable("series_work", {
   position: real("position"),
 }, (t) => [primaryKey({ columns: [t.seriesId, t.workId] })]);
 
+export const seriesMergeUndo = sqliteTable("series_merge_undo", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sourceName: text("source_name").notNull(),
+  sourceMediaType: text("source_media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull(),
+  targetSeriesId: integer("target_series_id").notNull().references(() => series.id),
+  movedWorkIds: text("moved_work_ids").notNull(),
+  repointedFollowId: integer("repointed_follow_id"),
+  deletedFollowStatus: text("deleted_follow_status", { enum: ["active", "paused", "dropped"] }),
+  deletedFollowLastCheckedAt: text("deleted_follow_last_checked_at"),
+  movedReleaseIds: text("moved_release_ids"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+});
+
 export const externalId = sqliteTable("external_id", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   entityType: text("entity_type", { enum: ["work", "edition", "creator", "series"] }).notNull(),

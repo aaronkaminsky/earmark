@@ -79,7 +79,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       sourceName: source.name,
       sourceMediaType: source.mediaType,
       targetSeriesId: targetId,
-      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position }))),
+      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position, wasOnTargetBefore: byWork.has(l.workId) }))),
       repointedFollowId,
       deletedFollowStatus,
       deletedFollowLastCheckedAt,
@@ -147,10 +147,12 @@ export function undoLastMerge(db: Db): number {
       mediaType: snap.sourceMediaType as "book" | "movie" | "tv" | "podcast",
     }).returning().all();
 
-    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null }[];
-    for (const { workId, position } of movedWorks) {
-      db.delete(seriesWork)
-        .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
+    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; wasOnTargetBefore: boolean }[];
+    for (const { workId, position, wasOnTargetBefore } of movedWorks) {
+      if (!wasOnTargetBefore) {
+        db.delete(seriesWork)
+          .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
+      }
       db.insert(seriesWork).values({ seriesId: newSource.id, workId, position }).run();
     }
 

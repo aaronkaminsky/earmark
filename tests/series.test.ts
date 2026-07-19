@@ -212,7 +212,7 @@ test("mergeSeries snapshots moved works and a repointed follow", () => {
   const [snap] = db.select().from(seriesMergeUndo).all();
   expect(snap.sourceName).toBe("Snap Source");
   expect(snap.targetSeriesId).toBe(target.id);
-  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1 }]);
+  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1, wasOnTargetBefore: false }]);
   expect(snap.repointedFollowId).toBe(sf.id);
   expect(snap.deletedFollowStatus).toBeNull();
 });
@@ -291,6 +291,25 @@ test("undoLastMerge restores works and a repointed follow", () => {
   const [restoredFollow] = db.select().from(follow).where(eq(follow.id, sf.id)).all();
   expect(restoredFollow.targetId).toBe(newSourceId);
   expect(pendingUndoForTarget(db, target.id)).toBeNull();
+});
+
+test("undoLastMerge preserves target's pre-existing link to a work that overlapped both series", () => {
+  const db = createTestDb();
+  const w1 = ingestCandidate(db, {
+    provider: "t", externalId: "OV1", title: "Overlap Book", authors: [], isbns: [],
+    seriesName: "Overlap Source", seriesPosition: 5,
+  }).workId;
+  const [target] = db.insert(series).values({ name: "Overlap Target" }).returning().all();
+  const [source] = db.select().from(series).where(eq(series.name, "Overlap Source")).all();
+  db.insert(seriesWork).values({ seriesId: target.id, workId: w1, position: 9 }).run();
+
+  mergeSeries(db, target.id, source.id);
+  const newSourceId = undoLastMerge(db);
+
+  const targetLinks = db.select().from(seriesWork).where(eq(seriesWork.seriesId, target.id)).all();
+  expect(targetLinks).toEqual([expect.objectContaining({ workId: w1, position: 9 })]);
+  const sourceLinks = db.select().from(seriesWork).where(eq(seriesWork.seriesId, newSourceId)).all();
+  expect(sourceLinks).toEqual([expect.objectContaining({ workId: w1, position: 5 })]);
 });
 
 test("undoLastMerge restores a deleted follow and its releases", () => {

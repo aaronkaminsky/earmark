@@ -4,6 +4,7 @@ import { createTestDb } from "../app/db/client.server";
 import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
+  listAllSeries,
   mergeDuplicateSeries,
   mergeSeries,
   pendingUndoForTarget,
@@ -346,6 +347,27 @@ test("undoLastMerge throws when the target series has since changed", () => {
   db.$client.pragma("foreign_keys = ON");
 
   expect(() => undoLastMerge(db)).toThrow("target series has since changed, can't undo");
+});
+
+test("listAllSeries sorts, searches, and reports work count and follow status", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("LS1", "Book 1", "Alpha Series");
+  mk("LS2", "Book 2", "Alpha Series");
+  mk("LS3", "Book 3", "Beta Series");
+  const [alpha] = db.select().from(series).where(eq(series.name, "Alpha Series")).all();
+  db.insert(follow).values({ targetType: "series", targetId: alpha.id, status: "active" }).run();
+
+  const all = listAllSeries(db);
+  expect(all.map((r) => r.name)).toEqual(["Alpha Series", "Beta Series"]);
+  const alphaRow = all.find((r) => r.name === "Alpha Series")!;
+  expect(alphaRow.workCount).toBe(2);
+  expect(alphaRow.followStatus).toBe("active");
+  expect(all.find((r) => r.name === "Beta Series")!.followStatus).toBeNull();
+
+  expect(listAllSeries(db, { q: "beta" }).map((r) => r.name)).toEqual(["Beta Series"]);
+  expect(listAllSeries(db, { sort: "workCount", dir: "desc" }).map((r) => r.name)).toEqual(["Alpha Series", "Beta Series"]);
 });
 
 test("pendingUndoForTarget only matches the actual target series", () => {

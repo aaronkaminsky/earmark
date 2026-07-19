@@ -174,6 +174,33 @@ export function undoLastMerge(db: Db): number {
   });
 }
 
+export function listAllSeries(
+  db: Db,
+  opts: { q?: string; sort?: "name" | "mediaType" | "workCount"; dir?: "asc" | "desc" } = {},
+) {
+  const params: unknown[] = [];
+  let qFilter = "";
+  if (opts.q?.trim()) {
+    qFilter = "AND s.name LIKE ?";
+    params.push(`%${opts.q.trim()}%`);
+  }
+  const sortCol = {
+    name: "s.name COLLATE NOCASE",
+    mediaType: "s.media_type",
+    workCount: "workCount",
+  }[opts.sort ?? "name"] ?? "s.name COLLATE NOCASE";
+  const dir = opts.dir === "desc" ? "DESC" : "ASC";
+  return db.$client.prepare(
+    `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus
+     FROM series s
+     LEFT JOIN series_work sw ON sw.series_id = s.id
+     LEFT JOIN follow f ON f.target_type = 'series' AND f.target_id = s.id
+     WHERE 1=1 ${qFilter}
+     GROUP BY s.id
+     ORDER BY ${sortCol} ${dir}`,
+  ).all(...params) as { id: number; name: string; mediaType: string; workCount: number; followStatus: string | null }[];
+}
+
 export function mergeDuplicateSeries(db: Db): number {
   const groups = new Map<string, { id: number; name: string }[]>();
   for (const s of db.select().from(series).all()) {

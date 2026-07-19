@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series, seriesWork, follow, release, work } from "../app/db/schema";
+import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { mergeDuplicateSeries, mergeSeries, restampSeriesMediaTypes, seriesProgress } from "../app/lib/series.server";
 
@@ -185,4 +185,77 @@ test("restampSeriesMediaTypes merges into an existing series on name collision",
   const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, movieSeries.id)).all()
     .map((l) => l.workId).sort();
   expect(linked).toEqual([wReal, wStray].sort());
+});
+
+test("mergeSeries snapshots moved works and a repointed follow", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string, pos?: number) =>
+    ingestCandidate(db, {
+      provider: "t", externalId: ext, title, authors: [], isbns: [],
+      seriesName, ...(pos !== undefined ? { seriesPosition: pos } : {}),
+    }).workId;
+  const w1 = mk("SN1", "Book A", "Snap Source", 1);
+  const [target] = db.insert(series).values({ name: "Snap Target" }).returning().all();
+  const [source] = db.select().from(series).where(eq(series.name, "Snap Source")).all();
+  const [sf] = db.insert(follow).values({ targetType: "series", targetId: source.id }).returning().all();
+
+  mergeSeries(db, target.id, source.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.sourceName).toBe("Snap Source");
+  expect(snap.targetSeriesId).toBe(target.id);
+  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1 }]);
+  expect(snap.repointedFollowId).toBe(sf.id);
+  expect(snap.deletedFollowStatus).toBeNull();
+});
+
+test("mergeSeries snapshots a deleted follow's moved releases", () => {
+  const db = createTestDb();
+  const [target] = db.insert(series).values({ name: "Snap Target 2" }).returning().all();
+  const [source] = db.insert(series).values({ name: "Snap Source 2" }).returning().all();
+  db.insert(follow).values({ targetType: "series", targetId: target.id }).run();
+  const [sf] = db.insert(follow)
+    .values({ targetType: "series", targetId: source.id, status: "paused", lastCheckedAt: "2026-01-01T00:00:00.000Z" })
+    .returning().all();
+  const [r1] = db.insert(release).values({ followId: sf.id, title: "R1", provider: "p", providerRef: "ref1" }).returning().all();
+
+  mergeSeries(db, target.id, source.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.repointedFollowId).toBeNull();
+  expect(snap.deletedFollowStatus).toBe("paused");
+  expect(snap.deletedFollowLastCheckedAt).toBe("2026-01-01T00:00:00.000Z");
+  expect(JSON.parse(snap.movedReleaseIds!)).toEqual([r1.id]);
+});
+
+test("mergeSeries snapshot has null follow fields when source has no follow", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "No Follow Target" }).run();
+  db.insert(series).values({ name: "No Follow Source" }).run();
+  const [target] = db.select().from(series).where(eq(series.name, "No Follow Target")).all();
+  const [source] = db.select().from(series).where(eq(series.name, "No Follow Source")).all();
+
+  mergeSeries(db, target.id, source.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.repointedFollowId).toBeNull();
+  expect(snap.deletedFollowStatus).toBeNull();
+  expect(snap.movedReleaseIds).toBeNull();
+});
+
+test("a second merge overwrites the first merge's snapshot", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  db.insert(series).values({ name: "B" }).run();
+  db.insert(series).values({ name: "C" }).run();
+  const [a] = db.select().from(series).where(eq(series.name, "A")).all();
+  const [b] = db.select().from(series).where(eq(series.name, "B")).all();
+  const [c] = db.select().from(series).where(eq(series.name, "C")).all();
+
+  mergeSeries(db, a.id, b.id);
+  mergeSeries(db, a.id, c.id);
+
+  const snaps = db.select().from(seriesMergeUndo).all();
+  expect(snaps).toHaveLength(1);
+  expect(snaps[0].sourceName).toBe("C");
 });

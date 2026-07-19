@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, release, series, seriesWork } from "../db/schema";
+import { follow, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
 export function restampSeriesMediaTypes(db: Db): number {
@@ -37,7 +37,8 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
         .map((l) => [l.workId, l]),
     );
-    for (const link of db.select().from(seriesWork).where(eq(seriesWork.seriesId, sourceId)).all()) {
+    const sourceLinks = db.select().from(seriesWork).where(eq(seriesWork.seriesId, sourceId)).all();
+    for (const link of sourceLinks) {
       const existing = byWork.get(link.workId);
       if (!existing) {
         db.insert(seriesWork).values({ seriesId: targetId, workId: link.workId, position: link.position }).run();
@@ -47,19 +48,44 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       }
     }
     db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
+
     const [targetFollow] = db.select().from(follow)
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, targetId))).all();
     const [sourceFollow] = db.select().from(follow)
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, sourceId))).all();
+
+    let repointedFollowId: number | null = null;
+    let deletedFollowStatus: "active" | "paused" | "dropped" | null = null;
+    let deletedFollowLastCheckedAt: string | null = null;
+    let movedReleaseIds: number[] = [];
+
     if (sourceFollow) {
       if (!targetFollow) {
+        repointedFollowId = sourceFollow.id;
         db.update(follow).set({ targetId }).where(eq(follow.id, sourceFollow.id)).run();
       } else {
+        movedReleaseIds = db.select({ id: release.id }).from(release)
+          .where(eq(release.followId, sourceFollow.id)).all().map((r) => r.id);
+        deletedFollowStatus = sourceFollow.status;
+        deletedFollowLastCheckedAt = sourceFollow.lastCheckedAt;
         db.update(release).set({ followId: targetFollow.id })
           .where(eq(release.followId, sourceFollow.id)).run();
         db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
       }
     }
+
+    db.delete(seriesMergeUndo).run();
+    db.insert(seriesMergeUndo).values({
+      sourceName: source.name,
+      sourceMediaType: source.mediaType,
+      targetSeriesId: targetId,
+      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position }))),
+      repointedFollowId,
+      deletedFollowStatus,
+      deletedFollowLastCheckedAt,
+      movedReleaseIds: movedReleaseIds.length ? JSON.stringify(movedReleaseIds) : null,
+    }).run();
+
     db.delete(series).where(eq(series.id, sourceId)).run();
   });
 }

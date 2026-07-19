@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
@@ -128,6 +128,50 @@ export function seriesProgress(db: Db, seriesId: number) {
   }
 
   return { seriesName: meta?.name ?? "(unknown)", works, lastReadWorkId, nextUnreadWorkId };
+}
+
+export function pendingUndoForTarget(db: Db, targetSeriesId: number): string | null {
+  const [snap] = db.select().from(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, targetSeriesId)).all();
+  return snap?.sourceName ?? null;
+}
+
+export function undoLastMerge(db: Db): number {
+  return db.transaction(() => {
+    const [snap] = db.select().from(seriesMergeUndo).all();
+    if (!snap) throw new Error("nothing to undo");
+    const [target] = db.select().from(series).where(eq(series.id, snap.targetSeriesId)).all();
+    if (!target) throw new Error("target series has since changed, can't undo");
+
+    const [newSource] = db.insert(series).values({
+      name: snap.sourceName,
+      mediaType: snap.sourceMediaType as "book" | "movie" | "tv" | "podcast",
+    }).returning().all();
+
+    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null }[];
+    for (const { workId, position } of movedWorks) {
+      db.delete(seriesWork)
+        .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
+      db.insert(seriesWork).values({ seriesId: newSource.id, workId, position }).run();
+    }
+
+    if (snap.repointedFollowId !== null) {
+      db.update(follow).set({ targetId: newSource.id }).where(eq(follow.id, snap.repointedFollowId)).run();
+    } else if (snap.deletedFollowStatus !== null) {
+      const [newFollow] = db.insert(follow).values({
+        targetType: "series",
+        targetId: newSource.id,
+        status: snap.deletedFollowStatus as "active" | "paused" | "dropped",
+        lastCheckedAt: snap.deletedFollowLastCheckedAt,
+      }).returning().all();
+      const releaseIds = JSON.parse(snap.movedReleaseIds ?? "[]") as number[];
+      if (releaseIds.length) {
+        db.update(release).set({ followId: newFollow.id }).where(inArray(release.id, releaseIds)).run();
+      }
+    }
+
+    db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.id, snap.id)).run();
+    return newSource.id;
+  });
 }
 
 export function mergeDuplicateSeries(db: Db): number {

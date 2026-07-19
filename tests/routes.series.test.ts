@@ -20,7 +20,7 @@ async function authedRequest(url: string, init?: RequestInit) {
 }
 
 test("series loader tolerates non-numeric id", async () => {
-  const { loader } = await import("../app/routes/_app.series.$id");
+  const { loader } = await import("../app/routes/_app.series_.$id");
   const result = await (loader as any)({
     request: await authedRequest("http://x/series/abc"),
     params: { id: "abc" },
@@ -30,7 +30,7 @@ test("series loader tolerates non-numeric id", async () => {
 });
 
 test("series loader tolerates unknown numeric id", async () => {
-  const { loader } = await import("../app/routes/_app.series.$id");
+  const { loader } = await import("../app/routes/_app.series_.$id");
   const result = await (loader as any)({
     request: await authedRequest("http://x/series/999999"),
     params: { id: "999999" },
@@ -53,7 +53,7 @@ test("merge action folds current series into target and redirects", async () => 
   const form = new FormData();
   form.set("intent", "merge");
   form.set("targetId", String(a.id));
-  const { action } = await import("../app/routes/_app.series.$id");
+  const { action } = await import("../app/routes/_app.series_.$id");
   const res = (await (action as any)({
     request: await authedRequest(`http://x/series/${b.id}`, { method: "POST", body: form }),
     params: { id: String(b.id) },
@@ -72,7 +72,7 @@ test("merge action with missing targetId 400s", async () => {
   const all = db.select().from(series).all();
   const b = all.find((s) => s.name === "Test Series B")!;
 
-  const { action } = await import("../app/routes/_app.series.$id");
+  const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "merge");
   // NOT setting targetId - should 400
@@ -93,7 +93,7 @@ test("follow intent creates and updates a series follow", async () => {
   const db = getDb();
   ingestCandidate(db, { provider: "t", externalId: "F1", title: "Follow Test Book", authors: [], isbns: [], seriesName: "Dresden Follow" });
   const [s] = db.select().from(series).all().filter((x) => x.name === "Dresden Follow");
-  const { action } = await import("../app/routes/_app.series.$id");
+  const { action } = await import("../app/routes/_app.series_.$id");
   const post = async (status: string) => {
     const form = new FormData();
     form.set("intent", "follow");
@@ -117,7 +117,7 @@ test("rename succeeds and updates the series", async () => {
   const db = getDb();
   ingestCandidate(db, { provider: "t", externalId: "RN1", title: "Rename Book", authors: [], isbns: [], seriesName: "Old Name" });
   const [s] = db.select().from(series).all().filter((x) => x.name === "Old Name");
-  const { action } = await import("../app/routes/_app.series.$id");
+  const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "rename");
   form.set("name", "New Name");
@@ -136,7 +136,7 @@ test("rename to a name already used by another series of the same type 400s", as
   ingestCandidate(db, { provider: "t", externalId: "RN3", title: "Book B", authors: [], isbns: [], seriesName: "Rename Me" });
   const all = db.select().from(series).all();
   const target = all.find((x) => x.name === "Rename Me")!;
-  const { action } = await import("../app/routes/_app.series.$id");
+  const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "rename");
   form.set("name", "Taken Name");
@@ -162,7 +162,7 @@ test("series page offers and performs undo after a merge", async () => {
 
   mergeSeries(db, target.id, source.id);
 
-  const { loader, action } = await import("../app/routes/_app.series.$id");
+  const { loader, action } = await import("../app/routes/_app.series_.$id");
   const loaded = await (loader as any)({
     request: await authedRequest(`http://x/series/${target.id}`),
     params: { id: String(target.id) },
@@ -185,7 +185,7 @@ test("undo_merge 400s when there is nothing pending for this series", async () =
   const db = getDb();
   ingestCandidate(db, { provider: "t", externalId: "UM3", title: "No Undo Book", authors: [], isbns: [], seriesName: "No Undo Series" });
   const [s] = db.select().from(series).all().filter((x) => x.name === "No Undo Series");
-  const { action } = await import("../app/routes/_app.series.$id");
+  const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "undo_merge");
   let caught: any;

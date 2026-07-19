@@ -1,5 +1,5 @@
 import { Form, Link, redirect, useLoaderData } from "react-router";
-import type { Route } from "./+types/_app.series.$id";
+import type { Route } from "./+types/_app.series_.$id";
 import { and, eq, ne } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";

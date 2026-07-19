@@ -1,6 +1,6 @@
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series.$id";
-import { eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -28,6 +28,21 @@ export async function action({ request, params }: Route.ActionArgs) {
     const [s] = getDb().select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
     setSeriesFollowStatus(getDb(), seriesId, status as FollowStatus);
+    return redirect(`/series/${seriesId}`);
+  }
+  if (intent === "rename") {
+    const name = String(form.get("name") ?? "").trim();
+    if (!name) throw new Response("bad name", { status: 400 });
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [current] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!current) throw new Response("series not found", { status: 404 });
+    const [collision] = db.select().from(series)
+      .where(and(eq(series.name, name), eq(series.mediaType, current.mediaType), ne(series.id, seriesId))).all();
+    if (collision) {
+      throw new Response("name already used by another series of this type — use merge instead", { status: 400 });
+    }
+    db.update(series).set({ name }).where(eq(series.id, seriesId)).run();
     return redirect(`/series/${seriesId}`);
   }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
@@ -71,6 +86,11 @@ export default function SeriesPage() {
             <button type="submit">Follow</button>
           </>
         )}
+      </Form>
+      <Form method="post">
+        <input type="hidden" name="intent" value="rename" />
+        <input name="name" defaultValue={p.seriesName} />
+        <button type="submit">Rename</button>
       </Form>
       <ol>
         {p.works.map((w) => (

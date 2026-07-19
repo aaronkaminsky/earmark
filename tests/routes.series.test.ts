@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
+import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
 import { series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
@@ -109,4 +110,43 @@ test("follow intent creates and updates a series follow", async () => {
   let caught: any;
   try { await post("nonsense"); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
+});
+
+test("rename succeeds and updates the series", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "RN1", title: "Rename Book", authors: [], isbns: [], seriesName: "Old Name" });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Old Name");
+  const { action } = await import("../app/routes/_app.series.$id");
+  const form = new FormData();
+  form.set("intent", "rename");
+  form.set("name", "New Name");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
+  expect(db.select().from(series).where(eq(series.id, s.id)).all()[0].name).toBe("New Name");
+});
+
+test("rename to a name already used by another series of the same type 400s", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "RN2", title: "Book A", authors: [], isbns: [], seriesName: "Taken Name" });
+  ingestCandidate(db, { provider: "t", externalId: "RN3", title: "Book B", authors: [], isbns: [], seriesName: "Rename Me" });
+  const all = db.select().from(series).all();
+  const target = all.find((x) => x.name === "Rename Me")!;
+  const { action } = await import("../app/routes/_app.series.$id");
+  const form = new FormData();
+  form.set("intent", "rename");
+  form.set("name", "Taken Name");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${target.id}`, { method: "POST", body: form }),
+      params: { id: String(target.id) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+  expect(db.select().from(series).where(eq(series.id, target.id)).all()[0].name).toBe("Rename Me");
 });

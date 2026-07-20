@@ -1,9 +1,17 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series, seriesWork, follow, release, work } from "../app/db/schema";
+import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { mergeDuplicateSeries, mergeSeries, restampSeriesMediaTypes, seriesProgress } from "../app/lib/series.server";
+import {
+  listAllSeries,
+  mergeDuplicateSeries,
+  mergeSeries,
+  pendingUndoForTarget,
+  restampSeriesMediaTypes,
+  seriesProgress,
+  undoLastMerge,
+} from "../app/lib/series.server";
 
 test("seriesProgress orders works and finds last-read / next-up", () => {
   const db = createTestDb();
@@ -185,4 +193,211 @@ test("restampSeriesMediaTypes merges into an existing series on name collision",
   const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, movieSeries.id)).all()
     .map((l) => l.workId).sort();
   expect(linked).toEqual([wReal, wStray].sort());
+});
+
+test("mergeSeries snapshots moved works and a repointed follow", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string, pos?: number) =>
+    ingestCandidate(db, {
+      provider: "t", externalId: ext, title, authors: [], isbns: [],
+      seriesName, ...(pos !== undefined ? { seriesPosition: pos } : {}),
+    }).workId;
+  const w1 = mk("SN1", "Book A", "Snap Source", 1);
+  const [target] = db.insert(series).values({ name: "Snap Target" }).returning().all();
+  const [source] = db.select().from(series).where(eq(series.name, "Snap Source")).all();
+  const [sf] = db.insert(follow).values({ targetType: "series", targetId: source.id }).returning().all();
+
+  mergeSeries(db, target.id, source.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.sourceName).toBe("Snap Source");
+  expect(snap.targetSeriesId).toBe(target.id);
+  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1, wasOnTargetBefore: false }]);
+  expect(snap.repointedFollowId).toBe(sf.id);
+  expect(snap.deletedFollowStatus).toBeNull();
+});
+
+test("mergeSeries snapshots a deleted follow's moved releases", () => {
+  const db = createTestDb();
+  const [target] = db.insert(series).values({ name: "Snap Target 2" }).returning().all();
+  const [source] = db.insert(series).values({ name: "Snap Source 2" }).returning().all();
+  db.insert(follow).values({ targetType: "series", targetId: target.id }).run();
+  const [sf] = db.insert(follow)
+    .values({ targetType: "series", targetId: source.id, status: "paused", lastCheckedAt: "2026-01-01T00:00:00.000Z" })
+    .returning().all();
+  const [r1] = db.insert(release).values({ followId: sf.id, title: "R1", provider: "p", providerRef: "ref1" }).returning().all();
+
+  mergeSeries(db, target.id, source.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.repointedFollowId).toBeNull();
+  expect(snap.deletedFollowStatus).toBe("paused");
+  expect(snap.deletedFollowLastCheckedAt).toBe("2026-01-01T00:00:00.000Z");
+  expect(JSON.parse(snap.movedReleaseIds!)).toEqual([r1.id]);
+});
+
+test("mergeSeries snapshot has null follow fields when source has no follow", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "No Follow Target" }).run();
+  db.insert(series).values({ name: "No Follow Source" }).run();
+  const [target] = db.select().from(series).where(eq(series.name, "No Follow Target")).all();
+  const [source] = db.select().from(series).where(eq(series.name, "No Follow Source")).all();
+
+  mergeSeries(db, target.id, source.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.repointedFollowId).toBeNull();
+  expect(snap.deletedFollowStatus).toBeNull();
+  expect(snap.movedReleaseIds).toBeNull();
+});
+
+test("a second merge overwrites the first merge's snapshot", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  db.insert(series).values({ name: "B" }).run();
+  db.insert(series).values({ name: "C" }).run();
+  const [a] = db.select().from(series).where(eq(series.name, "A")).all();
+  const [b] = db.select().from(series).where(eq(series.name, "B")).all();
+  const [c] = db.select().from(series).where(eq(series.name, "C")).all();
+
+  mergeSeries(db, a.id, b.id);
+  mergeSeries(db, a.id, c.id);
+
+  const snaps = db.select().from(seriesMergeUndo).all();
+  expect(snaps).toHaveLength(1);
+  expect(snaps[0].sourceName).toBe("C");
+});
+
+test("undoLastMerge restores works and a repointed follow", () => {
+  const db = createTestDb();
+  const w1 = ingestCandidate(db, {
+    provider: "t", externalId: "UN1", title: "Undo Book", authors: [], isbns: [],
+    seriesName: "Undo Source", seriesPosition: 1,
+  }).workId;
+  const [target] = db.insert(series).values({ name: "Undo Target" }).returning().all();
+  const [source] = db.select().from(series).where(eq(series.name, "Undo Source")).all();
+  const [sf] = db.insert(follow).values({ targetType: "series", targetId: source.id }).returning().all();
+
+  mergeSeries(db, target.id, source.id);
+  expect(pendingUndoForTarget(db, target.id)).toBe("Undo Source");
+
+  const newSourceId = undoLastMerge(db);
+
+  const names = db.select().from(series).all().map((s) => s.name).sort();
+  expect(names).toEqual(["Undo Source", "Undo Target"]);
+  const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, newSourceId)).all();
+  expect(links).toEqual([expect.objectContaining({ workId: w1, position: 1 })]);
+  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, target.id)).all()).toHaveLength(0);
+  const [restoredFollow] = db.select().from(follow).where(eq(follow.id, sf.id)).all();
+  expect(restoredFollow.targetId).toBe(newSourceId);
+  expect(pendingUndoForTarget(db, target.id)).toBeNull();
+});
+
+test("undoLastMerge preserves target's pre-existing link to a work that overlapped both series", () => {
+  const db = createTestDb();
+  const w1 = ingestCandidate(db, {
+    provider: "t", externalId: "OV1", title: "Overlap Book", authors: [], isbns: [],
+    seriesName: "Overlap Source", seriesPosition: 5,
+  }).workId;
+  const [target] = db.insert(series).values({ name: "Overlap Target" }).returning().all();
+  const [source] = db.select().from(series).where(eq(series.name, "Overlap Source")).all();
+  db.insert(seriesWork).values({ seriesId: target.id, workId: w1, position: 9 }).run();
+
+  mergeSeries(db, target.id, source.id);
+  const newSourceId = undoLastMerge(db);
+
+  const targetLinks = db.select().from(seriesWork).where(eq(seriesWork.seriesId, target.id)).all();
+  expect(targetLinks).toEqual([expect.objectContaining({ workId: w1, position: 9 })]);
+  const sourceLinks = db.select().from(seriesWork).where(eq(seriesWork.seriesId, newSourceId)).all();
+  expect(sourceLinks).toEqual([expect.objectContaining({ workId: w1, position: 5 })]);
+});
+
+test("undoLastMerge restores a deleted follow and its releases", () => {
+  const db = createTestDb();
+  const [target] = db.insert(series).values({ name: "Undo Target 2" }).returning().all();
+  const [source] = db.insert(series).values({ name: "Undo Source 2" }).returning().all();
+  db.insert(follow).values({ targetType: "series", targetId: target.id }).run();
+  const [sf] = db.insert(follow)
+    .values({ targetType: "series", targetId: source.id, status: "paused" }).returning().all();
+  const [r1] = db.insert(release).values({ followId: sf.id, title: "R", provider: "p", providerRef: "ref2" }).returning().all();
+
+  mergeSeries(db, target.id, source.id);
+  const newSourceId = undoLastMerge(db);
+
+  const restoredFollows = db.select().from(follow).where(eq(follow.targetId, newSourceId)).all();
+  expect(restoredFollows).toHaveLength(1);
+  expect(restoredFollows[0].status).toBe("paused");
+  const [restoredRelease] = db.select().from(release).where(eq(release.id, r1.id)).all();
+  expect(restoredRelease.followId).toBe(restoredFollows[0].id);
+});
+
+test("undoLastMerge restores a series with no follow, no follow recreated", () => {
+  const db = createTestDb();
+  const w1 = ingestCandidate(db, {
+    provider: "t", externalId: "UN3", title: "No Follow Book", authors: [], isbns: [],
+    seriesName: "No Follow Undo Source", seriesPosition: 1,
+  }).workId;
+  const [target] = db.insert(series).values({ name: "No Follow Undo Target" }).returning().all();
+  const [source] = db.select().from(series).where(eq(series.name, "No Follow Undo Source")).all();
+
+  mergeSeries(db, target.id, source.id);
+  const newSourceId = undoLastMerge(db);
+
+  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, newSourceId)).all())
+    .toEqual([expect.objectContaining({ workId: w1 })]);
+  expect(db.select().from(follow).all()).toHaveLength(0);
+});
+
+test("undoLastMerge throws when there is nothing to undo", () => {
+  const db = createTestDb();
+  expect(() => undoLastMerge(db)).toThrow("nothing to undo");
+});
+
+test("undoLastMerge throws when the target series has since changed", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  db.insert(series).values({ name: "B" }).run();
+  const [a] = db.select().from(series).where(eq(series.name, "A")).all();
+  const [b] = db.select().from(series).where(eq(series.name, "B")).all();
+
+  mergeSeries(db, a.id, b.id);
+  db.$client.pragma("foreign_keys = OFF");
+  db.delete(series).where(eq(series.id, a.id)).run();
+  db.$client.pragma("foreign_keys = ON");
+
+  expect(() => undoLastMerge(db)).toThrow("target series has since changed, can't undo");
+});
+
+test("listAllSeries sorts, searches, and reports work count and follow status", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("LS1", "Book 1", "Alpha Series");
+  mk("LS2", "Book 2", "Alpha Series");
+  mk("LS3", "Book 3", "Beta Series");
+  const [alpha] = db.select().from(series).where(eq(series.name, "Alpha Series")).all();
+  db.insert(follow).values({ targetType: "series", targetId: alpha.id, status: "active" }).run();
+
+  const all = listAllSeries(db);
+  expect(all.map((r) => r.name)).toEqual(["Alpha Series", "Beta Series"]);
+  const alphaRow = all.find((r) => r.name === "Alpha Series")!;
+  expect(alphaRow.workCount).toBe(2);
+  expect(alphaRow.followStatus).toBe("active");
+  expect(all.find((r) => r.name === "Beta Series")!.followStatus).toBeNull();
+
+  expect(listAllSeries(db, { q: "beta" }).map((r) => r.name)).toEqual(["Beta Series"]);
+  expect(listAllSeries(db, { sort: "workCount", dir: "desc" }).map((r) => r.name)).toEqual(["Alpha Series", "Beta Series"]);
+});
+
+test("pendingUndoForTarget only matches the actual target series", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  db.insert(series).values({ name: "B" }).run();
+  db.insert(series).values({ name: "C" }).run();
+  const [a] = db.select().from(series).where(eq(series.name, "A")).all();
+  const [b] = db.select().from(series).where(eq(series.name, "B")).all();
+  const [c] = db.select().from(series).where(eq(series.name, "C")).all();
+  mergeSeries(db, a.id, b.id);
+  expect(pendingUndoForTarget(db, a.id)).toBe("B");
+  expect(pendingUndoForTarget(db, c.id)).toBeNull();
 });

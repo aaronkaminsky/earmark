@@ -14,7 +14,7 @@ export default function AppLayout() {
   return (
     <div>
       <nav>
-        <Link to="/">Library</Link> <Link to="/add">Add</Link>{" "}
+        <Link to="/">Library</Link> <Link to="/series">Series</Link> <Link to="/add">Add</Link>{" "}
         <Link to="/import">Import</Link> <Link to="/follows">Follows</Link>{" "}
         <Link to="/releases">Releases{newReleases > 0 ? ` (${newReleases})` : ""}</Link>{" "}
         <a href="/export?format=json">Export</a>

@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, release, series, seriesWork } from "../db/schema";
+import { follow, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
 export function restampSeriesMediaTypes(db: Db): number {
@@ -37,7 +37,8 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
         .map((l) => [l.workId, l]),
     );
-    for (const link of db.select().from(seriesWork).where(eq(seriesWork.seriesId, sourceId)).all()) {
+    const sourceLinks = db.select().from(seriesWork).where(eq(seriesWork.seriesId, sourceId)).all();
+    for (const link of sourceLinks) {
       const existing = byWork.get(link.workId);
       if (!existing) {
         db.insert(seriesWork).values({ seriesId: targetId, workId: link.workId, position: link.position }).run();
@@ -47,19 +48,44 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       }
     }
     db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
+
     const [targetFollow] = db.select().from(follow)
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, targetId))).all();
     const [sourceFollow] = db.select().from(follow)
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, sourceId))).all();
+
+    let repointedFollowId: number | null = null;
+    let deletedFollowStatus: "active" | "paused" | "dropped" | null = null;
+    let deletedFollowLastCheckedAt: string | null = null;
+    let movedReleaseIds: number[] = [];
+
     if (sourceFollow) {
       if (!targetFollow) {
+        repointedFollowId = sourceFollow.id;
         db.update(follow).set({ targetId }).where(eq(follow.id, sourceFollow.id)).run();
       } else {
+        movedReleaseIds = db.select({ id: release.id }).from(release)
+          .where(eq(release.followId, sourceFollow.id)).all().map((r) => r.id);
+        deletedFollowStatus = sourceFollow.status;
+        deletedFollowLastCheckedAt = sourceFollow.lastCheckedAt;
         db.update(release).set({ followId: targetFollow.id })
           .where(eq(release.followId, sourceFollow.id)).run();
         db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
       }
     }
+
+    db.delete(seriesMergeUndo).run();
+    db.insert(seriesMergeUndo).values({
+      sourceName: source.name,
+      sourceMediaType: source.mediaType,
+      targetSeriesId: targetId,
+      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position, wasOnTargetBefore: byWork.has(l.workId) }))),
+      repointedFollowId,
+      deletedFollowStatus,
+      deletedFollowLastCheckedAt,
+      movedReleaseIds: movedReleaseIds.length ? JSON.stringify(movedReleaseIds) : null,
+    }).run();
+
     db.delete(series).where(eq(series.id, sourceId)).run();
   });
 }
@@ -102,6 +128,79 @@ export function seriesProgress(db: Db, seriesId: number) {
   }
 
   return { seriesName: meta?.name ?? "(unknown)", works, lastReadWorkId, nextUnreadWorkId };
+}
+
+export function pendingUndoForTarget(db: Db, targetSeriesId: number): string | null {
+  const [snap] = db.select().from(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, targetSeriesId)).all();
+  return snap?.sourceName ?? null;
+}
+
+export function undoLastMerge(db: Db): number {
+  return db.transaction(() => {
+    const [snap] = db.select().from(seriesMergeUndo).all();
+    if (!snap) throw new Error("nothing to undo");
+    const [target] = db.select().from(series).where(eq(series.id, snap.targetSeriesId)).all();
+    if (!target) throw new Error("target series has since changed, can't undo");
+
+    const [newSource] = db.insert(series).values({
+      name: snap.sourceName,
+      mediaType: snap.sourceMediaType as "book" | "movie" | "tv" | "podcast",
+    }).returning().all();
+
+    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; wasOnTargetBefore: boolean }[];
+    for (const { workId, position, wasOnTargetBefore } of movedWorks) {
+      if (!wasOnTargetBefore) {
+        db.delete(seriesWork)
+          .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
+      }
+      db.insert(seriesWork).values({ seriesId: newSource.id, workId, position }).run();
+    }
+
+    if (snap.repointedFollowId !== null) {
+      db.update(follow).set({ targetId: newSource.id }).where(eq(follow.id, snap.repointedFollowId)).run();
+    } else if (snap.deletedFollowStatus !== null) {
+      const [newFollow] = db.insert(follow).values({
+        targetType: "series",
+        targetId: newSource.id,
+        status: snap.deletedFollowStatus as "active" | "paused" | "dropped",
+        lastCheckedAt: snap.deletedFollowLastCheckedAt,
+      }).returning().all();
+      const releaseIds = JSON.parse(snap.movedReleaseIds ?? "[]") as number[];
+      if (releaseIds.length) {
+        db.update(release).set({ followId: newFollow.id }).where(inArray(release.id, releaseIds)).run();
+      }
+    }
+
+    db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.id, snap.id)).run();
+    return newSource.id;
+  });
+}
+
+export function listAllSeries(
+  db: Db,
+  opts: { q?: string; sort?: "name" | "mediaType" | "workCount"; dir?: "asc" | "desc" } = {},
+) {
+  const params: unknown[] = [];
+  let qFilter = "";
+  if (opts.q?.trim()) {
+    qFilter = "AND s.name LIKE ?";
+    params.push(`%${opts.q.trim()}%`);
+  }
+  const sortCol = {
+    name: "s.name COLLATE NOCASE",
+    mediaType: "s.media_type",
+    workCount: "workCount",
+  }[opts.sort ?? "name"] ?? "s.name COLLATE NOCASE";
+  const dir = opts.dir === "desc" ? "DESC" : "ASC";
+  return db.$client.prepare(
+    `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus
+     FROM series s
+     LEFT JOIN series_work sw ON sw.series_id = s.id
+     LEFT JOIN follow f ON f.target_type = 'series' AND f.target_id = s.id
+     WHERE 1=1 ${qFilter}
+     GROUP BY s.id
+     ORDER BY ${sortCol} ${dir}`,
+  ).all(...params) as { id: number; name: string; mediaType: string; workCount: number; followStatus: string | null }[];
 }
 
 export function mergeDuplicateSeries(db: Db): number {

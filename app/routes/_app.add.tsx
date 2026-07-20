@@ -77,7 +77,7 @@ export default function AddPage() {
   return (
     <div>
       <h1>Add</h1>
-      <Form method="get">
+      <Form method="get" action="/add">
         <input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" />
         <input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" />
         <button type="submit">Search</button>

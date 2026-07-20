@@ -67,7 +67,7 @@ export default function Library() {
   const [sp] = useSearchParams();
   return (
     <div>
-      <Form method="get">
+      <Form method="get" action="/">
         <input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search title, author, series, notes" />
         <select name="status" defaultValue={sp.get("status") ?? ""}>
           <option value="">any status</option>

@@ -51,3 +51,22 @@ test("unknown sort/dir values fall back to defaults, no throw", () => {
   expect(() => searchLibrary(db, { sort: "foo" as never, dir: "bar" as never })).not.toThrow();
   expect(searchLibrary(db, { sort: "foo" as never })).toHaveLength(2);
 });
+
+test("includes coverUrl from the work's edition when present", () => {
+  const db = createTestDb();
+  const a = ingestCandidate(db, {
+    provider: "t", externalId: "CV1", title: "Covered Book", authors: [],
+    isbns: ["9780000000001"], coverUrl: "https://covers.example/cv1.jpg",
+  });
+  const b = ingestCandidate(db, {
+    provider: "t", externalId: "CV2", title: "Coverless Book", authors: [], isbns: [],
+  });
+  upsertLibraryEntry(db, a.workId, { status: "read" });
+  upsertLibraryEntry(db, b.workId, { status: "read" });
+
+  const rows = searchLibrary(db, {});
+  const covered = rows.find((r) => r.title === "Covered Book")!;
+  const coverless = rows.find((r) => r.title === "Coverless Book")!;
+  expect(covered.coverUrl).toBe("https://covers.example/cv1.jpg");
+  expect(coverless.coverUrl).toBeNull();
+});

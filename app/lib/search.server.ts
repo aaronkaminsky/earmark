@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 export type LibraryRow = {
   workId: number; title: string; authors: string; seriesName: string | null;
   seriesId: number | null; mediaType: string; status: string; rating: number | null; updatedAt: string;
+  coverUrl: string | null;
 };
 
 function ftsQuery(q: string): string {
@@ -46,13 +47,14 @@ export function searchLibrary(
   return db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType, le.status, le.rating, le.updated_at updatedAt,
             COALESCE(group_concat(DISTINCT c.name), '') authors,
-            MIN(s.name) seriesName, MIN(s.id) seriesId
+            MIN(s.name) seriesName, MIN(s.id) seriesId, MIN(e.cover_url) coverUrl
      FROM library_entry le
      JOIN work w ON w.id = le.work_id
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
      LEFT JOIN series_work sw ON sw.work_id = w.id
      LEFT JOIN series s ON s.id = sw.series_id
+     LEFT JOIN edition e ON e.work_id = w.id
      WHERE 1=1 ${idFilter} ${statusFilter} ${typeFilter}
      GROUP BY w.id
      ORDER BY ${sortCol} ${dir}`,

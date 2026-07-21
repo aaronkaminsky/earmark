@@ -11,7 +11,10 @@ import type { Route } from "./+types/root";
 import { Card } from "./components/Card";
 import "./app.css";
 
+export const meta: Route.MetaFunction = () => [{ title: "did-I-read-that" }];
+
 export const links: Route.LinksFunction = () => [
+  { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",

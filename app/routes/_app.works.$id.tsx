@@ -1,6 +1,14 @@
+import { eq } from "drizzle-orm";
 import { Form, Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.works.$id";
-import { eq } from "drizzle-orm";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { CoverThumb } from "../components/CoverThumb";
+import { Input } from "../components/Input";
+import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
+import { Textarea } from "../components/Textarea";
 import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -51,26 +59,51 @@ export async function action({ request, params }: Route.ActionArgs) {
 
 export default function WorkPage() {
   const { w, creators, seriesRows, editions, entry, events } = useLoaderData<typeof loader>();
+  const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   return (
     <div>
-      <h1>{w.title}</h1>
-      <p>{creators.map((c) => c.name).join(", ")} · {w.mediaType}
-        {w.firstPublicationYear ? ` · ${w.firstPublicationYear}` : ""}</p>
-      {seriesRows.map((s) => (
-        <p key={s.id}><Link to={`/series/${s.id}`}>{s.name}</Link>{s.position ? ` #${s.position}` : ""}</p>
-      ))}
-      <Form method="post">
-        <select name="status" defaultValue={entry?.status ?? "read"}>
-          {["want_to_read", "in_progress", "read", "abandoned"].map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <input name="rating" type="number" min={1} max={5} defaultValue={entry?.rating ?? ""} placeholder="rating" />
-        <textarea name="notes" defaultValue={entry?.notes ?? ""} placeholder="notes" />
-        <button type="submit">Save</button>
-      </Form>
-      <h2>Editions</h2>
-      <ul>{editions.map((e) => <li key={e.id}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}</ul>
-      <h2>History</h2>
-      <ul>{events.map((e) => <li key={e.id}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}</ul>
+      <PageHeader title={w.title} />
+      <div className="mb-6 flex flex-wrap gap-4">
+        <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
+        <div className="flex-1 space-y-2 text-sm">
+          <p className="text-gray-600 dark:text-gray-400">
+            {creators.map((c) => c.name).join(", ")} · {w.mediaType}
+            {w.firstPublicationYear ? ` · ${w.firstPublicationYear}` : ""}
+          </p>
+          {seriesRows.map((s) => (
+            <p key={s.id}>
+              <Link to={`/series/${s.id}`} className="hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>
+              {s.position ? ` #${s.position}` : ""}
+            </p>
+          ))}
+          {entry ? <Badge tone={entry.status}>{entry.status}</Badge> : null}
+        </div>
+      </div>
+
+      <Card className="mb-6">
+        <Form method="post" className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-sm">
+            Status
+            <Select name="status" defaultValue={entry?.status ?? "read"}>
+              {STATUSES.map((s) => <option key={s}>{s}</option>)}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Rating
+            <Input name="rating" type="number" min={1} max={5} defaultValue={entry?.rating ?? ""} placeholder="rating" className="w-20" />
+          </label>
+          <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
+            Notes
+            <Textarea name="notes" defaultValue={entry?.notes ?? ""} placeholder="notes" />
+          </label>
+          <Button type="submit">Save</Button>
+        </Form>
+      </Card>
+
+      <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Editions</h2>
+      <ul className="mb-6 space-y-1 text-sm">{editions.map((e) => <li key={e.id}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}</ul>
+      <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">History</h2>
+      <ul className="space-y-1 text-sm">{events.map((e) => <li key={e.id}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}</ul>
     </div>
   );
 }

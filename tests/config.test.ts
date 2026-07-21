@@ -5,6 +5,7 @@ afterEach(() => {
   delete process.env.SESSION_SECRET;
   delete process.env.NODE_ENV;
   delete process.env.GOOGLE_BOOKS_API_KEY;
+  delete process.env.APP_PASSWORD_HASH;
 });
 
 test("databasePath defaults to data/app.db", async () => {
@@ -28,6 +29,18 @@ test("sessionSecret returns env value when set", async () => {
   process.env.SESSION_SECRET = "s3cret";
   const { sessionSecret } = await import("../app/lib/config.server");
   expect(sessionSecret()).toBe("s3cret");
+});
+
+test("passwordHash throws an actionable error pointing at the fix when unset", async () => {
+  const { passwordHash } = await import("../app/lib/config.server");
+  expect(() => passwordHash()).toThrow(/APP_PASSWORD_HASH/);
+  expect(() => passwordHash()).toThrow(/\.env/);
+});
+
+test("passwordHash returns env value when set", async () => {
+  process.env.APP_PASSWORD_HASH = "abc123";
+  const { passwordHash } = await import("../app/lib/config.server");
+  expect(passwordHash()).toBe("abc123");
 });
 
 test("googleBooksApiKey reads env and defaults to undefined", async () => {

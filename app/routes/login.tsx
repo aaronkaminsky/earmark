@@ -4,7 +4,12 @@ import { createSessionCookie } from "../lib/auth.server";
 
 export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
-  const cookie = await createSessionCookie(String(form.get("password") ?? ""));
+  let cookie: string | null;
+  try {
+    cookie = await createSessionCookie(String(form.get("password") ?? ""));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Server misconfigured" };
+  }
   if (!cookie) return { error: "Wrong password" };
   return redirect("/", { headers: { "Set-Cookie": cookie } });
 }

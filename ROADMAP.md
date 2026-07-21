@@ -29,6 +29,29 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 - widgets for upcoming or new releases, or suggestions of what to read or watch next
 
+## Backlog
+
+- Remove a book from a series, or delete a series and have its books become series-less rather than deleted (e.g. "A Bantam Spectra" is a publisher imprint, not a real series, so its books shouldn't be forced to stay grouped)
+- Add a way to add or edit a book's cover image
+- Allow editing all fields on an item, to fix bad data (e.g. "THE MATRIX RESURRECTIONS." should be "The Matrix Resurrections" and should be a movie, not a book)
+- Handle items in the list that were never actually read (not gotten to yet, checked out by someone else, etc.) — either delete them or mark them as "not read" / excluded from the list
+- Add/remove books from a series directly on the series edit screen
+- Import and Export are lower priority — move them to the right side of their toolbar, or under an admin/overflow menu
+- Series list page should support sorting and filtering by follow status
+- Allow suggested follows to be collapsed or temporarily hidden when not wanted
+- On the library page, make the creator a link that searches by that creator, to quickly find all their books
+- Layout pass on some tables (e.g. "Suggested follows") — alignment and column widths are off, causing unnecessary wrapping and clipping
+- Update the favicon and add a page title for a more polished look
+- Add creator/author follows (not just series follows), so new work by a followed author surfaces regardless of series grouping
+- Cover thumbnail should fall back to the media-type icon when the image URL is dead, instead of showing a broken-image glyph
+- Make cover art selection consistent between the library list and a work's detail page — they currently use different heuristics and can show different covers for the same work
+- Filter foreign-language editions out of suggested releases
+- Support release suggestions for movie/TV series, which never surface today since matching relies on shared-author overlap
+- Add ratings and/or free-text notes on library items
+- Multi-user support — per-user accounts/libraries instead of one shared password gate
+- Undo for destructive actions on books/series (series-merge already has a one-slot undo; deleting/removing works or series should get the same safety net)
+- Detect and merge duplicate editions of the same work (e.g. added twice via two different import sources)
+
 ## Non-Functional
 
 - persistance, the data should be able to be backed up and available from laptop or phone

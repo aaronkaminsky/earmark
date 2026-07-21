@@ -1,0 +1,35 @@
+# This is a project to create an app to track media series
+
+## Functional
+
+The primary purpose of this app is to track book, movie, tv, or podcast series that I am watching and enjoying.  The main problem to be solved is that I forget which series I am reading or which book I have read last, so I lose track and miss when new books come out.  Or when I find out a new book has come out I don't remember where I left off.
+
+I would also like a way to add notes or ratings, and to search my past consumption to help find new series to read (by theme, or by creator, for example).
+
+Phase 1 might be that I can easily search in the app to see where I have left off in a series, so when I find a new book is out I can check to see if I have been reading the series or author, and if so, which ones I have read.
+
+Phase 2 might be that I can open the app and it will proactively search for any new content in ongoing series I am consuming and suggest any new un-read books in those series.  At this stage we might also add a way to add recommendations for series I want to read that I have not started yet.
+
+Phase 3 might have an automation to run that check in the background weekly and notify me when any new content is out in my ongoing series.
+
+### Acquisition
+
+So far I have experimented with consuming my borrowing history from the San Jose Public Library.  We should explore other similar automations, like Amazon order history, Netflix watch history, etc.
+
+I would also like to be able to add using a photo, of the ISBN or cover art, for example.
+
+
+Even better would be the ability to take a photo of a bookshelf and have it parse and add all the books found there.
+
+We could brainstorm other ways to add ongoing content to make it easy to keep up-to-date.
+
+### Visualization
+
+- A searchable table that allows sorting by series name, author/creator, type, genre, or status (e.g. complete, ongoing, pending)
+
+- widgets for upcoming or new releases, or suggestions of what to read or watch next
+
+## Non-Functional
+
+- persistance, the data should be able to be backed up and available from laptop or phone
+- security, the data should be private while the project can be public.  I would like to eventually share this project with others to track their own media use

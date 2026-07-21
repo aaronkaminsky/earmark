@@ -1,6 +1,11 @@
+import { Star } from "lucide-react";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.follows";
 import { eq } from "drizzle-orm";
+import { Button } from "../components/Button";
+import { EmptyState } from "../components/EmptyState";
+import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { follow } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -39,29 +44,40 @@ export default function Follows() {
   const { rows, lastCheckedAt } = useLoaderData<typeof loader>();
   return (
     <div>
-      <h1>Follows</h1>
-      <Form method="post">
-        <input type="hidden" name="intent" value="check" />
-        <button type="submit">Check for new releases</button>{" "}
-        <span>{lastCheckedAt ? `last checked ${lastCheckedAt.slice(0, 10)}` : "never checked"}</span>
-      </Form>
-      <ul>
+      <PageHeader
+        title="Follows"
+        action={
+          <Form method="post" className="flex items-center gap-2">
+            <input type="hidden" name="intent" value="check" />
+            <Button type="submit" variant="secondary">Check for new releases</Button>
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {lastCheckedAt ? `last checked ${lastCheckedAt.slice(0, 10)}` : "never checked"}
+            </span>
+          </Form>
+        }
+      />
+      <ul className="space-y-2">
         {rows.map((r) => (
-          <li key={r.id}>
-            <Link to={`/series/${r.seriesId}`}>{r.seriesName}</Link>
-            {r.lastCheckedAt ? ` · checked ${r.lastCheckedAt.slice(0, 10)}` : ""}{" "}
-            <Form method="post" style={{ display: "inline" }}>
+          <li
+            key={r.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_8px_-2px_rgba(0,0,0,0.06)] dark:bg-gray-900 dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),0_4px_8px_-2px_rgba(0,0,0,0.4)]"
+          >
+            <span>
+              <Link to={`/series/${r.seriesId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.seriesName}</Link>
+              {r.lastCheckedAt ? <span className="ml-2 text-gray-500 dark:text-gray-400">checked {r.lastCheckedAt.slice(0, 10)}</span> : null}
+            </span>
+            <Form method="post" className="flex items-center gap-2">
               <input type="hidden" name="intent" value="status" />
               <input type="hidden" name="followId" value={r.id} />
-              <select name="status" defaultValue={r.status}>
+              <Select name="status" defaultValue={r.status}>
                 {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
-              </select>{" "}
-              <button type="submit">Update</button>
+              </Select>
+              <Button type="submit" variant="secondary">Update</Button>
             </Form>
           </li>
         ))}
       </ul>
-      {rows.length === 0 ? <p>No follows yet. Follow a series from its page.</p> : null}
+      {rows.length === 0 ? <EmptyState icon={Star} message="No follows yet. Follow a series from its page." className="mt-4" /> : null}
     </div>
   );
 }

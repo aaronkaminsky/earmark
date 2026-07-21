@@ -93,7 +93,7 @@ export default function AddPage() {
         {candidates.map((c, i) => (
           <li
             key={i}
-            className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_8px_-2px_rgba(0,0,0,0.06)] dark:bg-gray-900 dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),0_4px_8px_-2px_rgba(0,0,0,0.4)]"
+            className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
           >
             <CoverThumb coverUrl={c.coverUrl} mediaType={c.mediaType ?? "book"} />
             <div className="flex-1 text-sm">

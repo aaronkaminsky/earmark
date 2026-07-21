@@ -105,7 +105,7 @@ export default function BatchPage() {
               {rows.map((i) => (
                 <li
                   key={i.id}
-                  className="rounded-xl bg-white p-3 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_8px_-2px_rgba(0,0,0,0.06)] dark:bg-gray-900 dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),0_4px_8px_-2px_rgba(0,0,0,0.4)]"
+                  className="rounded-xl bg-white p-3 text-sm shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>

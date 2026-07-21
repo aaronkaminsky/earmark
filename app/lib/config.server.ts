@@ -13,7 +13,7 @@ export function sessionSecret(): string {
 
 export function passwordHash(): string {
   const h = process.env.APP_PASSWORD_HASH;
-  if (!h) throw new Error("APP_PASSWORD_HASH is not set");
+  if (!h) throw new Error("APP_PASSWORD_HASH is not set — copy .env.example to .env and set it (see README.md)");
   return h;
 }
 

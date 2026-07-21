@@ -1,6 +1,9 @@
+import { eq } from "drizzle-orm";
 import { Form, Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.import_.$batchId";
-import { eq } from "drizzle-orm";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { PageHeader } from "../components/PageHeader";
 import { getDb } from "../db/client.server";
 import { importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -64,50 +67,67 @@ export async function action({ request, params }: Route.ActionArgs) {
 
 function ItemActions({ id }: { id: number }) {
   return (
-    <>
-      <Form method="post" style={{ display: "inline" }}>
+    <span className="flex gap-2">
+      <Form method="post">
         <input type="hidden" name="intent" value="skip" />
         <input type="hidden" name="itemId" value={id} />
-        <button type="submit">Skip</button>
-      </Form>{" "}
-      <Form method="post" style={{ display: "inline" }}>
+        <Button type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Skip</Button>
+      </Form>
+      <Form method="post">
         <input type="hidden" name="intent" value="retry" />
         <input type="hidden" name="itemId" value={id} />
-        <button type="submit">Retry</button>
+        <Button type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Retry</Button>
       </Form>
-    </>
+    </span>
   );
 }
+
+const GROUP_LABELS: Record<string, string> = {
+  needs_review: "Needs review", unresolved: "Unresolved", pending: "Pending",
+  auto: "Auto-resolved", duplicate: "Duplicate", resolved: "Resolved", skipped: "Skipped",
+};
 
 export default function BatchPage() {
   const { items, batchId } = useLoaderData<typeof loader>();
   const groups = ["needs_review", "unresolved", "pending", "auto", "duplicate", "resolved", "skipped"];
   return (
     <div>
-      <h1>Batch #{batchId}</h1>
+      <PageHeader title={`Batch #${batchId}`} />
       {groups.map((g) => {
         const rows = items.filter((i) => i.status === g);
         if (!rows.length) return null;
         return (
-          <section key={g}>
-            <h2>{g} ({rows.length})</h2>
-            <ul>
+          <section key={g} className="mb-6">
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+              {GROUP_LABELS[g] ?? g} <Badge>{rows.length}</Badge>
+            </h2>
+            <ul className="space-y-2">
               {rows.map((i) => (
-                <li key={i.id}>
-                  {i.workId ? <Link to={`/works/${i.workId}`}>{i.display}</Link> : i.display}
-                  {i.error ? <em> — {i.error}</em> : null}
-                  {g === "needs_review" &&
-                    i.candidateList.map((c, idx) => (
-                      <Form method="post" key={idx} style={{ display: "inline" }}>
-                        <input type="hidden" name="intent" value="resolve" />
-                        <input type="hidden" name="itemId" value={i.id} />
-                        <input type="hidden" name="candidateIndex" value={idx} />
-                        <button type="submit">
-                          {c.title} — {c.authors.join(", ")} ({c.provider})
-                        </button>
-                      </Form>
-                    ))}
-                  {(g === "needs_review" || g === "unresolved") && <ItemActions id={i.id} />}
+                <li
+                  key={i.id}
+                  className="rounded-xl bg-white p-3 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_8px_-2px_rgba(0,0,0,0.06)] dark:bg-gray-900 dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),0_4px_8px_-2px_rgba(0,0,0,0.4)]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {i.workId ? <Link to={`/works/${i.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{i.display}</Link> : i.display}
+                      {i.error ? <em className="ml-2 text-red-600 dark:text-red-400"> — {i.error}</em> : null}
+                    </span>
+                    {(g === "needs_review" || g === "unresolved") && <ItemActions id={i.id} />}
+                  </div>
+                  {g === "needs_review" && i.candidateList.length ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {i.candidateList.map((c, idx) => (
+                        <Form method="post" key={idx}>
+                          <input type="hidden" name="intent" value="resolve" />
+                          <input type="hidden" name="itemId" value={i.id} />
+                          <input type="hidden" name="candidateIndex" value={idx} />
+                          <Button type="submit" variant="secondary" className="text-xs">
+                            {c.title} — {c.authors.join(", ")} ({c.provider})
+                          </Button>
+                        </Form>
+                      ))}
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

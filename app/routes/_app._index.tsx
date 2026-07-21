@@ -1,6 +1,16 @@
 import { eq } from "drizzle-orm";
+import { ChevronDown, ChevronUp, Search } from "lucide-react";
 import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app._index";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { CoverThumb } from "../components/CoverThumb";
+import { EmptyState } from "../components/EmptyState";
+import { Input } from "../components/Input";
+import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
+import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -56,10 +66,18 @@ export async function action({ request }: Route.ActionArgs) {
 
 function SortLink({ col, label }: { col: string; label: string }) {
   const [sp] = useSearchParams();
-  const dir = sp.get("sort") === col && sp.get("dir") !== "desc" ? "desc" : "asc";
+  const isActive = sp.get("sort") === col;
+  const currentDir = sp.get("dir") !== "desc" ? "asc" : "desc";
+  const nextDir = isActive && currentDir === "asc" ? "desc" : "asc";
   const next = new URLSearchParams(sp);
-  next.set("sort", col); next.set("dir", dir);
-  return <Link to={`/?${next}`}>{label}</Link>;
+  next.set("sort", col); next.set("dir", nextDir);
+  return (
+    <Link to={`/?${next}`} className="inline-flex items-center gap-1 hover:text-orange-600 dark:hover:text-orange-400">
+      {label}
+      {isActive && currentDir === "asc" ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+      {isActive && currentDir === "desc" ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+    </Link>
+  );
 }
 
 export default function Library() {
@@ -67,90 +85,126 @@ export default function Library() {
   const [sp] = useSearchParams();
   return (
     <div>
-      <Form method="get" action="/">
-        <input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search title, author, series, notes" />
-        <select name="status" defaultValue={sp.get("status") ?? ""}>
+      <PageHeader title="Library" />
+      <Form method="get" action="/" className="mb-6 flex flex-wrap gap-2">
+        <Input
+          name="q" defaultValue={sp.get("q") ?? ""}
+          placeholder="Search title, author, series, notes" className="min-w-48 flex-1"
+        />
+        <Select name="status" defaultValue={sp.get("status") ?? ""}>
           <option value="">any status</option>
           {["want_to_read", "in_progress", "read", "abandoned"].map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <select name="type" defaultValue={sp.get("type") ?? ""}>
+        </Select>
+        <Select name="type" defaultValue={sp.get("type") ?? ""}>
           <option value="">any type</option>
           {["book", "movie", "tv", "podcast"].map((t) => <option key={t}>{t}</option>)}
-        </select>
-        <button type="submit">Search</button>
+        </Select>
+        <Button type="submit">Search</Button>
       </Form>
-      {widgets.nextUp.length ? (
-        <section>
-          <h2>Next up</h2>
-          <ul>
-            {widgets.nextUp.map((n) => (
-              <li key={n.workId}>
-                <Link to={`/works/${n.workId}`}>{n.title}</Link> — <Link to={`/series/${n.seriesId}`}>{n.seriesName}</Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {widgets.releases.count > 0 ? (
-        <section>
-          <h2><Link to="/releases">New releases ({widgets.releases.count})</Link></h2>
-          <ul>
-            {widgets.releases.latest.map((r) => (
-              <li key={r.id}>{r.title} — {r.seriesName}</li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {widgets.suggestions.length ? (
-        <section>
-          <h2>Suggested follows</h2>
-          <ul>
-            {widgets.suggestions.map((s) => (
-              <li key={s.seriesId}>
-                <Link to={`/series/${s.seriesId}`}>{s.name}</Link> ({s.readCount} read){" "}
-                <Form method="post" style={{ display: "inline" }}>
-                  <input type="hidden" name="seriesId" value={s.seriesId} />
-                  <button name="intent" value="follow" type="submit">Follow</button>{" "}
-                  <button name="intent" value="dismiss" type="submit">Dismiss</button>
-                </Form>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {widgets.wantToRead.length ? (
-        <section>
-          <h2><Link to="/?status=want_to_read">Want to read</Link></h2>
-          <ul>
-            {widgets.wantToRead.map((w) => (
-              <li key={w.workId}><Link to={`/works/${w.workId}`}>{w.title}</Link></li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <table>
-        <thead>
-          <tr>
-            <th><SortLink col="title" label="Title" /></th>
-            <th><SortLink col="author" label="Creator" /></th>
-            <th><SortLink col="series" label="Series" /></th>
-            <th>Type</th><th>Status</th><th>Rating</th>
-            <th><SortLink col="updated" label="Updated" /></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.workId}>
-              <td><Link to={`/works/${r.workId}`}>{r.title}</Link></td>
-              <td>{r.authors}</td>
-              <td>{r.seriesId ? <Link to={`/series/${r.seriesId}`}>{r.seriesName}</Link> : "—"}</td>
-              <td>{r.mediaType}</td><td>{r.status}</td><td>{r.rating ?? ""}</td>
-              <td>{r.updatedAt.slice(0, 10)}</td>
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {widgets.nextUp.length ? (
+          <Card>
+            <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Next up</h2>
+            <ul className="space-y-1.5 text-sm">
+              {widgets.nextUp.map((n) => (
+                <li key={n.workId}>
+                  <Link to={`/works/${n.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{n.title}</Link>
+                  {" — "}
+                  <Link to={`/series/${n.seriesId}`} className="text-gray-500 hover:text-orange-600 dark:text-gray-400 dark:hover:text-orange-400">{n.seriesName}</Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+        {widgets.releases.count > 0 ? (
+          <Card>
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+              <Link to="/releases" className="hover:text-orange-600 dark:hover:text-orange-400">New releases</Link>
+              <Badge tone="accent">{widgets.releases.count}</Badge>
+            </h2>
+            <ul className="space-y-1.5 text-sm">
+              {widgets.releases.latest.map((r) => (
+                <li key={r.id}>{r.title} — <span className="text-gray-500 dark:text-gray-400">{r.seriesName}</span></li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+        {widgets.suggestions.length ? (
+          <Card>
+            <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Suggested follows</h2>
+            <ul className="space-y-1.5 text-sm">
+              {widgets.suggestions.map((s) => (
+                <li key={s.seriesId} className="flex items-center justify-between gap-2">
+                  <span>
+                    <Link to={`/series/${s.seriesId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>
+                    {" "}<span className="text-gray-500 dark:text-gray-400">({s.readCount} read)</span>
+                  </span>
+                  <Form method="post" className="flex gap-1">
+                    <input type="hidden" name="seriesId" value={s.seriesId} />
+                    <Button name="intent" value="follow" type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Follow</Button>
+                    <Button name="intent" value="dismiss" type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Dismiss</Button>
+                  </Form>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+        {widgets.wantToRead.length ? (
+          <Card>
+            <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+              <Link to="/?status=want_to_read" className="hover:text-orange-600 dark:hover:text-orange-400">Want to read</Link>
+            </h2>
+            <ul className="space-y-1.5 text-sm">
+              {widgets.wantToRead.map((w) => (
+                <li key={w.workId}><Link to={`/works/${w.workId}`} className="hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link></li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+      </div>
+
+      <div className="overflow-x-auto rounded-xl bg-white shadow-card dark:bg-gray-900 dark:shadow-card-dark">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-gray-100 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800 dark:text-gray-400">
+              <th className="px-4 py-3"></th>
+              <th className="px-4 py-3"><SortLink col="title" label="Title" /></th>
+              <th className="px-4 py-3"><SortLink col="author" label="Creator" /></th>
+              <th className="px-4 py-3"><SortLink col="series" label="Series" /></th>
+              <th className="px-4 py-3">Type</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Rating</th>
+              <th className="px-4 py-3"><SortLink col="updated" label="Updated" /></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 ? <p>No matches.</p> : null}
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            {rows.map((r) => {
+              const TypeIcon = mediaTypeIcon(r.mediaType);
+              return (
+                <tr key={r.workId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                  <td className="px-4 py-2"><CoverThumb coverUrl={r.coverUrl} mediaType={r.mediaType} /></td>
+                  <td className="px-4 py-2"><Link to={`/works/${r.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link></td>
+                  <td className="px-4 py-2 text-gray-600 dark:text-gray-400">{r.authors}</td>
+                  <td className="px-4 py-2">
+                    {r.seriesId ? <Link to={`/series/${r.seriesId}`} className="hover:text-orange-600 dark:hover:text-orange-400">{r.seriesName}</Link> : <span className="text-gray-400">—</span>}
+                  </td>
+                  <td className="px-4 py-2">
+                    <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
+                      <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {r.mediaType}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2"><Badge tone={r.status}>{r.status}</Badge></td>
+                  <td className="px-4 py-2 tabular-nums">{r.rating ?? ""}</td>
+                  <td className="px-4 py-2 text-gray-500 dark:text-gray-400">{r.updatedAt.slice(0, 10)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rows.length === 0 ? <EmptyState icon={Search} message="No matches." className="mt-4" /> : null}
     </div>
   );
 }

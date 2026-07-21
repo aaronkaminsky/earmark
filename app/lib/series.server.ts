@@ -91,10 +91,11 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
 }
 
 export function seriesProgress(db: Db, seriesId: number) {
-  const [meta] = db.$client.prepare("SELECT name FROM series WHERE id=?").all(seriesId) as { name: string }[];
+  const [meta] = db.$client.prepare("SELECT name, media_type mediaType FROM series WHERE id=?")
+    .all(seriesId) as { name: string; mediaType: string }[];
   const works = db.$client.prepare(
     `SELECT w.id workId, w.title, sw.position, le.status,
-            ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal
+            ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, MIN(e.cover_url) coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
@@ -102,11 +103,13 @@ export function seriesProgress(db: Db, seriesId: number) {
        SELECT work_id, max(occurred_at) max_occurred, max(source_ordinal) max_ordinal
        FROM consumption_event GROUP BY work_id
      ) ce ON ce.work_id = w.id
+     LEFT JOIN edition e ON e.work_id = w.id
      WHERE sw.series_id = ?
+     GROUP BY w.id
      ORDER BY sw.position IS NULL, sw.position, w.title COLLATE NOCASE`,
   ).all(seriesId) as {
     workId: number; title: string; position: number | null; status: string | null;
-    lastReadAt: string | null; lastOrdinal: number | null;
+    lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
   }[];
 
   let lastReadWorkId: number | null = null;
@@ -127,7 +130,13 @@ export function seriesProgress(db: Db, seriesId: number) {
     if (!w.status || w.status === "want_to_read") { nextUnreadWorkId = w.workId; break; }
   }
 
-  return { seriesName: meta?.name ?? "(unknown)", works, lastReadWorkId, nextUnreadWorkId };
+  return {
+    seriesName: meta?.name ?? "(unknown)",
+    mediaType: meta?.mediaType ?? "book",
+    works,
+    lastReadWorkId,
+    nextUnreadWorkId,
+  };
 }
 
 export function pendingUndoForTarget(db: Db, targetSeriesId: number): string | null {

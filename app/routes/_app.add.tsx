@@ -1,5 +1,12 @@
+import { Search } from "lucide-react";
 import { Form, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.add";
+import { Button } from "../components/Button";
+import { CoverThumb } from "../components/CoverThumb";
+import { EmptyState } from "../components/EmptyState";
+import { Input } from "../components/Input";
+import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
@@ -76,28 +83,38 @@ export default function AddPage() {
   const [sp] = useSearchParams();
   return (
     <div>
-      <h1>Add</h1>
-      <Form method="get" action="/add">
-        <input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" />
-        <input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" />
-        <button type="submit">Search</button>
+      <PageHeader title="Add" />
+      <Form method="get" action="/add" className="mb-6 flex flex-wrap gap-2">
+        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" className="min-w-48 flex-1" />
+        <Input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" className="min-w-48 flex-1" />
+        <Button type="submit">Search</Button>
       </Form>
-      <ul>
+      <ul className="space-y-2">
         {candidates.map((c, i) => (
-          <li key={i}>
-            {c.title} — {c.authors.join(", ")}
-            {c.firstPublicationYear ? ` (${c.firstPublicationYear})` : ""} [{c.provider}]
-            <Form method="post" style={{ display: "inline" }}>
+          <li
+            key={i}
+            className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
+          >
+            <CoverThumb coverUrl={c.coverUrl} mediaType={c.mediaType ?? "book"} />
+            <div className="flex-1 text-sm">
+              {c.title} — {c.authors.join(", ")}
+              {c.firstPublicationYear ? ` (${c.firstPublicationYear})` : ""}{" "}
+              <span className="text-gray-500 dark:text-gray-400">[{c.provider}]</span>
+            </div>
+            <Form method="post" className="flex items-center gap-2">
               <input type="hidden" name="intent" value="add" />
               <input type="hidden" name="candidate" value={JSON.stringify(c)} />
-              <select name="status" defaultValue="read">
+              <Select name="status" defaultValue="read">
                 {["read", "in_progress", "want_to_read", "abandoned"].map((s) => <option key={s}>{s}</option>)}
-              </select>
-              <button type="submit">Add</button>
+              </Select>
+              <Button type="submit" variant="secondary">Add</Button>
             </Form>
           </li>
         ))}
       </ul>
+      {sp.get("q") && candidates.length === 0 ? (
+        <EmptyState icon={Search} message="No results. Try a different search." className="mt-4" />
+      ) : null}
     </div>
   );
 }

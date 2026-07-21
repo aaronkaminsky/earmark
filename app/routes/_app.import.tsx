@@ -1,11 +1,15 @@
+import { eq } from "drizzle-orm";
 import { Form, Link, redirect, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.import";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { PageHeader } from "../components/PageHeader";
+import { Textarea } from "../components/Textarea";
 import { getDb } from "../db/client.server";
+import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { createBatchFromJsonl, processBatch } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
-import { importBatch, importItem } from "../db/schema";
-import { eq } from "drizzle-orm";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -46,32 +50,38 @@ export default function ImportPage() {
   const data = useActionData<typeof action>();
   return (
     <div>
-      <h1>Import</h1>
-      <Form method="post">
+      <PageHeader title="Import" />
+      <Form method="post" className="mb-6 space-y-2">
         <input type="hidden" name="intent" value="create" />
-        <textarea name="jsonl" rows={6} placeholder="Paste JSONL from scripts/parse_sjpl_export.py" />
-        {data?.error ? <p>{data.error}</p> : null}
-        <button type="submit">Stage import</button>
+        <Textarea name="jsonl" rows={6} placeholder="Paste JSONL from scripts/parse_sjpl_export.py" className="w-full" />
+        {data?.error ? <p className="text-sm text-red-600 dark:text-red-400">{data.error}</p> : null}
+        <Button type="submit">Stage import</Button>
       </Form>
-      <table>
-        <thead><tr><th>Batch</th><th>Status</th><th>Counts</th><th></th></tr></thead>
-        <tbody>
-          {batches.map((b) => (
-            <tr key={b.id}>
-              <td><Link to={`/import/${b.id}`}>#{b.id} ({b.total} items)</Link></td>
-              <td>{b.status}</td>
-              <td>{Object.entries(b.counts).map(([k, v]) => `${k}:${v}`).join(" ")}</td>
-              <td>
-                <Form method="post">
-                  <input type="hidden" name="intent" value="process" />
-                  <input type="hidden" name="batchId" value={b.id} />
-                  <button type="submit">Process</button>
-                </Form>
-              </td>
+      <div className="overflow-x-auto rounded-xl bg-white shadow-card dark:bg-gray-900 dark:shadow-card-dark">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-gray-100 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800 dark:text-gray-400">
+              <th className="px-4 py-3">Batch</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Counts</th><th className="px-4 py-3"></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            {batches.map((b) => (
+              <tr key={b.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                <td className="px-4 py-2"><Link to={`/import/${b.id}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">#{b.id} ({b.total} items)</Link></td>
+                <td className="px-4 py-2"><Badge>{b.status}</Badge></td>
+                <td className="px-4 py-2 text-gray-600 dark:text-gray-400">{Object.entries(b.counts).map(([k, v]) => `${k}:${v}`).join(" ")}</td>
+                <td className="px-4 py-2">
+                  <Form method="post">
+                    <input type="hidden" name="intent" value="process" />
+                    <input type="hidden" name="batchId" value={b.id} />
+                    <Button type="submit" variant="secondary">Process</Button>
+                  </Form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

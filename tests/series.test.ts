@@ -401,3 +401,21 @@ test("pendingUndoForTarget only matches the actual target series", () => {
   expect(pendingUndoForTarget(db, a.id)).toBe("B");
   expect(pendingUndoForTarget(db, c.id)).toBeNull();
 });
+
+test("seriesProgress reports the series mediaType and each work's coverUrl", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "CV1", title: "Covered", authors: [],
+    isbns: ["9780000000002"], coverUrl: "https://covers.example/cv.jpg",
+    seriesName: "Cover Series", seriesPosition: 1,
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "CV2", title: "Coverless", authors: [], isbns: [],
+    seriesName: "Cover Series", seriesPosition: 2,
+  });
+  const [s] = db.select().from(series).where(eq(series.name, "Cover Series")).all();
+  const p = seriesProgress(db, s.id);
+  expect(p.mediaType).toBe("book");
+  expect(p.works.find((w) => w.title === "Covered")!.coverUrl).toBe("https://covers.example/cv.jpg");
+  expect(p.works.find((w) => w.title === "Coverless")!.coverUrl).toBeNull();
+});

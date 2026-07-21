@@ -8,6 +8,7 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { Card } from "./components/Card";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
@@ -62,14 +63,16 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   }
 
   return (
-    <main className="pt-16 p-4 container mx-auto">
-      <h1>{message}</h1>
-      <p>{details}</p>
-      {stack && (
-        <pre className="w-full p-4 overflow-x-auto">
-          <code>{stack}</code>
-        </pre>
-      )}
+    <main className="mx-auto max-w-2xl px-4 pt-16">
+      <Card>
+        <h1 className="text-balance text-2xl font-bold text-gray-900 dark:text-gray-50">{message}</h1>
+        <p className="mt-2 text-gray-600 dark:text-gray-400">{details}</p>
+        {stack && (
+          <pre className="mt-4 w-full overflow-x-auto rounded-lg bg-gray-100 p-4 text-xs dark:bg-gray-800">
+            <code>{stack}</code>
+          </pre>
+        )}
+      </Card>
     </main>
   );
 }

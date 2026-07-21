@@ -1,6 +1,13 @@
+import { and, eq, ne } from "drizzle-orm";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
-import { and, eq, ne } from "drizzle-orm";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { CoverThumb } from "../components/CoverThumb";
+import { Input } from "../components/Input";
+import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -78,52 +85,64 @@ export default function SeriesPage() {
   const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
   return (
     <div>
-      <h1>{p.seriesName}</h1>
-      <p>
-        <strong>Last read:</strong> {last ? last.title : "none"} ·{" "}
-        <strong>Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}
-      </p>
-      <Form method="post">
-        <input type="hidden" name="intent" value="follow" />
-        {p.follow && p.follow.status !== "dropped" ? (
-          <>
-            <select name="status" defaultValue={p.follow.status}>
-              {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
-            </select>{" "}
-            <button type="submit">Update follow</button>
-          </>
-        ) : (
-          <>
-            <input type="hidden" name="status" value="active" />
-            <button type="submit">Follow</button>
-          </>
-        )}
-      </Form>
-      <Form method="post">
-        <input type="hidden" name="intent" value="rename" />
-        <input name="name" defaultValue={p.seriesName} />
-        <button type="submit">Rename</button>
-      </Form>
-      {p.pendingUndo ? (
-        <Form method="post">
-          <input type="hidden" name="intent" value="undo_merge" />
-          <button type="submit">Undo merge of {p.pendingUndo}</button>
+      <PageHeader title={p.seriesName} />
+      <Card className="mb-6 space-y-1 text-sm">
+        <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
+        <p><strong className="font-semibold">Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}</p>
+      </Card>
+
+      <div className="mb-6 flex flex-wrap gap-3">
+        <Form method="post" className="flex items-center gap-2">
+          <input type="hidden" name="intent" value="follow" />
+          {p.follow && p.follow.status !== "dropped" ? (
+            <>
+              <Select name="status" defaultValue={p.follow.status}>
+                {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
+              </Select>
+              <Button type="submit" variant="secondary">Update follow</Button>
+            </>
+          ) : (
+            <>
+              <input type="hidden" name="status" value="active" />
+              <Button type="submit">Follow</Button>
+            </>
+          )}
         </Form>
-      ) : null}
-      <ol>
+
+        <Form method="post" className="flex items-center gap-2">
+          <input type="hidden" name="intent" value="rename" />
+          <Input name="name" defaultValue={p.seriesName} />
+          <Button type="submit" variant="secondary">Rename</Button>
+        </Form>
+
+        {p.pendingUndo ? (
+          <Form method="post">
+            <input type="hidden" name="intent" value="undo_merge" />
+            <Button type="submit" variant="secondary">Undo merge of {p.pendingUndo}</Button>
+          </Form>
+        ) : null}
+      </div>
+
+      <ol className="mb-6 space-y-2">
         {p.works.map((w) => (
-          <li key={w.workId} value={w.position ?? undefined}>
-            <Link to={`/works/${w.workId}`}>{w.title}</Link> — {w.status ?? "not in library"}
+          <li key={w.workId} value={w.position ?? undefined} className="flex items-center gap-3">
+            <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
+            <div>
+              <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+              {" — "}
+              {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
+            </div>
           </li>
         ))}
       </ol>
+
       {p.otherSeries.length ? (
-        <Form method="post">
+        <Form method="post" className="flex items-center gap-2">
           <input type="hidden" name="intent" value="merge" />
-          <select name="targetId">
+          <Select name="targetId">
             {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>{" "}
-          <button type="submit">Merge this series into selected</button>
+          </Select>
+          <Button type="submit" variant="secondary">Merge this series into selected</Button>
         </Form>
       ) : null}
     </div>

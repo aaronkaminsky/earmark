@@ -15,6 +15,7 @@ import { requireAuth } from "../lib/auth.server";
 import { upsertLibraryEntry } from "../lib/catalog.server";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
+const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -36,6 +37,31 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export async function action({ request, params }: Route.ActionArgs) {
   await requireAuth(request);
   const form = await request.formData();
+  const intent = String(form.get("intent"));
+
+  if (intent === "edit_work") {
+    const title = String(form.get("title") ?? "").trim();
+    if (!title) throw new Response("bad title", { status: 400 });
+    const rawMediaType = String(form.get("mediaType"));
+    if (!MEDIA_TYPES.includes(rawMediaType as (typeof MEDIA_TYPES)[number])) {
+      throw new Response("bad media type", { status: 400 });
+    }
+    const rawYear = form.get("firstPublicationYear");
+    let firstPublicationYear: number | null = null;
+    if (rawYear !== null && rawYear !== "") {
+      const n = Number(rawYear);
+      if (!Number.isInteger(n)) throw new Response("bad publication year", { status: 400 });
+      firstPublicationYear = n;
+    }
+    getDb().update(work).set({
+      title,
+      mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
+      firstPublicationYear,
+    }).where(eq(work.id, Number(params.id))).run();
+    return null;
+  }
+
+  if (intent !== "update_status") throw new Response("bad intent", { status: 400 });
   const rawStatus = String(form.get("status"));
   if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
     throw new Response("bad status", { status: 400 });
@@ -81,7 +107,33 @@ export default function WorkPage() {
       </div>
 
       <Card className="mb-6">
+        <h2 className="mb-3 text-sm font-semibold text-gray-500 dark:text-gray-400">Edit details</h2>
         <Form method="post" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="intent" value="edit_work" />
+          <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
+            Title
+            <Input name="title" defaultValue={w.title} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Type
+            <Select name="mediaType" defaultValue={w.mediaType}>
+              {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            First published
+            <Input
+              name="firstPublicationYear" type="number" defaultValue={w.firstPublicationYear ?? ""}
+              placeholder="year" className="w-24"
+            />
+          </label>
+          <Button type="submit">Save</Button>
+        </Form>
+      </Card>
+
+      <Card className="mb-6">
+        <Form method="post" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="intent" value="update_status" />
           <label className="flex flex-col gap-1 text-sm">
             Status
             <Select name="status" defaultValue={entry?.status ?? "read"}>

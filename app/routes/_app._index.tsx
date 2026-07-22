@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { ChevronDown, ChevronUp, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app._index";
 import { Badge } from "../components/Badge";
@@ -10,6 +10,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
+import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
@@ -62,22 +63,6 @@ export async function action({ request }: Route.ActionArgs) {
   else if (intent === "dismiss") setSeriesFollowStatus(db, seriesId, "dropped");
   else throw new Response("bad intent", { status: 400 });
   return redirect("/");
-}
-
-function SortLink({ col, label }: { col: string; label: string }) {
-  const [sp] = useSearchParams();
-  const isActive = sp.get("sort") === col;
-  const currentDir = sp.get("dir") !== "desc" ? "asc" : "desc";
-  const nextDir = isActive && currentDir === "asc" ? "desc" : "asc";
-  const next = new URLSearchParams(sp);
-  next.set("sort", col); next.set("dir", nextDir);
-  return (
-    <Link to={`/?${next}`} className="inline-flex items-center gap-1 hover:text-orange-600 dark:hover:text-orange-400">
-      {label}
-      {isActive && currentDir === "asc" ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-      {isActive && currentDir === "desc" ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-    </Link>
-  );
 }
 
 export default function Library() {
@@ -142,8 +127,8 @@ export default function Library() {
                   </span>
                   <Form method="post" className="flex gap-1">
                     <input type="hidden" name="seriesId" value={s.seriesId} />
-                    <Button name="intent" value="follow" type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Follow</Button>
-                    <Button name="intent" value="dismiss" type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Dismiss</Button>
+                    <Button name="intent" value="follow" type="submit" variant="secondary" size="sm">Follow</Button>
+                    <Button name="intent" value="dismiss" type="submit" variant="secondary" size="sm">Dismiss</Button>
                   </Form>
                 </li>
               ))}
@@ -169,13 +154,13 @@ export default function Library() {
           <thead>
             <tr className="border-b border-gray-100 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800 dark:text-gray-400">
               <th className="px-4 py-3"></th>
-              <th className="px-4 py-3"><SortLink col="title" label="Title" /></th>
-              <th className="px-4 py-3"><SortLink col="author" label="Creator" /></th>
-              <th className="px-4 py-3"><SortLink col="series" label="Series" /></th>
+              <th className="px-4 py-3"><SortLink col="title" label="Title" basePath="/" /></th>
+              <th className="px-4 py-3"><SortLink col="author" label="Creator" basePath="/" /></th>
+              <th className="px-4 py-3"><SortLink col="series" label="Series" basePath="/" /></th>
               <th className="px-4 py-3">Type</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Rating</th>
-              <th className="px-4 py-3"><SortLink col="updated" label="Updated" /></th>
+              <th className="px-4 py-3"><SortLink col="updated" label="Updated" basePath="/" /></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">

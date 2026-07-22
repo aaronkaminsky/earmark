@@ -47,6 +47,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - Multi-user support — per-user accounts/libraries instead of one shared password gate
 - Undo for destructive actions on books/series (series-merge already has a one-slot undo; deleting/removing works or series should get the same safety net)
 - Detect and merge duplicate editions of the same work (e.g. added twice via two different import sources)
+- add a log out button
 
 ## Non-Functional
 

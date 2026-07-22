@@ -120,11 +120,11 @@ export default function Library() {
             <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Suggested follows</h2>
             <ul className="space-y-1.5 text-sm">
               {widgets.suggestions.map((s) => (
-                <li key={s.seriesId} className="flex items-center justify-between gap-2">
-                  <span>
+                <li key={s.seriesId} className="space-y-1.5">
+                  <div>
                     <Link to={`/series/${s.seriesId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>
                     {" "}<span className="text-gray-500 dark:text-gray-400">({s.readCount} read)</span>
-                  </span>
+                  </div>
                   <Form method="post" className="flex gap-1">
                     <input type="hidden" name="seriesId" value={s.seriesId} />
                     <Button name="intent" value="follow" type="submit" variant="secondary" size="sm">Follow</Button>
@@ -170,7 +170,14 @@ export default function Library() {
                 <tr key={r.workId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                   <td className="px-4 py-2"><CoverThumb coverUrl={r.coverUrl} mediaType={r.mediaType} /></td>
                   <td className="px-4 py-2"><Link to={`/works/${r.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link></td>
-                  <td className="px-4 py-2 text-gray-600 dark:text-gray-400">{r.authors}</td>
+                  <td className="px-4 py-2 text-gray-600 dark:text-gray-400">
+                    {r.authors.map((name, i) => (
+                      <span key={i}>
+                        {i > 0 ? ", " : ""}
+                        <Link to={`/?q=${encodeURIComponent(name)}`} className="hover:text-orange-600 dark:hover:text-orange-400">{name}</Link>
+                      </span>
+                    ))}
+                  </td>
                   <td className="px-4 py-2">
                     {r.seriesId ? <Link to={`/series/${r.seriesId}`} className="hover:text-orange-600 dark:hover:text-orange-400">{r.seriesName}</Link> : <span className="text-gray-400">—</span>}
                   </td>

@@ -86,3 +86,20 @@ test("coverUrl matches the work's first edition, same as the work-detail page", 
     "https://covers.example/z-first.jpg",
   );
 });
+
+test("authors is a list of individual names, not a comma-joined string, even when a name itself contains a comma", () => {
+  const db = createTestDb();
+  const a = ingestCandidate(db, {
+    provider: "t", externalId: "MULTI-AUTH", title: "Multi Author Book",
+    authors: ["Frank Herbert", "A, B"], isbns: [],
+  });
+  const b = ingestCandidate(db, {
+    provider: "t", externalId: "NO-AUTH", title: "No Author Book", authors: [], isbns: [],
+  });
+  upsertLibraryEntry(db, a.workId, { status: "read" });
+  upsertLibraryEntry(db, b.workId, { status: "read" });
+
+  const rows = searchLibrary(db, {});
+  expect(rows.find((r) => r.title === "Multi Author Book")!.authors).toEqual(["Frank Herbert", "A, B"]);
+  expect(rows.find((r) => r.title === "No Author Book")!.authors).toEqual([]);
+});

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
 import { Form, Link, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.series";
 import { Badge } from "../components/Badge";
@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
@@ -22,22 +23,6 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { rows };
 }
 
-function SortLink({ col, label }: { col: string; label: string }) {
-  const [sp] = useSearchParams();
-  const isActive = sp.get("sort") === col;
-  const currentDir = sp.get("dir") !== "desc" ? "asc" : "desc";
-  const nextDir = isActive && currentDir === "asc" ? "desc" : "asc";
-  const next = new URLSearchParams(sp);
-  next.set("sort", col); next.set("dir", nextDir);
-  return (
-    <Link to={`/series?${next}`} className="inline-flex items-center gap-1 hover:text-orange-600 dark:hover:text-orange-400">
-      {label}
-      {isActive && currentDir === "asc" ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-      {isActive && currentDir === "desc" ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-    </Link>
-  );
-}
-
 export default function SeriesList() {
   const { rows } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
@@ -52,9 +37,9 @@ export default function SeriesList() {
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-gray-100 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800 dark:text-gray-400">
-              <th className="px-4 py-3"><SortLink col="name" label="Name" /></th>
-              <th className="px-4 py-3"><SortLink col="mediaType" label="Type" /></th>
-              <th className="px-4 py-3"><SortLink col="workCount" label="Works" /></th>
+              <th className="px-4 py-3"><SortLink col="name" label="Name" basePath="/series" /></th>
+              <th className="px-4 py-3"><SortLink col="mediaType" label="Type" basePath="/series" /></th>
+              <th className="px-4 py-3"><SortLink col="workCount" label="Works" basePath="/series" /></th>
               <th className="px-4 py-3">Follow status</th>
             </tr>
           </thead>

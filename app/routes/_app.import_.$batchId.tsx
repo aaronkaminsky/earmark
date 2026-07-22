@@ -71,12 +71,12 @@ function ItemActions({ id }: { id: number }) {
       <Form method="post">
         <input type="hidden" name="intent" value="skip" />
         <input type="hidden" name="itemId" value={id} />
-        <Button type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Skip</Button>
+        <Button type="submit" variant="secondary" size="sm">Skip</Button>
       </Form>
       <Form method="post">
         <input type="hidden" name="intent" value="retry" />
         <input type="hidden" name="itemId" value={id} />
-        <Button type="submit" variant="secondary" className="min-h-0 px-2 py-1 text-xs">Retry</Button>
+        <Button type="submit" variant="secondary" size="sm">Retry</Button>
       </Form>
     </span>
   );

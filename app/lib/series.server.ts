@@ -90,6 +90,40 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
   });
 }
 
+export function removeWorkFromSeries(db: Db, seriesId: number, workId: number): void {
+  db.delete(seriesWork).where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
+}
+
+export function addWorkToSeries(db: Db, seriesId: number, workId: number, position: number | null = null): void {
+  db.insert(seriesWork).values({ seriesId, workId, position }).onConflictDoNothing().run();
+}
+
+export function worksNotInSeries(db: Db, seriesId: number): { id: number; title: string }[] {
+  return db.$client.prepare(
+    `SELECT w.id, w.title FROM work w
+     JOIN series s ON s.id = ?
+     WHERE w.media_type = s.media_type
+       AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = ? AND sw.work_id = w.id)
+     ORDER BY w.title COLLATE NOCASE`,
+  ).all(seriesId, seriesId) as { id: number; title: string }[];
+}
+
+export function deleteSeries(db: Db, seriesId: number): void {
+  db.transaction(() => {
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Error("series not found");
+    db.delete(seriesWork).where(eq(seriesWork.seriesId, seriesId)).run();
+    db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, seriesId)).run();
+    const [f] = db.select().from(follow)
+      .where(and(eq(follow.targetType, "series"), eq(follow.targetId, seriesId))).all();
+    if (f) {
+      db.delete(release).where(eq(release.followId, f.id)).run();
+      db.delete(follow).where(eq(follow.id, f.id)).run();
+    }
+    db.delete(series).where(eq(series.id, seriesId)).run();
+  });
+}
+
 export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name, media_type mediaType FROM series WHERE id=?")
     .all(seriesId) as { name: string; mediaType: string }[];

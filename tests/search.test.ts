@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
+import { edition } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { searchLibrary } from "../app/lib/search.server";
 
@@ -69,4 +70,19 @@ test("includes coverUrl from the work's edition when present", () => {
   const coverless = rows.find((r) => r.title === "Coverless Book")!;
   expect(covered.coverUrl).toBe("https://covers.example/cv1.jpg");
   expect(coverless.coverUrl).toBeNull();
+});
+
+test("coverUrl matches the work's first edition, same as the work-detail page", () => {
+  const db = createTestDb();
+  const a = ingestCandidate(db, {
+    provider: "t", externalId: "MULTI1", title: "Multi-Edition Book", authors: [], isbns: [],
+  });
+  db.insert(edition).values({ workId: a.workId, coverUrl: "https://covers.example/z-first.jpg" }).run();
+  db.insert(edition).values({ workId: a.workId, coverUrl: "https://covers.example/a-second.jpg" }).run();
+  upsertLibraryEntry(db, a.workId, { status: "read" });
+
+  const rows = searchLibrary(db, {});
+  expect(rows.find((r) => r.title === "Multi-Edition Book")!.coverUrl).toBe(
+    "https://covers.example/z-first.jpg",
+  );
 });

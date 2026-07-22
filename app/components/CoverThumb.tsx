@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cn } from "../lib/cn";
 import { mediaTypeIcon } from "./icons";
 
@@ -23,6 +24,8 @@ export function CoverThumb({
   className?: string;
 }) {
   const Icon = mediaTypeIcon(mediaType);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = coverUrl && coverUrl !== failedUrl;
   return (
     <div
       className={cn(
@@ -32,8 +35,13 @@ export function CoverThumb({
         className,
       )}
     >
-      {coverUrl ? (
-        <img src={coverUrl} alt="" className="h-full w-full object-cover" />
+      {showImage ? (
+        <img
+          src={coverUrl}
+          alt=""
+          className="h-full w-full object-cover"
+          onError={() => setFailedUrl(coverUrl)}
+        />
       ) : (
         <Icon className={cn(ICON_SIZE_STYLES[size], "text-gray-400")} aria-hidden="true" />
       )}

@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { cleanIsbn, matchKey, normalizeCreatorName, normalizeSeriesName, parseSjplSeries, parseSjplTitle } from "../app/lib/normalize";
+import {
+  cleanIsbn, looseDuplicateKey, matchKey, normalizeCreatorName, normalizeSeriesName,
+  parseSjplSeries, parseSjplTitle,
+} from "../app/lib/normalize";
 
 test("parseSjplTitle strips responsibility statement", () => {
   expect(parseSjplTitle("The incrementalists / Steven Brust and Skyler White.")).toBe("The incrementalists");
@@ -22,6 +25,36 @@ test("cleanIsbn validates and strips", () => {
 test("matchKey is case/article/punctuation insensitive", () => {
   expect(matchKey("The Incrementalists", "Steven Brust")).toBe(matchKey("incrementalists!", "steven brust"));
   expect(matchKey("Dune")).not.toBe(matchKey("Dune Messiah"));
+});
+
+test("matchKey does NOT strip a trailing numbered subtitle -- that's reserved for looseDuplicateKey", () => {
+  // matchKey feeds ingestCandidate's automatic, unconfirmed matching at import time.
+  // Stripping series-suffix numbers there would silently collapse genuinely different,
+  // sequentially numbered titles (sequels) that happen to share a common prefix.
+  expect(matchKey("John Wick", "Keanu Reeves")).not.toBe(matchKey("John Wick: Chapter 2", "Keanu Reeves"));
+  expect(matchKey("Kill Bill: Volume 1", "Quentin Tarantino"))
+    .not.toBe(matchKey("Kill Bill: Volume 2", "Quentin Tarantino"));
+});
+
+test("looseDuplicateKey strips a trailing series-suffix subtitle so the same book matches with or without one", () => {
+  // Real duplicate: SJPL import returned the bare title, a later Google Books add
+  // returned "<title>: <series> <n>" for the exact same physical book.
+  expect(looseDuplicateKey("Salute the Dark: Shadows of the Apt 4", "Adrian Tchaikovsky"))
+    .toBe(looseDuplicateKey("Salute the dark", "Adrian Tchaikovsky"));
+  expect(looseDuplicateKey("Empire in Black and Gold: Shadows of the Apt 1", "Adrian Tchaikovsky"))
+    .toBe(looseDuplicateKey("Empire in Black and Gold", "Adrian Tchaikovsky"));
+});
+
+test("looseDuplicateKey does not strip a colon that isn't a trailing numbered series suffix", () => {
+  expect(looseDuplicateKey("2001: A Space Odyssey")).not.toBe(looseDuplicateKey("2001"));
+  expect(looseDuplicateKey("Foundation: The Psychohistorians")).not.toBe(looseDuplicateKey("Foundation"));
+});
+
+test("looseDuplicateKey is deliberately imprecise: it also collapses genuinely different sequels sharing a prefix", () => {
+  // Documented, accepted tradeoff -- this function is only used to *suggest* candidates
+  // for human-confirmed merge, never for automatic matching (see matchKey above).
+  expect(looseDuplicateKey("Kill Bill: Volume 1", "Quentin Tarantino"))
+    .toBe(looseDuplicateKey("Kill Bill: Volume 2", "Quentin Tarantino"));
 });
 
 test("parseSjplSeries extracts name and position", () => {

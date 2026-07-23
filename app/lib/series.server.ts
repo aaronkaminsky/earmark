@@ -94,6 +94,11 @@ export function removeWorkFromSeries(db: Db, seriesId: number, workId: number): 
   db.delete(seriesWork).where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
 }
 
+export function setWorkPosition(db: Db, seriesId: number, workId: number, position: number | null): void {
+  db.update(seriesWork).set({ position })
+    .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
+}
+
 export function addWorkToSeries(db: Db, seriesId: number, workId: number, position: number | null = null): void {
   db.insert(seriesWork).values({ seriesId, workId, position }).onConflictDoNothing().run();
 }
@@ -140,7 +145,9 @@ export function seriesProgress(db: Db, seriesId: number) {
      LEFT JOIN edition e ON e.work_id = w.id
      WHERE sw.series_id = ?
      GROUP BY w.id
-     ORDER BY sw.position IS NULL, sw.position, w.title COLLATE NOCASE`,
+     ORDER BY sw.position IS NULL, sw.position,
+              w.first_publication_year IS NULL, w.first_publication_year,
+              w.title COLLATE NOCASE`,
   ).all(seriesId) as {
     workId: number; title: string; position: number | null; status: string | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;

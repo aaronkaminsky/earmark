@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { series, work } from "../app/db/schema";
+import { series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { getSeriesFollow } from "../app/lib/follows.server";
 import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
@@ -327,6 +327,89 @@ test("remove_work 404s for an unknown series id instead of silently no-oping", a
   const form = new FormData();
   form.set("intent", "remove_work");
   form.set("workId", "1");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/999999", { method: "POST", body: form }),
+      params: { id: "999999" },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+});
+
+test("set_position updates a work's position and redirects back to the series", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "SP1", title: "Reorder Me", authors: [], isbns: [], seriesName: "Reorder Series",
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Reorder Series");
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "set_position");
+  form.set("workId", String(workId));
+  form.set("position", "1.5");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
+
+  const [link] = db.select().from(seriesWork)
+    .where(eq(seriesWork.workId, workId)).all();
+  expect(link.position).toBe(1.5);
+});
+
+test("set_position with an empty value clears the position", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "SP2", title: "Clear Me", authors: [], isbns: [],
+    seriesName: "Clear Series", seriesPosition: 3,
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Clear Series");
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "set_position");
+  form.set("workId", String(workId));
+  form.set("position", "");
+  await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  });
+
+  const [link] = db.select().from(seriesWork).where(eq(seriesWork.workId, workId)).all();
+  expect(link.position).toBeNull();
+});
+
+test("set_position rejects a non-numeric position with 400", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "SP3", title: "Bad Position", authors: [], isbns: [], seriesName: "Bad Position Series",
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Bad Position Series");
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "set_position");
+  form.set("workId", String(workId));
+  form.set("position", "not-a-number");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("set_position 404s for an unknown series id", async () => {
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "set_position");
+  form.set("workId", "1");
+  form.set("position", "1");
   let caught: any;
   try {
     await (action as any)({

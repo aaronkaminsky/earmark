@@ -12,18 +12,23 @@ import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
-import { mergeSeries, pendingUndoForTarget, seriesProgress, undoLastMerge } from "../lib/series.server";
+import {
+  addWorkToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
+  removeWorkFromSeries, seriesProgress, undoLastMerge, worksNotInSeries,
+} from "../lib/series.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
+  const seriesId = Number(params.id);
   const otherSeries = db.select({ id: series.id, name: series.name }).from(series)
-    .where(ne(series.id, Number(params.id))).all();
+    .where(ne(series.id, seriesId)).all();
   return {
-    ...seriesProgress(db, Number(params.id)),
+    ...seriesProgress(db, seriesId),
     otherSeries,
-    follow: getSeriesFollow(db, Number(params.id)),
-    pendingUndo: pendingUndoForTarget(db, Number(params.id)),
+    addableWorks: worksNotInSeries(db, seriesId),
+    follow: getSeriesFollow(db, seriesId),
+    pendingUndo: pendingUndoForTarget(db, seriesId),
   };
 }
 
@@ -63,6 +68,25 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!pendingUndoForTarget(db, seriesId)) throw new Response("nothing to undo", { status: 400 });
     const newSourceId = undoLastMerge(db);
     return redirect(`/series/${newSourceId}`);
+  }
+  if (intent === "remove_work" || intent === "add_work") {
+    const workId = Number(form.get("workId"));
+    if (!Number.isInteger(workId)) throw new Response("bad work", { status: 400 });
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    if (intent === "remove_work") removeWorkFromSeries(db, seriesId, workId);
+    else addWorkToSeries(db, seriesId, workId);
+    return redirect(`/series/${seriesId}`);
+  }
+  if (intent === "delete_series") {
+    try {
+      deleteSeries(getDb(), Number(params.id));
+    } catch {
+      throw new Response("series not found", { status: 404 });
+    }
+    return redirect("/series");
   }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");
@@ -121,20 +145,49 @@ export default function SeriesPage() {
             <Button type="submit" variant="secondary">Undo merge of {p.pendingUndo}</Button>
           </Form>
         ) : null}
+
+        <Form
+          method="post"
+          onSubmit={(e) => {
+            if (!confirm(`Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
+              e.preventDefault();
+            }
+          }}
+        >
+          <input type="hidden" name="intent" value="delete_series" />
+          <Button type="submit" variant="danger">Delete series</Button>
+        </Form>
       </div>
 
       <ol className="mb-6 space-y-2">
         {p.works.map((w) => (
-          <li key={w.workId} value={w.position ?? undefined} className="flex items-center gap-3">
-            <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
-            <div>
-              <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-              {" — "}
-              {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
+          <li key={w.workId} value={w.position ?? undefined} className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
+              <div>
+                <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+                {" — "}
+                {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
+              </div>
             </div>
+            <Form method="post">
+              <input type="hidden" name="intent" value="remove_work" />
+              <input type="hidden" name="workId" value={w.workId} />
+              <Button type="submit" variant="secondary" size="sm">Remove</Button>
+            </Form>
           </li>
         ))}
       </ol>
+
+      {p.addableWorks.length ? (
+        <Form method="post" className="mb-3 flex items-center gap-2">
+          <input type="hidden" name="intent" value="add_work" />
+          <Select name="workId">
+            {p.addableWorks.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}
+          </Select>
+          <Button type="submit" variant="secondary">Add to this series</Button>
+        </Form>
+      ) : null}
 
       {p.otherSeries.length ? (
         <Form method="post" className="flex items-center gap-2">

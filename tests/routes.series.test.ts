@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { series } from "../app/db/schema";
+import { series, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { getSeriesFollow } from "../app/lib/follows.server";
 import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
@@ -197,4 +197,143 @@ test("undo_merge 400s when there is nothing pending for this series", async () =
   } catch (e) { caught = e; }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
+});
+
+test("remove_work drops a book from the series and redirects back to it", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "RW1", title: "Bantam Book", authors: [], isbns: [], seriesName: "A Bantam Spectra",
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "A Bantam Spectra");
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "remove_work");
+  form.set("workId", String(workId));
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
+
+  const { loader } = await import("../app/routes/_app.series_.$id");
+  const loaded = await (loader as any)({
+    request: await authedRequest(`http://x/series/${s.id}`),
+    params: { id: String(s.id) },
+  });
+  expect(loaded.works).toHaveLength(0);
+  expect(db.select().from(work).where(eq(work.id, workId)).all()).toHaveLength(1);
+});
+
+test("remove_work rejects a non-numeric workId with 400", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "RW2", title: "Bad Remove", authors: [], isbns: [], seriesName: "Bad Remove Series" });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Bad Remove Series");
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "remove_work");
+  form.set("workId", "not-a-number");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("add_work links an existing work into the series and redirects back to it", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "AW1", title: "Series Anchor", authors: [], isbns: [], seriesName: "Add Work Series" });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Add Work Series");
+  const [w] = db.insert(work).values({ title: "Loose Book", mediaType: "book" }).returning().all();
+
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "add_work");
+  form.set("workId", String(w.id));
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+
+  const { loader } = await import("../app/routes/_app.series_.$id");
+  const loaded = await (loader as any)({
+    request: await authedRequest(`http://x/series/${s.id}`),
+    params: { id: String(s.id) },
+  });
+  expect(loaded.works.map((r: any) => r.title)).toContain("Loose Book");
+});
+
+test("delete_series removes the series, keeps its books, and redirects to the series list", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "DS1", title: "Imprint Book", authors: [], isbns: [], seriesName: "A Bantam Spectra Imprint",
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "A Bantam Spectra Imprint");
+
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "delete_series");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/series");
+
+  expect(db.select().from(series).where(eq(series.id, s.id)).all()).toHaveLength(0);
+  expect(db.select().from(work).where(eq(work.id, workId)).all()).toHaveLength(1);
+});
+
+test("delete_series 404s for an unknown series id", async () => {
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "delete_series");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/999999", { method: "POST", body: form }),
+      params: { id: "999999" },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+});
+
+test("add_work 404s for an unknown series id instead of throwing an unhandled FK error", async () => {
+  const db = getDb();
+  const [w] = db.insert(work).values({ title: "Orphan Candidate", mediaType: "book" }).returning().all();
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "add_work");
+  form.set("workId", String(w.id));
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/999999", { method: "POST", body: form }),
+      params: { id: "999999" },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+});
+
+test("remove_work 404s for an unknown series id instead of silently no-oping", async () => {
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "remove_work");
+  form.set("workId", "1");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/999999", { method: "POST", body: form }),
+      params: { id: "999999" },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
 });

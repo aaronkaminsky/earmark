@@ -4,13 +4,17 @@ import { createTestDb } from "../app/db/client.server";
 import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
+  addWorkToSeries,
+  deleteSeries,
   listAllSeries,
   mergeDuplicateSeries,
   mergeSeries,
   pendingUndoForTarget,
+  removeWorkFromSeries,
   restampSeriesMediaTypes,
   seriesProgress,
   undoLastMerge,
+  worksNotInSeries,
 } from "../app/lib/series.server";
 
 test("seriesProgress orders works and finds last-read / next-up", () => {
@@ -418,4 +422,125 @@ test("seriesProgress reports the series mediaType and each work's coverUrl", () 
   expect(p.mediaType).toBe("book");
   expect(p.works.find((w) => w.title === "Covered")!.coverUrl).toBe("https://covers.example/cv.jpg");
   expect(p.works.find((w) => w.title === "Coverless")!.coverUrl).toBeNull();
+});
+
+test("removeWorkFromSeries drops the link but keeps the work and the series", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A Bantam Spectra" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "A Bantam Spectra")).all();
+  const workId = mkWork(db, "Some Book", "book", s.id);
+
+  removeWorkFromSeries(db, s.id, workId);
+
+  expect(db.select().from(seriesWork).all()).toHaveLength(0);
+  expect(db.select().from(work).where(eq(work.id, workId)).all()).toHaveLength(1);
+  expect(db.select().from(series).where(eq(series.id, s.id)).all()).toHaveLength(1);
+});
+
+test("removeWorkFromSeries on a link that doesn't exist is a no-op, not an error", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "A")).all();
+  const [w] = db.insert(work).values({ title: "Unlinked" }).returning().all();
+  expect(() => removeWorkFromSeries(db, s.id, w.id)).not.toThrow();
+});
+
+test("addWorkToSeries links a work that wasn't previously in the series", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Dune Chronicles" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "Dune Chronicles")).all();
+  const [w] = db.insert(work).values({ title: "Dune Messiah" }).returning().all();
+
+  addWorkToSeries(db, s.id, w.id, 2);
+
+  const links = db.select().from(seriesWork).all();
+  expect(links).toHaveLength(1);
+  expect(links[0]).toMatchObject({ seriesId: s.id, workId: w.id, position: 2 });
+});
+
+test("addWorkToSeries is idempotent when the work is already linked", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "A")).all();
+  const workId = mkWork(db, "Already Linked", "book", s.id);
+  expect(() => addWorkToSeries(db, s.id, workId, 5)).not.toThrow();
+  expect(db.select().from(seriesWork).all()).toHaveLength(1);
+});
+
+test("worksNotInSeries excludes works already linked and works of a different media type", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Book Series", mediaType: "book" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "Book Series")).all();
+  const linked = mkWork(db, "Already In Series", "book", s.id);
+  const [candidate] = db.insert(work).values({ title: "Candidate Book", mediaType: "book" }).returning().all();
+  const [wrongType] = db.insert(work).values({ title: "A Movie", mediaType: "movie" }).returning().all();
+
+  const rows = worksNotInSeries(db, s.id);
+  const ids = rows.map((r) => r.id);
+  expect(ids).toContain(candidate.id);
+  expect(ids).not.toContain(linked);
+  expect(ids).not.toContain(wrongType.id);
+});
+
+test("deleteSeries removes the series and its links but leaves the works untouched", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A Bantam Spectra" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "A Bantam Spectra")).all();
+  const w1 = mkWork(db, "Book One", "book", s.id);
+  const w2 = mkWork(db, "Book Two", "book", s.id);
+
+  deleteSeries(db, s.id);
+
+  expect(db.select().from(series).where(eq(series.id, s.id)).all()).toHaveLength(0);
+  expect(db.select().from(seriesWork).all()).toHaveLength(0);
+  expect(db.select().from(work).where(eq(work.id, w1)).all()).toHaveLength(1);
+  expect(db.select().from(work).where(eq(work.id, w2)).all()).toHaveLength(1);
+});
+
+test("deleteSeries also removes the series' follow and any releases tied to it", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Doomed Series" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "Doomed Series")).all();
+  const [f] = db.insert(follow).values({ targetType: "series", targetId: s.id }).returning().all();
+  db.insert(release).values({ followId: f.id, title: "New Book", provider: "t", providerRef: "R1" }).run();
+
+  deleteSeries(db, s.id);
+
+  expect(db.select().from(follow).all()).toHaveLength(0);
+  expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("deleteSeries rejects an unknown series id", () => {
+  const db = createTestDb();
+  expect(() => deleteSeries(db, 999999)).toThrow();
+});
+
+test("deleteSeries does not disturb an unrelated series' follow", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Doomed" }).run();
+  db.insert(series).values({ name: "Safe" }).run();
+  const [doomed] = db.select().from(series).where(eq(series.name, "Doomed")).all();
+  const [safe] = db.select().from(series).where(eq(series.name, "Safe")).all();
+  db.insert(follow).values({ targetType: "series", targetId: safe.id }).run();
+
+  deleteSeries(db, doomed.id);
+
+  const follows = db.select().from(follow).all();
+  expect(follows).toHaveLength(1);
+  expect(follows[0].targetId).toBe(safe.id);
+});
+
+test("deleteSeries on a series that is a pending merge-undo target clears the stale undo instead of failing", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Target" }).run();
+  db.insert(series).values({ name: "Source" }).run();
+  const [t] = db.select().from(series).where(eq(series.name, "Target")).all();
+  const [s] = db.select().from(series).where(eq(series.name, "Source")).all();
+  mergeSeries(db, t.id, s.id);
+  expect(pendingUndoForTarget(db, t.id)).toBe("Source");
+
+  expect(() => deleteSeries(db, t.id)).not.toThrow();
+
+  expect(db.select().from(series).where(eq(series.id, t.id)).all()).toHaveLength(0);
+  expect(pendingUndoForTarget(db, t.id)).toBeNull();
 });

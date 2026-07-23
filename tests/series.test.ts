@@ -13,6 +13,7 @@ import {
   removeWorkFromSeries,
   restampSeriesMediaTypes,
   seriesProgress,
+  setWorkPosition,
   undoLastMerge,
   worksNotInSeries,
 } from "../app/lib/series.server";
@@ -35,6 +36,76 @@ test("seriesProgress orders works and finds last-read / next-up", () => {
   expect(p.works.map((w) => w.title)).toEqual(["Dune", "Dune Messiah", "Children of Dune"]);
   expect(p.lastReadWorkId).toBe(w2);
   expect(p.nextUnreadWorkId).toBe(w3);
+});
+
+test("seriesProgress falls back to publication year (not title) when position is missing, so next-up is still correct", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "The Singing Hills Cycle" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "The Singing Hills Cycle")).all();
+  const mk = (title: string, year: number) => {
+    const [w] = db.insert(work).values({ title, mediaType: "book", firstPublicationYear: year }).returning().all();
+    db.insert(seriesWork).values({ seriesId: s.id, workId: w.id }).run();
+    return w.id;
+  };
+  // Titles are deliberately out of chronological order alphabetically.
+  const empress = mk("The Empress of Salt and Fortune", 2020);
+  const tiger = mk("When the Tiger Came Down the Mountain", 2020);
+  const riverlands = mk("Into the Riverlands", 2022);
+  const mammoths = mk("Mammoths at the Gates", 2023);
+  upsertLibraryEntry(db, empress, { status: "read" });
+  upsertLibraryEntry(db, tiger, { status: "read" });
+  upsertLibraryEntry(db, riverlands, { status: "read" });
+
+  const p = seriesProgress(db, s.id);
+  expect(p.works.map((w) => w.title)).toEqual([
+    "The Empress of Salt and Fortune", "When the Tiger Came Down the Mountain",
+    "Into the Riverlands", "Mammoths at the Gates",
+  ]);
+  expect(p.lastReadWorkId).toBe(riverlands);
+  expect(p.nextUnreadWorkId).toBe(mammoths);
+});
+
+test("seriesProgress sorts explicitly-positioned works purely by position, unaffected by the year/title fallback", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Mixed Series" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "Mixed Series")).all();
+  const mkPositioned = (title: string, year: number, position: number) => {
+    const [w] = db.insert(work).values({ title, mediaType: "book", firstPublicationYear: year }).returning().all();
+    db.insert(seriesWork).values({ seriesId: s.id, workId: w.id, position }).run();
+    return w.id;
+  };
+  const mkUnpositioned = (title: string, year: number) => {
+    const [w] = db.insert(work).values({ title, mediaType: "book", firstPublicationYear: year }).returning().all();
+    db.insert(seriesWork).values({ seriesId: s.id, workId: w.id }).run();
+    return w.id;
+  };
+  // Position 1 has a later year than position 2, to prove position wins over year.
+  mkPositioned("Book B (position 2, year 2000)", 2000, 2);
+  mkPositioned("Book A (position 1, year 2010)", 2010, 1);
+  // Unpositioned works sort after all positioned ones, by year.
+  mkUnpositioned("Unpositioned Later (2022)", 2022);
+  mkUnpositioned("Unpositioned Earlier (2015)", 2015);
+
+  const p = seriesProgress(db, s.id);
+  expect(p.works.map((w) => w.title)).toEqual([
+    "Book A (position 1, year 2010)",
+    "Book B (position 2, year 2000)",
+    "Unpositioned Earlier (2015)",
+    "Unpositioned Later (2022)",
+  ]);
+});
+
+test("setWorkPosition sets and clears a work's position within a series", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "A" }).run();
+  const [s] = db.select().from(series).where(eq(series.name, "A")).all();
+  const workId = mkWork(db, "Book One", "book", s.id);
+
+  setWorkPosition(db, s.id, workId, 2.5);
+  expect(db.select().from(seriesWork).all()[0].position).toBe(2.5);
+
+  setWorkPosition(db, s.id, workId, null);
+  expect(db.select().from(seriesWork).all()[0].position).toBeNull();
 });
 
 test("fully read series has no next-up", () => {

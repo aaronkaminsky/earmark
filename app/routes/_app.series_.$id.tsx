@@ -14,7 +14,7 @@ import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
   addWorkToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
-  removeWorkFromSeries, seriesProgress, undoLastMerge, worksNotInSeries,
+  removeWorkFromSeries, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -69,15 +69,27 @@ export async function action({ request, params }: Route.ActionArgs) {
     const newSourceId = undoLastMerge(db);
     return redirect(`/series/${newSourceId}`);
   }
-  if (intent === "remove_work" || intent === "add_work") {
+  if (intent === "remove_work" || intent === "add_work" || intent === "set_position") {
     const workId = Number(form.get("workId"));
     if (!Number.isInteger(workId)) throw new Response("bad work", { status: 400 });
     const seriesId = Number(params.id);
     const db = getDb();
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
-    if (intent === "remove_work") removeWorkFromSeries(db, seriesId, workId);
-    else addWorkToSeries(db, seriesId, workId);
+    if (intent === "remove_work") {
+      removeWorkFromSeries(db, seriesId, workId);
+    } else if (intent === "add_work") {
+      addWorkToSeries(db, seriesId, workId);
+    } else {
+      const rawPosition = form.get("position");
+      let position: number | null = null;
+      if (rawPosition !== null && rawPosition !== "") {
+        const n = Number(rawPosition);
+        if (!Number.isFinite(n)) throw new Response("bad position", { status: 400 });
+        position = n;
+      }
+      setWorkPosition(db, seriesId, workId, position);
+    }
     return redirect(`/series/${seriesId}`);
   }
   if (intent === "delete_series") {
@@ -170,14 +182,29 @@ export default function SeriesPage() {
                 {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
               </div>
             </div>
-            <Form method="post">
-              <input type="hidden" name="intent" value="remove_work" />
-              <input type="hidden" name="workId" value={w.workId} />
-              <Button type="submit" variant="secondary" size="sm">Remove</Button>
-            </Form>
+            <div className="flex items-center gap-2">
+              <Form method="post" className="flex items-center gap-1">
+                <input type="hidden" name="intent" value="set_position" />
+                <input type="hidden" name="workId" value={w.workId} />
+                <Input
+                  name="position" type="number" step="any" defaultValue={w.position ?? ""}
+                  placeholder="#" className="w-16" aria-label={`Position of ${w.title}`}
+                />
+                <Button type="submit" variant="secondary" size="sm">Set</Button>
+              </Form>
+              <Form method="post">
+                <input type="hidden" name="intent" value="remove_work" />
+                <input type="hidden" name="workId" value={w.workId} />
+                <Button type="submit" variant="secondary" size="sm">Remove</Button>
+              </Form>
+            </div>
           </li>
         ))}
       </ol>
+      <p className="mb-6 -mt-4 text-xs text-gray-500 dark:text-gray-400">
+        Position sets reading order (decimals like 1.5 are fine, to slot a book between two others). Books without a
+        position fall back to sorting by first-publication year, then title.
+      </p>
 
       {p.addableWorks.length ? (
         <Form method="post" className="mb-3 flex items-center gap-2">

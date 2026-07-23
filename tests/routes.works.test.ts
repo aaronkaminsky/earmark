@@ -26,6 +26,7 @@ test("action rejects an invalid status with 400", async () => {
   const workId = await makeWork();
   const { action } = await import("../app/routes/_app.works.$id");
   const form = new FormData();
+  form.set("intent", "update_status");
   form.set("status", "not_a_status");
   let caught: any;
   try {
@@ -44,6 +45,7 @@ test("action rejects an out-of-range rating with 400", async () => {
   const workId = await makeWork();
   const { action } = await import("../app/routes/_app.works.$id");
   const form = new FormData();
+  form.set("intent", "update_status");
   form.set("status", "read");
   form.set("rating", "6");
   let caught: any;
@@ -63,6 +65,7 @@ test("action rejects a non-integer rating with 400", async () => {
   const workId = await makeWork();
   const { action } = await import("../app/routes/_app.works.$id");
   const form = new FormData();
+  form.set("intent", "update_status");
   form.set("status", "read");
   form.set("rating", "3.5");
   let caught: any;
@@ -82,6 +85,7 @@ test("action accepts a valid status and rating", async () => {
   const workId = await makeWork();
   const { action } = await import("../app/routes/_app.works.$id");
   const form = new FormData();
+  form.set("intent", "update_status");
   form.set("status", "read");
   form.set("rating", "5");
   const res = await (action as any)({
@@ -96,6 +100,129 @@ test("action accepts a valid status and rating", async () => {
   const db = getDb();
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
   expect(entry).toMatchObject({ status: "read", rating: 5, statusOverridden: true });
+});
+
+test("action rejects an unknown intent with 400", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "not_a_real_intent");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("edit_work rejects a blank title with 400", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "edit_work");
+  form.set("title", "   ");
+  form.set("mediaType", "book");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("edit_work rejects an invalid media type with 400", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "edit_work");
+  form.set("title", "Fine Title");
+  form.set("mediaType", "audiobook");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("edit_work rejects a non-integer publication year with 400", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "edit_work");
+  form.set("title", "Fine Title");
+  form.set("mediaType", "book");
+  form.set("firstPublicationYear", "not-a-year");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("edit_work updates title, media type, and publication year", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "edit_work");
+  form.set("title", "The Matrix Resurrections");
+  form.set("mediaType", "movie");
+  form.set("firstPublicationYear", "2021");
+  const res = await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+  expect(res).toBeNull();
+
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+  expect(w).toMatchObject({ title: "The Matrix Resurrections", mediaType: "movie", firstPublicationYear: 2021 });
+});
+
+test("edit_work allows clearing the publication year", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "edit_work");
+  form.set("title", "Fine Title");
+  form.set("mediaType", "book");
+  form.set("firstPublicationYear", "");
+  const res = await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+  expect(res).toBeNull();
+
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+  expect(w.firstPublicationYear).toBeNull();
 });
 
 test("loader 404s for an unknown work id", async () => {

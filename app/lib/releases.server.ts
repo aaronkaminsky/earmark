@@ -183,6 +183,7 @@ export function listReleases(db: Db) {
      JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
      JOIN series s ON s.id = f.target_id
      ORDER BY CASE r.state WHEN 'new' THEN 0 WHEN 'seen' THEN 1 WHEN 'added' THEN 2 ELSE 3 END,
+              r.publication_date DESC,
               r.created_at DESC, r.id DESC`,
   ).all() as {
     id: number; title: string; publicationDate: string | null; provider: string;

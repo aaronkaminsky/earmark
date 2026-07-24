@@ -217,3 +217,14 @@ test("noise filters exclude reissues, collections, and junk records", async () =
   const rows = db.select().from(release).all();
   expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
 });
+
+test("listReleases orders same-state releases by publication date, newest first", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values({ followId: f.id, title: "Old New", provider: "s", providerRef: "a", publicationDate: "2020" }).run();
+  db.insert(release).values({ followId: f.id, title: "Newer New", provider: "s", providerRef: "b", publicationDate: "2026" }).run();
+  db.insert(release).values({ followId: f.id, title: "Unknown Date", provider: "s", providerRef: "c" }).run();
+  const rows = listReleases(db);
+  expect(rows.map((r) => r.title)).toEqual(["Newer New", "Old New", "Unknown Date"]);
+});

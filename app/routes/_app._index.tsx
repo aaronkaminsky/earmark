@@ -15,6 +15,7 @@ import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { findDuplicateWorkGroups, mergeWorks } from "../lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../lib/dashboard.server";
 import { setSeriesFollowStatus, suggestedFollows } from "../lib/follows.server";
 import {
@@ -46,6 +47,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       releases: { count: newReleaseCount(db), latest: latestNewReleases(db), lastCheckedAt: lastReleaseCheckAt(db) },
       suggestions: suggestedFollows(db),
       wantToRead: recentWantToRead(db),
+      duplicates: findDuplicateWorkGroups(db),
     },
   };
 }
@@ -54,9 +56,26 @@ export async function action({ request }: Route.ActionArgs) {
   await requireAuth(request);
   const form = await request.formData();
   const intent = String(form.get("intent"));
+  const db = getDb();
+
+  if (intent === "merge_duplicate_work") {
+    const targetId = Number(form.get("targetId"));
+    const sourceIds = String(form.get("sourceIds") ?? "").split(",").map(Number);
+    if (!Number.isInteger(targetId) || !sourceIds.length || sourceIds.some((n) => !Number.isInteger(n))) {
+      throw new Response("bad work", { status: 400 });
+    }
+    try {
+      db.transaction(() => {
+        for (const sourceId of sourceIds) mergeWorks(db, targetId, sourceId);
+      });
+    } catch {
+      throw new Response("work not found", { status: 404 });
+    }
+    return redirect("/");
+  }
+
   const seriesId = Number(form.get("seriesId"));
   if (!Number.isInteger(seriesId)) throw new Response("bad series", { status: 400 });
-  const db = getDb();
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Response("series not found", { status: 404 });
   if (intent === "follow") setSeriesFollowStatus(db, seriesId, "active");
@@ -143,6 +162,31 @@ export default function Library() {
             <ul className="space-y-1.5 text-sm">
               {widgets.wantToRead.map((w) => (
                 <li key={w.workId}><Link to={`/works/${w.workId}`} className="hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link></li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+        {widgets.duplicates.length ? (
+          <Card>
+            <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Possible duplicate books</h2>
+            <ul className="space-y-3 text-sm">
+              {widgets.duplicates.map((g) => (
+                <li key={g.key} className="space-y-1.5">
+                  {g.works.map((w) => (
+                    <div key={w.id} className="flex items-center justify-between gap-2">
+                      <Link to={`/works/${w.id}`} className="hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+                      <Form method="post">
+                        <input type="hidden" name="intent" value="merge_duplicate_work" />
+                        <input type="hidden" name="targetId" value={w.id} />
+                        <input
+                          type="hidden" name="sourceIds"
+                          value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
+                        />
+                        <Button type="submit" variant="secondary" size="sm">Keep this one</Button>
+                      </Form>
+                    </div>
+                  ))}
+                </li>
               ))}
             </ul>
           </Card>

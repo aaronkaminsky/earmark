@@ -1,11 +1,11 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import {
-  consumptionEvent, creator, edition, externalId, libraryEntry,
+  consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
   series, seriesWork, work, workCreator,
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
-import { cleanIsbn, matchKey, normalizeSeriesName } from "./normalize";
+import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string): number | null {
   const rows = db.$client.prepare(
@@ -113,4 +113,65 @@ export function addConsumptionEvent(
   e: { source: "sjpl" | "manual" | "barcode" | "vision"; occurredAt?: string; rawData?: string; editionId?: number; sourceOrdinal?: number },
 ): void {
   db.insert(consumptionEvent).values({ workId, ...e }).run();
+}
+
+export function findDuplicateWorkGroups(db: Db): { key: string; works: { id: number; title: string }[] }[] {
+  const rows = db.$client.prepare(
+    `SELECT w.id, w.title, MIN(c.name) name
+     FROM work w
+     LEFT JOIN work_creator wc ON wc.work_id = w.id
+     LEFT JOIN creator c ON c.id = wc.creator_id
+     GROUP BY w.id`,
+  ).all() as { id: number; title: string; name: string | null }[];
+  const groups = new Map<string, { id: number; title: string }[]>();
+  for (const r of rows) {
+    const key = looseDuplicateKey(r.title, r.name ?? undefined);
+    groups.set(key, [...(groups.get(key) ?? []), { id: r.id, title: r.title }]);
+  }
+  return [...groups.entries()]
+    .filter(([, works]) => works.length > 1)
+    .map(([key, works]) => ({ key, works }));
+}
+
+export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
+  if (targetId === sourceId) return;
+  db.transaction(() => {
+    const [target] = db.select().from(work).where(eq(work.id, targetId)).all();
+    const [source] = db.select().from(work).where(eq(work.id, sourceId)).all();
+    if (!target || !source) throw new Error("work not found");
+
+    db.update(edition).set({ workId: targetId }).where(eq(edition.workId, sourceId)).run();
+    db.update(consumptionEvent).set({ workId: targetId }).where(eq(consumptionEvent.workId, sourceId)).run();
+    db.update(importItem).set({ workId: targetId }).where(eq(importItem.workId, sourceId)).run();
+    db.update(externalId).set({ entityId: targetId })
+      .where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, sourceId))).run();
+
+    for (const wc of db.select().from(workCreator).where(eq(workCreator.workId, sourceId)).all()) {
+      db.insert(workCreator).values({ workId: targetId, creatorId: wc.creatorId, role: wc.role })
+        .onConflictDoNothing().run();
+    }
+    db.delete(workCreator).where(eq(workCreator.workId, sourceId)).run();
+
+    for (const link of db.select().from(seriesWork).where(eq(seriesWork.workId, sourceId)).all()) {
+      const [existing] = db.select().from(seriesWork)
+        .where(and(eq(seriesWork.seriesId, link.seriesId), eq(seriesWork.workId, targetId))).all();
+      if (!existing) {
+        db.insert(seriesWork).values({ seriesId: link.seriesId, workId: targetId, position: link.position }).run();
+      } else if (existing.position === null && link.position !== null) {
+        db.update(seriesWork).set({ position: link.position })
+          .where(and(eq(seriesWork.seriesId, link.seriesId), eq(seriesWork.workId, targetId))).run();
+      }
+    }
+    db.delete(seriesWork).where(eq(seriesWork.workId, sourceId)).run();
+
+    const [targetEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, targetId)).all();
+    const [sourceEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, sourceId)).all();
+    if (sourceEntry && !targetEntry) {
+      db.update(libraryEntry).set({ workId: targetId }).where(eq(libraryEntry.id, sourceEntry.id)).run();
+    } else if (sourceEntry) {
+      db.delete(libraryEntry).where(eq(libraryEntry.id, sourceEntry.id)).run();
+    }
+
+    db.delete(work).where(eq(work.id, sourceId)).run();
+  });
 }

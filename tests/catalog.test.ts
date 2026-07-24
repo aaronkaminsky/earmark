@@ -1,8 +1,13 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { ingestCandidate, upsertLibraryEntry, addConsumptionEvent } from "../app/lib/catalog.server";
-import { series, seriesWork, work } from "../app/db/schema";
+import {
+  addConsumptionEvent, findDuplicateWorkGroups, ingestCandidate, mergeWorks, upsertLibraryEntry,
+} from "../app/lib/catalog.server";
+import {
+  consumptionEvent, creator, edition, externalId, importBatch, importItem,
+  libraryEntry, series, seriesWork, work, workCreator,
+} from "../app/db/schema";
 import type { WorkCandidate } from "../app/providers/types";
 
 const candidate: WorkCandidate = {
@@ -91,4 +96,186 @@ test("ingestCandidate keeps book and movie series separate by mediaType", () => 
   });
   const rows = db.select().from(series).all().map((s) => s.mediaType).sort();
   expect(rows).toEqual(["book", "movie"]);
+});
+
+function mkWorkWithAuthor(db: ReturnType<typeof createTestDb>, title: string, authorName: string) {
+  const [w] = db.insert(work).values({ title }).returning().all();
+  db.insert(creator).values({ name: authorName }).onConflictDoNothing().run();
+  const [c] = db.select().from(creator).where(eq(creator.name, authorName)).all();
+  db.insert(workCreator).values({ workId: w.id, creatorId: c.id }).run();
+  return w.id;
+}
+
+test("findDuplicateWorkGroups finds a bare title and its subtitled duplicate, but not unrelated works", () => {
+  const db = createTestDb();
+  // Direct inserts (rather than two ingestCandidate calls) since matchKey deliberately
+  // does NOT strip series-suffix subtitles -- ingestCandidate would create two separate
+  // works here too, exactly like it did for the real duplicate this scan is meant to find.
+  const bare = mkWorkWithAuthor(db, "Salute the dark", "Adrian Tchaikovsky");
+  const subtitled = mkWorkWithAuthor(db, "Salute the Dark: Shadows of the Apt 4", "Adrian Tchaikovsky");
+  mkWorkWithAuthor(db, "Dragonfly Falling: Shadows of the Apt 2", "Adrian Tchaikovsky");
+
+  const groups = findDuplicateWorkGroups(db);
+  expect(groups).toHaveLength(1);
+  expect(groups[0].works.map((w) => w.id).sort()).toEqual([bare, subtitled].sort());
+  expect(groups[0].works.map((w) => w.title).sort()).toEqual([
+    "Salute the Dark: Shadows of the Apt 4", "Salute the dark",
+  ]);
+});
+
+test("findDuplicateWorkGroups returns nothing when there are no duplicates", () => {
+  const db = createTestDb();
+  ingestCandidate(db, { provider: "t", externalId: "D1", title: "Dune", authors: ["Frank Herbert"], isbns: [] });
+  expect(findDuplicateWorkGroups(db)).toEqual([]);
+});
+
+test("mergeWorks moves editions, creators, consumption events, and deletes the source", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "sjpl", externalId: "M1", title: "Work Alpha", authors: ["Some Author"], isbns: ["9781616142391"],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "googlebooks", externalId: "M2", title: "Work Beta", authors: ["Some Author"], isbns: ["9781743032626"],
+  });
+  addConsumptionEvent(db, sourceId, { source: "manual" });
+
+  mergeWorks(db, targetId, sourceId);
+
+  expect(db.select().from(work).where(eq(work.id, sourceId)).all()).toHaveLength(0);
+  expect(db.select().from(edition).where(eq(edition.workId, targetId)).all()).toHaveLength(2);
+  expect(db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, targetId)).all()).toHaveLength(1);
+  const creators = db.select({ name: creator.name }).from(workCreator)
+    .innerJoin(creator, eq(creator.id, workCreator.creatorId)).where(eq(workCreator.workId, targetId)).all();
+  expect(creators).toEqual([{ name: "Some Author" }]);
+});
+
+test("mergeWorks keeps the target's series link and drops the source's when both are linked", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "SW1", title: "Work Alpha", authors: ["A"], isbns: [],
+    seriesName: "Shadows of the Apt", seriesPosition: 4,
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "SW2", title: "Work Beta", authors: ["A"], isbns: [],
+    seriesName: "Shadows of the Apt", seriesPosition: 5,
+  });
+
+  mergeWorks(db, targetId, sourceId);
+
+  const links = db.select().from(seriesWork).all();
+  expect(links).toHaveLength(1);
+  expect(links[0]).toMatchObject({ workId: targetId, position: 4 });
+});
+
+test("mergeWorks fills in the target's null position from the source, matching mergeSeries's precedent", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "SW5", title: "Work Alpha", authors: ["A"], isbns: [],
+    seriesName: "Shadows of the Apt",
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "SW6", title: "Work Beta", authors: ["A"], isbns: [],
+    seriesName: "Shadows of the Apt", seriesPosition: 4,
+  });
+
+  mergeWorks(db, targetId, sourceId);
+
+  const links = db.select().from(seriesWork).all();
+  expect(links).toHaveLength(1);
+  expect(links[0]).toMatchObject({ workId: targetId, position: 4 });
+});
+
+test("mergeWorks moves the source's series link when the target has none", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "SW3", title: "Work Alpha", authors: ["A"], isbns: [],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "SW4", title: "Work Beta", authors: ["A"], isbns: [],
+    seriesName: "Some Series", seriesPosition: 1,
+  });
+
+  mergeWorks(db, targetId, sourceId);
+
+  const links = db.select().from(seriesWork).all();
+  expect(links).toHaveLength(1);
+  expect(links[0]).toMatchObject({ workId: targetId, position: 1 });
+});
+
+test("mergeWorks keeps the target's library entry when both have one", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "LE1", title: "Work Alpha", authors: ["A"], isbns: [],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "LE2", title: "Work Beta", authors: ["A"], isbns: [],
+  });
+  upsertLibraryEntry(db, targetId, { status: "read", rating: 5 });
+  upsertLibraryEntry(db, sourceId, { status: "want_to_read" });
+
+  mergeWorks(db, targetId, sourceId);
+
+  const entries = db.select().from(libraryEntry).all();
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ workId: targetId, status: "read", rating: 5 });
+});
+
+test("mergeWorks moves the source's library entry when the target has none", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "LE3", title: "Work Alpha", authors: ["A"], isbns: [],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "LE4", title: "Work Beta", authors: ["A"], isbns: [],
+  });
+  upsertLibraryEntry(db, sourceId, { status: "abandoned", notes: "gave up" });
+
+  mergeWorks(db, targetId, sourceId);
+
+  const entries = db.select().from(libraryEntry).all();
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ workId: targetId, status: "abandoned", notes: "gave up" });
+});
+
+test("mergeWorks repoints external_id rows onto the target", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "openlibrary", externalId: "/works/OL1", title: "Work Alpha", authors: ["A"], isbns: [],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "googlebooks", externalId: "gb1", title: "Work Beta", authors: ["A"], isbns: [],
+  });
+  mergeWorks(db, targetId, sourceId);
+
+  const rows = db.select({ provider: externalId.provider, value: externalId.value })
+    .from(externalId).where(eq(externalId.entityId, targetId)).all();
+  expect(rows).toEqual(expect.arrayContaining([
+    { provider: "openlibrary", value: "/works/OL1" },
+    { provider: "googlebooks", value: "gb1" },
+  ]));
+});
+
+test("mergeWorks moves import_item rows pointing at the source work", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "II1", title: "Work Alpha", authors: ["A"], isbns: [],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "II2", title: "Work Beta", authors: ["A"], isbns: [],
+  });
+  const [batch] = db.insert(importBatch).values({ source: "manual" }).returning().all();
+  db.insert(importItem).values({ batchId: batch.id, raw: "{}", workId: sourceId }).run();
+
+  mergeWorks(db, targetId, sourceId);
+
+  const items = db.select().from(importItem).all();
+  expect(items[0].workId).toBe(targetId);
+});
+
+test("mergeWorks rejects unknown ids and self-merge is a no-op", () => {
+  const db = createTestDb();
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: "X1", title: "X", authors: [], isbns: [] });
+  expect(() => mergeWorks(db, 999999, workId)).toThrow();
+  expect(() => mergeWorks(db, workId, workId)).not.toThrow();
+  expect(db.select().from(work).all()).toHaveLength(1);
 });

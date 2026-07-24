@@ -51,3 +51,21 @@ export function matchKey(title: string, author?: string): string {
     ? `${normalizeSeriesName(title)}|${normalizeSeriesName(author)}`
     : `${normalizeSeriesName(title)}|`;
 }
+
+function stripSeriesSuffix(title: string): string {
+  return title.replace(/:\s*.+\s\d+(?:\.\d+)?\s*$/u, "").trim();
+}
+
+/**
+ * A looser variant of matchKey used only for *suggesting* possible duplicate works for
+ * human review (never for automatic matching at ingest time). It additionally strips a
+ * trailing ": <series/subtitle> <n>" suffix, so e.g. "Salute the Dark: Shadows of the
+ * Apt 4" suggests as a duplicate of "Salute the dark". This is deliberately NOT part of
+ * matchKey(): the same stripping also collapses genuinely different, sequentially
+ * numbered titles that share a common prefix (e.g. "John Wick" / "John Wick: Chapter 2",
+ * or "Kill Bill: Volume 1" / "Kill Bill: Volume 2") -- fine for a suggestion a human
+ * confirms before merging, unsafe for silent automatic ingest-time deduplication.
+ */
+export function looseDuplicateKey(title: string, author?: string): string {
+  return matchKey(stripSeriesSuffix(title), author);
+}

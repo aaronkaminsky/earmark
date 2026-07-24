@@ -16,7 +16,7 @@ export function fixtureProvider(): MetadataProvider {
   return {
     name: "fixture",
     async searchWorks({ title }) {
-      return title.toLowerCase().includes("dune") ? duneBooks : [];
+      return title?.toLowerCase().includes("dune") ? duneBooks : [];
     },
     async lookupByIsbn(isbn) {
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;

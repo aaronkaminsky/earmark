@@ -99,7 +99,7 @@ test("a provider failure on one follow doesn't fail the run", async () => {
   const flaky: MetadataProvider = {
     name: "flaky",
     async searchWorks({ title }) {
-      if (title.toLowerCase().includes("vlad")) throw new Error("boom");
+      if (title?.toLowerCase().includes("vlad")) throw new Error("boom");
       return [twelveMonths];
     },
     async lookupByIsbn() { return null; },

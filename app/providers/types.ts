@@ -13,6 +13,6 @@ export interface WorkCandidate {
 
 export interface MetadataProvider {
   name: string;
-  searchWorks(q: { title: string; author?: string }): Promise<WorkCandidate[]>;
+  searchWorks(q: { title?: string; author?: string }): Promise<WorkCandidate[]>;
   lookupByIsbn(isbn: string): Promise<WorkCandidate | null>;
 }

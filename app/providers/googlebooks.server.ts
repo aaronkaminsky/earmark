@@ -39,9 +39,11 @@ export function googleBooksProvider(db: Db): MetadataProvider {
   return {
     name: "googlebooks",
     async searchWorks({ title, author }) {
-      const t = title.replace(/"/g, "");
+      const t = title?.replace(/"/g, "");
       const a = author?.replace(/"/g, "");
-      return query(db, a ? `intitle:"${t}" inauthor:"${a}"` : `intitle:"${t}"`);
+      if (t && a) return query(db, `intitle:"${t}" inauthor:"${a}"`);
+      if (t) return query(db, `intitle:"${t}"`);
+      return [];
     },
     async lookupByIsbn(isbn) {
       const results = await query(db, `isbn:${isbn}`);

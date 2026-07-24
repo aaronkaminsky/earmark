@@ -19,8 +19,10 @@ function toCandidate(d: OlDoc): WorkCandidate {
   };
 }
 
-async function query(db: Db, q: string): Promise<WorkCandidate[]> {
-  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=key,title,author_name,first_publish_year,isbn,cover_i`;
+async function query(db: Db, q: string, opts: { sort?: string; limit?: number } = {}): Promise<WorkCandidate[]> {
+  const limit = opts.limit ?? 10;
+  const sortParam = opts.sort ? `&sort=${opts.sort}` : "";
+  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}${sortParam}&limit=${limit}&fields=key,title,author_name,first_publish_year,isbn,cover_i`;
   const json = (await cachedFetchJson(db, "openlibrary", url)) as { docs?: OlDoc[] };
   return (json.docs ?? []).map(toCandidate);
 }
@@ -29,9 +31,12 @@ export function openLibraryProvider(db: Db): MetadataProvider {
   return {
     name: "openlibrary",
     async searchWorks({ title, author }) {
-      const t = title.replace(/"/g, "");
+      const t = title?.replace(/"/g, "");
       const a = author?.replace(/"/g, "");
-      return query(db, a ? `title:"${t}" author:"${a}"` : `title:"${t}"`);
+      if (t && a) return query(db, `title:"${t}" author:"${a}"`);
+      if (t) return query(db, `title:"${t}"`);
+      if (a) return query(db, `author:"${a}"`, { sort: "new", limit: 25 });
+      return [];
     },
     async lookupByIsbn(isbn) {
       const results = await query(db, `isbn:${isbn}`);

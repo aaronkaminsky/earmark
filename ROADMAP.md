@@ -42,8 +42,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - Book and series dropdowns (e.g. "Add to this series", merge-target picker) should support search/typeahead instead of a plain long `<select>`
 - Batch/multi-select action for updating series membership (e.g. select several books at once and add them all to a series), to make cleaning up a series faster than one book at a time
 - Multi-user support — per-user accounts/libraries instead of one shared password gate
-- Undo for destructive actions on books/series (series-merge already has a one-slot undo; deleting/removing works or series should get the same safety net)
-- Detect and merge duplicate editions of the same work (e.g. added twice via two different import sources)
+- Undo for destructive actions on books/series (series-merge already has a one-slot undo; deleting/removing works or series should get the same safety net). Now more pointed: delete-series and merge-duplicate-works both ship without undo too, and duplicate-work merge suggestions can look confusingly similar (e.g. "Kill Bill: Volume 1" vs "Volume 2") with no visual emphasis on what differs, making a misclick easy to make and impossible to undo.
 - Add a log out button
 - Add a way to add a book to a series from the book details page
 

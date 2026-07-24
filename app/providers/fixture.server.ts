@@ -15,8 +15,10 @@ const duneBooks: WorkCandidate[] = [
 export function fixtureProvider(): MetadataProvider {
   return {
     name: "fixture",
-    async searchWorks({ title }) {
-      return title?.toLowerCase().includes("dune") ? duneBooks : [];
+    async searchWorks({ title, author }) {
+      if (title?.toLowerCase().includes("dune")) return duneBooks;
+      if (author === "Frank Herbert") return duneBooks;
+      return [];
     },
     async lookupByIsbn(isbn) {
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;

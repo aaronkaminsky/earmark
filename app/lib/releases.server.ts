@@ -38,9 +38,6 @@ function isSeriesEntry(
   const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
   if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
   const sname = normalizeSeriesName(s.name);
-  const inSeries = (!!c.seriesName && normalizeSeriesName(c.seriesName) === sname)
-    || normalizeSeriesName(c.title).includes(sname);
-  if (!inSeries) return false;
   if (collectionRe.test(c.title)) return false;
   const nt = normalizeSeriesName(stripParentheticals(c.title));
   if (nt === sname) return false;
@@ -64,7 +61,9 @@ async function checkFollow(
   const knownTitles = seriesWorkTitles(db, s.id);
   const candidates: WorkCandidate[] = [];
   for (const p of providers) {
-    candidates.push(...(await p.searchWorks({ title: s.name, author: authors[0] })));
+    for (const author of authors) {
+      candidates.push(...(await p.searchWorks({ author })));
+    }
   }
   let found = 0;
   const seen = new Set<string>();

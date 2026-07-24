@@ -97,7 +97,7 @@ export default function Library() {
         />
         <Select name="status" defaultValue={sp.get("status") ?? ""}>
           <option value="">any status</option>
-          {["want_to_read", "in_progress", "read", "abandoned"].map((s) => <option key={s}>{s}</option>)}
+          {["want_to_read", "in_progress", "read", "abandoned", "excluded"].map((s) => <option key={s}>{s}</option>)}
         </Select>
         <Select name="type" defaultValue={sp.get("type") ?? ""}>
           <option value="">any type</option>

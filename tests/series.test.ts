@@ -38,6 +38,26 @@ test("seriesProgress orders works and finds last-read / next-up", () => {
   expect(p.nextUnreadWorkId).toBe(w3);
 });
 
+test("seriesProgress treats an excluded work as neither last-read nor next-up", () => {
+  const db = createTestDb();
+  const mk = (n: number, title: string) =>
+    ingestCandidate(db, {
+      provider: "t", externalId: `EX${n}`, title, authors: ["A"], isbns: [],
+      seriesName: "Excluded Test Series", seriesPosition: n,
+    }).workId;
+  const w1 = mk(1, "Book One");
+  const w2 = mk(2, "Book Two Checked Out By Someone Else");
+  const w3 = mk(3, "Book Three");
+  upsertLibraryEntry(db, w1, { status: "read" });
+  // Auto-imported as "read" by default, but the user never actually read it.
+  upsertLibraryEntry(db, w2, { status: "excluded" });
+
+  const [s] = db.select().from(series).where(eq(series.name, "Excluded Test Series")).all();
+  const p = seriesProgress(db, s.id);
+  expect(p.lastReadWorkId).toBe(w1);
+  expect(p.nextUnreadWorkId).toBe(w3);
+});
+
 test("seriesProgress falls back to publication year (not title) when position is missing, so next-up is still correct", () => {
   const db = createTestDb();
   db.insert(series).values({ name: "The Singing Hills Cycle" }).run();

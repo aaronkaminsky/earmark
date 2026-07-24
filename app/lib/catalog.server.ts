@@ -91,7 +91,7 @@ export function upsertLibraryEntry(
   db: Db,
   workId: number,
   patch: {
-    status?: "want_to_read" | "in_progress" | "read" | "abandoned";
+    status?: "want_to_read" | "in_progress" | "read" | "abandoned" | "excluded";
     rating?: number | null;
     notes?: string | null;
     statusOverridden?: boolean;

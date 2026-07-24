@@ -37,3 +37,18 @@ test("suggestedFollows needs 2+ read works and no follow row", () => {
   expect(s[0].seriesId).toBe(big);
   expect(s[0].readCount).toBe(3);
 });
+
+test("suggestedFollows' readCount does not count excluded works as read", () => {
+  const db = createTestDb();
+  const sid = seed(db, "MostlyExcluded", 2);
+  const { workId: extra } = ingestCandidate(db, {
+    provider: "t", externalId: "MostlyExcluded-3", title: "MostlyExcluded 3",
+    authors: [], isbns: [], seriesName: "MostlyExcluded", seriesPosition: 3,
+  });
+  // Checked out under the SJPL account but never actually read.
+  upsertLibraryEntry(db, extra, { status: "excluded" });
+
+  const s = suggestedFollows(db);
+  const entry = s.find((x) => x.seriesId === sid);
+  expect(entry?.readCount).toBe(2);
+});

@@ -14,7 +14,7 @@ import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, w
 import { requireAuth } from "../lib/auth.server";
 import { upsertLibraryEntry } from "../lib/catalog.server";
 
-const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
+const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 
 export async function loader({ request, params }: Route.LoaderArgs) {

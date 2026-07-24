@@ -1,5 +1,5 @@
-import { NavLink, Outlet } from "react-router";
-import { Bell, Download, Layers, Library as LibraryIcon, Plus, Star, Upload } from "lucide-react";
+import { Form, NavLink, Outlet } from "react-router";
+import { Bell, Download, Layers, LogOut, Library as LibraryIcon, Plus, Star, Upload } from "lucide-react";
 import { cn } from "../lib/cn";
 import { Badge } from "./Badge";
 
@@ -46,6 +46,18 @@ export function AppShell({ newReleases }: { newReleases: number }) {
             <Download className="h-4 w-4" aria-hidden="true" />
             Export
           </a>
+          <Form method="post" action="/logout">
+            <button
+              type="submit"
+              className={cn(
+                "flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium",
+                "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
+              )}
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Log out
+            </button>
+          </Form>
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">

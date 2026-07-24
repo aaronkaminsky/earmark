@@ -12,6 +12,7 @@ const TONE_STYLES: Record<string, string> = {
   abandoned: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
   dropped: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
   dismissed: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
+  excluded: "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400",
   new: "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300",
   accent: "bg-orange-600 text-white dark:bg-orange-500",
   neutral: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",

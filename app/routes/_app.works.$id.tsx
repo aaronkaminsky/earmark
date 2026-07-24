@@ -15,7 +15,7 @@ import { requireAuth } from "../lib/auth.server";
 import { upsertLibraryEntry } from "../lib/catalog.server";
 import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
 
-const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
+const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 
 export async function loader({ request, params }: Route.LoaderArgs) {

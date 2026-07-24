@@ -80,7 +80,7 @@ export const externalId = sqliteTable("external_id", {
 export const libraryEntry = sqliteTable("library_entry", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   workId: integer("work_id").notNull().references(() => work.id).unique(),
-  status: text("status", { enum: ["want_to_read", "in_progress", "read", "abandoned"] }).notNull().default("read"),
+  status: text("status", { enum: ["want_to_read", "in_progress", "read", "abandoned", "excluded"] }).notNull().default("read"),
   rating: integer("rating"),
   notes: text("notes"),
   statusOverridden: integer("status_overridden", { mode: "boolean" }).notNull().default(false),

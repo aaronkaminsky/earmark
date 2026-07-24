@@ -102,6 +102,26 @@ test("action accepts a valid status and rating", async () => {
   expect(entry).toMatchObject({ status: "read", rating: 5, statusOverridden: true });
 });
 
+test("action accepts \"excluded\" as a valid status, for items checked out but never actually read", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "update_status");
+  form.set("status", "excluded");
+  const res = await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+  expect(res).toBeNull();
+
+  const { getDb } = await import("../app/db/client.server");
+  const { libraryEntry } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  expect(entry.status).toBe("excluded");
+});
+
 test("action rejects an unknown intent with 400", async () => {
   const workId = await makeWork();
   const { action } = await import("../app/routes/_app.works.$id");

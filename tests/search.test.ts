@@ -24,6 +24,20 @@ test("no query returns all entries; filters work", () => {
   expect(searchLibrary(db, { status: "abandoned" })).toHaveLength(1);
 });
 
+test("excluded items are still shown by default and filterable by status", () => {
+  const db = createTestDb();
+  seed(db);
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "W3", title: "Checked Out By Someone Else", authors: [], isbns: [],
+  });
+  upsertLibraryEntry(db, workId, { status: "excluded" });
+
+  expect(searchLibrary(db, {})).toHaveLength(3);
+  const excluded = searchLibrary(db, { status: "excluded" });
+  expect(excluded).toHaveLength(1);
+  expect(excluded[0].title).toBe("Checked Out By Someone Else");
+});
+
 test("matches by title, author, series, and notes", () => {
   const db = createTestDb();
   seed(db);

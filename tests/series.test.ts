@@ -12,6 +12,7 @@ import {
   pendingUndoForTarget,
   removeWorkFromSeries,
   restampSeriesMediaTypes,
+  seriesNotContainingWork,
   seriesProgress,
   setWorkPosition,
   undoLastMerge,
@@ -551,6 +552,24 @@ test("worksNotInSeries excludes works already linked and works of a different me
   expect(ids).toContain(candidate.id);
   expect(ids).not.toContain(linked);
   expect(ids).not.toContain(wrongType.id);
+});
+
+test("seriesNotContainingWork excludes series the work is already in and series of a different media type", () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "Loose Book", mediaType: "book" }).returning().all();
+  db.insert(series).values({ name: "Already Linked", mediaType: "book" }).run();
+  const [linkedSeries] = db.select().from(series).where(eq(series.name, "Already Linked")).all();
+  db.insert(seriesWork).values({ seriesId: linkedSeries.id, workId: w.id }).run();
+  db.insert(series).values({ name: "Candidate Series", mediaType: "book" }).run();
+  const [candidateSeries] = db.select().from(series).where(eq(series.name, "Candidate Series")).all();
+  db.insert(series).values({ name: "Wrong Type Series", mediaType: "movie" }).run();
+  const [wrongTypeSeries] = db.select().from(series).where(eq(series.name, "Wrong Type Series")).all();
+
+  const rows = seriesNotContainingWork(db, w.id, "book");
+  const ids = rows.map((r) => r.id);
+  expect(ids).toContain(candidateSeries.id);
+  expect(ids).not.toContain(linkedSeries.id);
+  expect(ids).not.toContain(wrongTypeSeries.id);
 });
 
 test("deleteSeries removes the series and its links but leaves the works untouched", () => {

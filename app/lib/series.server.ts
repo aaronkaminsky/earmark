@@ -113,6 +113,15 @@ export function worksNotInSeries(db: Db, seriesId: number): { id: number; title:
   ).all(seriesId, seriesId) as { id: number; title: string }[];
 }
 
+export function seriesNotContainingWork(db: Db, workId: number, mediaType: string): { id: number; name: string }[] {
+  return db.$client.prepare(
+    `SELECT s.id, s.name FROM series s
+     WHERE s.media_type = ?
+       AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = s.id AND sw.work_id = ?)
+     ORDER BY s.name COLLATE NOCASE`,
+  ).all(mediaType, workId) as { id: number; name: string }[];
+}
+
 export function deleteSeries(db: Db, seriesId: number): void {
   db.transaction(() => {
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();

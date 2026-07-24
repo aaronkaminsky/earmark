@@ -13,6 +13,7 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { upsertLibraryEntry } from "../lib/catalog.server";
+import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
@@ -31,7 +32,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const editions = db.select().from(edition).where(eq(edition.workId, id)).all();
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
   const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, id)).all();
-  return { w, creators, seriesRows, editions, entry: entry ?? null, events };
+  const addableSeries = seriesNotContainingWork(db, id, w.mediaType);
+  return { w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -61,6 +63,23 @@ export async function action({ request, params }: Route.ActionArgs) {
     return null;
   }
 
+  if (intent === "add_to_series") {
+    const seriesId = Number(form.get("seriesId"));
+    if (!Number.isInteger(seriesId)) throw new Response("bad series", { status: 400 });
+    const rawPosition = form.get("position");
+    let position: number | null = null;
+    if (rawPosition !== null && rawPosition !== "") {
+      const n = Number(rawPosition);
+      if (!Number.isFinite(n)) throw new Response("bad position", { status: 400 });
+      position = n;
+    }
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    addWorkToSeries(db, seriesId, Number(params.id), position);
+    return null;
+  }
+
   if (intent !== "update_status") throw new Response("bad intent", { status: 400 });
   const rawStatus = String(form.get("status"));
   if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
@@ -84,7 +103,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events } = useLoaderData<typeof loader>();
+  const { w, creators, seriesRows, editions, entry, events, addableSeries } = useLoaderData<typeof loader>();
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   return (
     <div>
@@ -103,6 +122,16 @@ export default function WorkPage() {
             </p>
           ))}
           {entry ? <Badge tone={entry.status}>{entry.status}</Badge> : null}
+          {addableSeries.length ? (
+            <Form method="post" className="flex flex-wrap items-center gap-2 pt-1">
+              <input type="hidden" name="intent" value="add_to_series" />
+              <Select name="seriesId" className="min-w-40">
+                {addableSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </Select>
+              <Input name="position" type="number" step="any" placeholder="#" className="w-16" />
+              <Button type="submit" variant="secondary" size="sm">Add to series</Button>
+            </Form>
+          ) : null}
         </div>
       </div>
 

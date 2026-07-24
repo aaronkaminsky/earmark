@@ -225,6 +225,109 @@ test("edit_work allows clearing the publication year", async () => {
   expect(w.firstPublicationYear).toBeNull();
 });
 
+test("add_to_series links the work into an existing series and stores the position", async () => {
+  const workId = await makeWork();
+  const { getDb } = await import("../app/db/client.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Some Series", mediaType: "book" }).returning().all();
+
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "add_to_series");
+  form.set("seriesId", String(s.id));
+  form.set("position", "3");
+  const res = await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+  expect(res).toBeNull();
+
+  const { and, eq } = await import("drizzle-orm");
+  const [link] = db.select().from(seriesWork)
+    .where(and(eq(seriesWork.workId, workId), eq(seriesWork.seriesId, s.id))).all();
+  expect(link).toMatchObject({ seriesId: s.id, position: 3 });
+});
+
+test("add_to_series works without a position", async () => {
+  const workId = await makeWork();
+  const { getDb } = await import("../app/db/client.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "No Position Series", mediaType: "book" }).returning().all();
+
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "add_to_series");
+  form.set("seriesId", String(s.id));
+  await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+
+  const { and, eq } = await import("drizzle-orm");
+  const [link] = db.select().from(seriesWork)
+    .where(and(eq(seriesWork.workId, workId), eq(seriesWork.seriesId, s.id))).all();
+  expect(link).toMatchObject({ seriesId: s.id, position: null });
+});
+
+test("add_to_series rejects a non-numeric seriesId with 400", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "add_to_series");
+  form.set("seriesId", "not-a-number");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("add_to_series rejects a non-numeric position with 400", async () => {
+  const workId = await makeWork();
+  const { getDb } = await import("../app/db/client.server");
+  const { series } = await import("../app/db/schema");
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Bad Position Series", mediaType: "book" }).returning().all();
+
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "add_to_series");
+  form.set("seriesId", String(s.id));
+  form.set("position", "not-a-number");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("add_to_series 404s for an unknown series id", async () => {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "add_to_series");
+  form.set("seriesId", "999999");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+});
+
 test("loader 404s for an unknown work id", async () => {
   const { loader } = await import("../app/routes/_app.works.$id");
   let caught: any;

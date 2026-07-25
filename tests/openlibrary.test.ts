@@ -63,6 +63,8 @@ test("searchWorks requests the language field and leaves it undefined when absen
   vi.stubGlobal("fetch", fetchMock);
   const p = openLibraryProvider(createTestDb());
   const results = await p.searchWorks({ author: "A" });
-  expect(decodeURIComponent(fetchMock.mock.calls[0][0] as string)).toContain("language");
+  const calledUrl = new URL(fetchMock.mock.calls[0][0] as string);
+  const fields = (calledUrl.searchParams.get("fields") ?? "").split(",");
+  expect(fields).toContain("language");
   expect(results[0].language).toBeUndefined();
 });

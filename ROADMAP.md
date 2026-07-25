@@ -36,7 +36,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - Series list page should support sorting and filtering by follow status
 - Allow suggested follows to be collapsed or temporarily hidden when not wanted
 - Add creator/author follows (not just series follows), so new work by a followed author surfaces regardless of series grouping
-- Filter foreign-language editions out of suggested releases
 - Release detection still doesn't support movie/TV series at all, since matching relies on shared-author overlap (no metadata provider for movies/TV is wired up yet — a separate addition, e.g. TMDB).
 - Book and series dropdowns (e.g. "Add to this series", merge-target picker) should support search/typeahead instead of a plain long `<select>`
 - Batch/multi-select action for updating series membership (e.g. select several books at once and add them all to a series), to make cleaning up a series faster than one book at a time

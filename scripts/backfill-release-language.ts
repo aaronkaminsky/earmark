@@ -17,9 +17,13 @@ for (const row of rows) {
     console.warn(`release ${row.id}: unparseable raw_data, skipped`);
     continue;
   }
-  const language = resolveCandidateLanguage({ language: candidate.language, isbns: candidate.isbns ?? [] });
-  if (!language) continue;
-  update.run(language, row.id);
-  updated++;
+  try {
+    const language = resolveCandidateLanguage({ language: candidate.language, isbns: candidate.isbns ?? [] });
+    if (!language) continue;
+    update.run(language, row.id);
+    updated++;
+  } catch {
+    console.warn(`release ${row.id}: malformed candidate data, skipped`);
+  }
 }
 console.log(`scanned ${rows.length} rows, set language on ${updated}`);

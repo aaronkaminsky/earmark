@@ -159,7 +159,9 @@ rows with `language IS NULL`, re-resolves from the stored `raw_data` payload —
 carries the ISBNs, verified on the German row — and writes the column. `raw_data` is itself
 nullable, so rows without a payload are skipped and left null. Without it the feature
 appears broken on the existing 23 rows, since nothing revisits them (`checkFollow`'s insert is
-`onConflictDoNothing`). Touches only that one column and is safe to re-run.
+`onConflictDoNothing`). Updates only the `language` column on `release`, though `getDb()` also
+runs `restampSeriesMediaTypes` and `mergeDuplicateSeries` as a side effect of opening the
+database, as it does for any script or request. The script itself is safe to re-run.
 
 ## Testing
 

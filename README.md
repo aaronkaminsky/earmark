@@ -40,6 +40,16 @@ The app serves on `http://localhost:3000` (Docker) or
 `http://localhost:5173` (`npm run dev`). Log in with the password you
 hashed in step 2.
 
+If you're upgrading an existing database, run the release-language backfill
+once so existing `release` rows get their `language` column populated (the
+release check only sets it going forward):
+
+```bash
+npx tsx scripts/backfill-release-language.ts
+```
+
+This is a one-off script and is safe to re-run.
+
 ## Importing your borrowing history
 
 If you have an SJPL Classic Catalog "Full Display" export of your reading

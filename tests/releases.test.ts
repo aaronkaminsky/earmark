@@ -228,3 +228,16 @@ test("listReleases orders same-state releases by publication date, newest first"
   const rows = listReleases(db);
   expect(rows.map((r) => r.title)).toEqual(["Newer New", "Old New", "Unknown Date"]);
 });
+
+test("runReleaseCheck filters multi-contributor anthologies/magazines and promotional excerpts", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const noise: WorkCandidate[] = [
+    { provider: "stub", externalId: "A1", title: "Fantasy Anthology 2020", authors: ["Someone Else", "Another Author", "Jim Butcher", "A Fourth Writer"], isbns: [] },
+    { provider: "stub", externalId: "A2", title: "Twelve Months Sneak Peek", authors: ["Jim Butcher"], isbns: [] },
+  ];
+  const stats = await runReleaseCheck(db, [stub([...noise, twelveMonths])]);
+  expect(stats.found).toBe(1);
+  const rows = db.select().from(release).all();
+  expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
+});

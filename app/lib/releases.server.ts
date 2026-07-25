@@ -8,6 +8,7 @@ import { matchKey, normalizeSeriesName } from "./normalize";
 export type ReleaseCheckStats = { checked: number; found: number; failures: number };
 
 const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
+const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
 
 function stripParentheticals(title: string): string {
   return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
@@ -39,6 +40,8 @@ function isSeriesEntry(
   if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
   const sname = normalizeSeriesName(s.name);
   if (collectionRe.test(c.title)) return false;
+  if (excerptRe.test(c.title)) return false;
+  if (c.authors.length > 2) return false;
   const nt = normalizeSeriesName(stripParentheticals(c.title));
   if (nt === sname) return false;
   if (nt.startsWith(sname) && /^\d+$/.test(nt.slice(sname.length).trim())) return false;

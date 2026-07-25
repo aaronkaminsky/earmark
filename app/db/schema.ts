@@ -114,6 +114,7 @@ export const release = sqliteTable("release", {
   provider: text("provider").notNull(),
   providerRef: text("provider_ref").notNull(),
   publicationDate: text("publication_date"),
+  language: text("language"),
   state: text("state", { enum: ["new", "seen", "added", "dismissed"] }).notNull().default("new"),
   rawData: text("raw_data"),
   ...timestamps,

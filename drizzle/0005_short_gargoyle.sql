@@ -1,0 +1,1 @@
+ALTER TABLE `release` ADD `language` text;

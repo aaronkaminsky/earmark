@@ -41,6 +41,9 @@ function isSeriesEntry(
   const sname = normalizeSeriesName(s.name);
   if (collectionRe.test(c.title)) return false;
   if (excerptRe.test(c.title)) return false;
+  // Heuristic for multi-contributor anthologies/magazines, not a hard author-count rule —
+  // a genuine new release credited to 3+ contributors (translator, illustrator, co-author) would
+  // also be dropped here; accepted since anthology noise was more common in practice.
   if (c.authors.length > 2) return false;
   const nt = normalizeSeriesName(stripParentheticals(c.title));
   if (nt === sname) return false;

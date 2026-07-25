@@ -1,9 +1,20 @@
 import { cleanIsbn } from "./normalize";
 
+// Note: "und" (undetermined), "mul" (multiple languages), "zxx" (no linguistic
+// content), and "mis" (uncoded languages) are deliberately absent from this map.
+// They are not real languages, so normalizeLanguageCode must keep resolving them
+// to null (unknown), which stays visible — see the comment there for why. Do not
+// "helpfully" add them here.
 const MARC_TO_ISO: Record<string, string> = {
   eng: "en", ger: "de", deu: "de", fre: "fr", fra: "fr", spa: "es", ita: "it",
   jpn: "ja", rus: "ru", chi: "zh", zho: "zh", pol: "pl", dut: "nl", nld: "nl",
   por: "pt", swe: "sv", nor: "no", dan: "da", cze: "cs", ces: "cs", kor: "ko",
+  fin: "fi", tur: "tr", hun: "hu", heb: "he", ukr: "uk", tha: "th",
+  gre: "el", ell: "el", slo: "sk", slk: "sk", rum: "ro", ron: "ro",
+  per: "fa", fas: "fa", arm: "hy", hye: "hy", ice: "is", isl: "is",
+  ara: "ar", vie: "vi", ind: "id", hin: "hi", ben: "bn",
+  bul: "bg", hrv: "hr", srp: "sr", est: "et", lav: "lv", lit: "lt",
+  slv: "sl", cat: "ca",
 };
 
 /**

@@ -10,18 +10,47 @@ test("normalizeLanguageCode maps MARC 3-letter to ISO 2-letter and passes 2-lett
   expect(normalizeLanguageCode("en")).toBe("en");
   // an unmapped 3-letter code resolves to unknown, not foreign: we only classify
   // what we actually recognize, and let the rest fall through to ISBN inference.
-  expect(normalizeLanguageCode("fin")).toBeNull();
+  expect(normalizeLanguageCode("xyz")).toBeNull();
   expect(normalizeLanguageCode("")).toBeNull();
   expect(normalizeLanguageCode("english")).toBeNull();
 });
 
-test("normalizeLanguageCode treats und/mul/zxx as unknown, not foreign", () => {
-  // "und" (undetermined), "mul" (multiple languages), and "zxx" (no linguistic
-  // content) are real, high-volume provider values — Open Library alone returns
-  // over 110,000 works for language:und and over 45,000 for language:mul.
+test("normalizeLanguageCode recognizes genuine languages that are not the big European set", () => {
+  // These were previously swallowed by the blanket "unmapped 3-letter = unknown"
+  // fix and stayed visible even though they are real, determinable languages.
+  expect(normalizeLanguageCode("fin")).toBe("fi"); // Finnish
+  expect(normalizeLanguageCode("tur")).toBe("tr"); // Turkish
+  expect(normalizeLanguageCode("hun")).toBe("hu"); // Hungarian
+  expect(normalizeLanguageCode("gre")).toBe("el"); // Greek (bibliographic)
+  expect(normalizeLanguageCode("heb")).toBe("he"); // Hebrew
+  expect(normalizeLanguageCode("ukr")).toBe("uk"); // Ukrainian
+  expect(normalizeLanguageCode("tha")).toBe("th"); // Thai
+});
+
+test("normalizeLanguageCode maps both MARC bibliographic and ISO 639-2/T variants to the same code", () => {
+  expect(normalizeLanguageCode("gre")).toBe("el");
+  expect(normalizeLanguageCode("ell")).toBe("el"); // Greek
+  expect(normalizeLanguageCode("slo")).toBe("sk");
+  expect(normalizeLanguageCode("slk")).toBe("sk"); // Slovak
+  expect(normalizeLanguageCode("rum")).toBe("ro");
+  expect(normalizeLanguageCode("ron")).toBe("ro"); // Romanian
+  expect(normalizeLanguageCode("per")).toBe("fa");
+  expect(normalizeLanguageCode("fas")).toBe("fa"); // Persian
+  expect(normalizeLanguageCode("arm")).toBe("hy");
+  expect(normalizeLanguageCode("hye")).toBe("hy"); // Armenian
+  expect(normalizeLanguageCode("ice")).toBe("is");
+  expect(normalizeLanguageCode("isl")).toBe("is"); // Icelandic
+});
+
+test("normalizeLanguageCode treats und/mul/zxx/mis as unknown, not foreign", () => {
+  // "und" (undetermined), "mul" (multiple languages), "zxx" (no linguistic
+  // content), and "mis" (uncoded languages) are real, high-volume provider
+  // values — Open Library alone returns over 110,000 works for language:und
+  // and over 45,000 for language:mul. These must never be added to MARC_TO_ISO.
   expect(normalizeLanguageCode("und")).toBeNull();
   expect(normalizeLanguageCode("mul")).toBeNull();
   expect(normalizeLanguageCode("zxx")).toBeNull();
+  expect(normalizeLanguageCode("mis")).toBeNull();
 });
 
 test("pickLanguage resolves to English whenever English appears in the set", () => {
@@ -81,4 +110,11 @@ test("a candidate declaring 'und' with a 978-0 ISBN is not treated as foreign", 
   const language = resolveCandidateLanguage({ language: "und", isbns: ["9780593199336"] });
   expect(language).toBeNull();
   expect(isNonEnglish(language)).toBe(false);
+});
+
+test("a candidate declaring 'fin' is correctly treated as foreign", () => {
+  // A Finnish edition should now be recognized and hidden, unlike und/mul/zxx/mis.
+  const language = resolveCandidateLanguage({ language: "fin", isbns: [] });
+  expect(language).toBe("fi");
+  expect(isNonEnglish(language)).toBe(true);
 });

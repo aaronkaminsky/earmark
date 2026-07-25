@@ -37,7 +37,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - Allow suggested follows to be collapsed or temporarily hidden when not wanted
 - Add creator/author follows (not just series follows), so new work by a followed author surfaces regardless of series grouping
 - Filter foreign-language editions out of suggested releases
-- Release detection misses most real books: it searches provider APIs using the series name as if it were a book title (e.g. `title:"The Singing Hills Cycle"`), so it only finds a candidate if that book's own title happens to contain the series name — which most well-titled series never do (confirmed on "The Singing Hills Cycle": 4 real, in-print books never surfaced). Needs a different search strategy (e.g. search by author only, lean harder on the existing author/title post-filter, accept more false positives into the review queue) rather than a threshold tweak. Also still doesn't support movie/TV series at all, since matching relies on shared-author overlap.
+- Release detection still doesn't support movie/TV series at all, since matching relies on shared-author overlap (no metadata provider for movies/TV is wired up yet — a separate addition, e.g. TMDB).
 - Book and series dropdowns (e.g. "Add to this series", merge-target picker) should support search/typeahead instead of a plain long `<select>`
 - Batch/multi-select action for updating series membership (e.g. select several books at once and add them all to a series), to make cleaning up a series faster than one book at a time
 - Multi-user support — per-user accounts/libraries instead of one shared password gate

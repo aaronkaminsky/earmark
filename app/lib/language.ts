@@ -25,7 +25,13 @@ export function normalizeLanguageCode(raw: string): string | null {
   const c = raw.trim().toLowerCase();
   if (!/^[a-z]{2,3}$/.test(c)) return null;
   if (c.length === 2) return c;
-  return MARC_TO_ISO[c] ?? c;
+  // An unmapped 3-letter code is unknown, not foreign: "und" (undetermined), "mul"
+  // (multiple languages), and "zxx" (no linguistic content) are real, high-volume
+  // provider values, not evidence of a non-English edition. Returning null here lets
+  // the caller fall through to ISBN inference and ultimately to "unknown", which stays
+  // visible — consistent with this module's denylist philosophy of only classifying
+  // what we actually recognize.
+  return MARC_TO_ISO[c] ?? null;
 }
 
 export function pickLanguage(codes: string[]): string | null {

@@ -8,11 +8,20 @@ test("normalizeLanguageCode maps MARC 3-letter to ISO 2-letter and passes 2-lett
   expect(normalizeLanguageCode("ger")).toBe("de");
   expect(normalizeLanguageCode("GER")).toBe("de");
   expect(normalizeLanguageCode("en")).toBe("en");
-  // an unmapped 3-letter code passes through: MARC English is only "eng",
-  // so anything unmapped is genuinely not English.
-  expect(normalizeLanguageCode("fin")).toBe("fin");
+  // an unmapped 3-letter code resolves to unknown, not foreign: we only classify
+  // what we actually recognize, and let the rest fall through to ISBN inference.
+  expect(normalizeLanguageCode("fin")).toBeNull();
   expect(normalizeLanguageCode("")).toBeNull();
   expect(normalizeLanguageCode("english")).toBeNull();
+});
+
+test("normalizeLanguageCode treats und/mul/zxx as unknown, not foreign", () => {
+  // "und" (undetermined), "mul" (multiple languages), and "zxx" (no linguistic
+  // content) are real, high-volume provider values — Open Library alone returns
+  // over 110,000 works for language:und and over 45,000 for language:mul.
+  expect(normalizeLanguageCode("und")).toBeNull();
+  expect(normalizeLanguageCode("mul")).toBeNull();
+  expect(normalizeLanguageCode("zxx")).toBeNull();
 });
 
 test("pickLanguage resolves to English whenever English appears in the set", () => {
@@ -63,4 +72,13 @@ test("isNonEnglish treats unknown as not foreign", () => {
   expect(isNonEnglish(undefined)).toBe(false);
   expect(isNonEnglish("en")).toBe(false);
   expect(isNonEnglish("de")).toBe(true);
+});
+
+test("a candidate declaring 'und' with a 978-0 ISBN is not treated as foreign", () => {
+  // Regression guard: a declared language beats ISBN inference, so if "und" were
+  // ever misclassified as foreign it would win over the correct 978-0 unknown result
+  // and hide a genuinely new English release.
+  const language = resolveCandidateLanguage({ language: "und", isbns: ["9780593199336"] });
+  expect(language).toBeNull();
+  expect(isNonEnglish(language)).toBe(false);
 });

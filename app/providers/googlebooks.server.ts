@@ -9,6 +9,7 @@ type Volume = {
     title?: string; authors?: string[]; publishedDate?: string;
     industryIdentifiers?: { type: string; identifier: string }[];
     imageLinks?: { thumbnail?: string };
+    language?: string;
   };
 };
 
@@ -24,6 +25,7 @@ function toCandidate(v: Volume): WorkCandidate {
       .filter((i) => i.type === "ISBN_13" || i.type === "ISBN_10")
       .map((i) => i.identifier),
     coverUrl: info.imageLinks?.thumbnail,
+    language: info.language,
   };
 }
 

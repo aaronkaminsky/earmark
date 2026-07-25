@@ -7,6 +7,7 @@
         "title": "The Incrementalists",
         "authors": ["Steven Brust", "Skyler White"],
         "publishedDate": "2013-09-24",
+        "language": "en",
         "industryIdentifiers": [
           { "type": "ISBN_13", "identifier": "9780765334220" },
           { "type": "ISBN_10", "identifier": "0765334224" }

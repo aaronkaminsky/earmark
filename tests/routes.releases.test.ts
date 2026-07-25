@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { libraryEntry, release, series } from "../app/db/schema";
+import { follow, libraryEntry, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 
@@ -73,4 +73,25 @@ test("check → loader lists new releases → seen/dismiss/add lifecycle", async
   expect(caught.status).toBe(400);
   try { await post({ intent: "nonsense" }); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
+});
+
+test("non-English releases are hidden by default and revealed with ?lang=all", async () => {
+  const db = getDb();
+  const seriesId = seedFollowedDune();
+  const [f] = db.select().from(follow).where(eq(follow.targetId, seriesId)).all();
+  db.insert(release).values({
+    followId: f.id, title: "Der Wüstenplanet", provider: "stub",
+    providerRef: "DE-1", language: "de",
+  }).run();
+
+  const { loader } = await import("../app/routes/_app.releases");
+  const def = await (loader as any)({ request: await authedRequest("http://x/releases") });
+  expect(def.rows.some((r: any) => r.title === "Der Wüstenplanet")).toBe(false);
+  expect(def.hiddenCount).toBe(1);
+  expect(def.showAll).toBe(false);
+
+  const all = await (loader as any)({ request: await authedRequest("http://x/releases?lang=all") });
+  expect(all.rows.some((r: any) => r.title === "Der Wüstenplanet")).toBe(true);
+  expect(all.hiddenCount).toBe(1);
+  expect(all.showAll).toBe(true);
 });

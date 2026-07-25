@@ -9,6 +9,7 @@ import { PageHeader } from "../components/PageHeader";
 import { getDb } from "../db/client.server";
 import { release } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { isNonEnglish } from "../lib/language";
 import {
   addReleaseToLibrary, lastReleaseCheckAt, listReleases, runReleaseCheck,
 } from "../lib/releases.server";
@@ -17,7 +18,15 @@ import { getProviders } from "../providers/index.server";
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  return { rows: listReleases(db), lastCheckedAt: lastReleaseCheckAt(db) };
+  const all = listReleases(db);
+  const showAll = new URL(request.url).searchParams.get("lang") === "all";
+  const foreign = all.filter((r) => isNonEnglish(r.language));
+  return {
+    rows: showAll ? all : all.filter((r) => !isNonEnglish(r.language)),
+    hiddenCount: foreign.length,
+    showAll,
+    lastCheckedAt: lastReleaseCheckAt(db),
+  };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -54,7 +63,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Releases() {
-  const { rows, lastCheckedAt } = useLoaderData<typeof loader>();
+  const { rows, hiddenCount, showAll, lastCheckedAt } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
@@ -77,6 +86,21 @@ export default function Releases() {
           </div>
         }
       />
+      {hiddenCount > 0 ? (
+        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          {showAll ? (
+            <>
+              Showing {hiddenCount} non-English {hiddenCount === 1 ? "release" : "releases"}.{" "}
+              <Link to="/releases" className="font-medium text-orange-600 hover:underline dark:text-orange-400">Hide</Link>
+            </>
+          ) : (
+            <>
+              {hiddenCount} non-English {hiddenCount === 1 ? "release" : "releases"} hidden.{" "}
+              <Link to="/releases?lang=all" className="font-medium text-orange-600 hover:underline dark:text-orange-400">Show all</Link>
+            </>
+          )}
+        </p>
+      ) : null}
       <ul className="space-y-2">
         {rows.map((r) => (
           <li
@@ -90,6 +114,7 @@ export default function Releases() {
               {r.publicationDate ? ` (${r.publicationDate})` : ""}
               {" · "}{r.provider}{" · "}
               <Badge tone={r.state}>{r.state}</Badge>
+              {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
             </span>
             {r.state === "new" || r.state === "seen" ? (
               <Form method="post" className="flex items-center gap-2">

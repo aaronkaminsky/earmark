@@ -11,6 +11,13 @@ export type ReleaseCheckStats = { checked: number; found: number; failures: numb
 const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
 const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
 
+/**
+ * SQL form of isNonEnglish()'s negation: unknown counts as English, so a release with
+ * no resolved language still surfaces. Kept as one fragment so the dashboard count and
+ * the dashboard list cannot drift apart.
+ */
+const ENGLISH_OR_UNKNOWN = `(r.language IS NULL OR r.language = 'en')`;
+
 function stripParentheticals(title: string): string {
   return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -168,7 +175,9 @@ export function addReleaseToLibrary(db: Db, releaseId: number): number {
 }
 
 export function newReleaseCount(db: Db): number {
-  const [row] = db.$client.prepare(`SELECT count(*) n FROM release WHERE state = 'new'`).all() as { n: number }[];
+  const [row] = db.$client.prepare(
+    `SELECT count(*) n FROM release r WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}`,
+  ).all() as { n: number }[];
   return row.n;
 }
 
@@ -178,7 +187,7 @@ export function latestNewReleases(db: Db, limit = 5) {
      FROM release r
      JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
      JOIN series s ON s.id = f.target_id
-     WHERE r.state = 'new'
+     WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}
      ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
   ).all(limit) as { id: number; title: string; seriesName: string }[];
 }

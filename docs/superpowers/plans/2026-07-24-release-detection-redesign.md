@@ -532,3 +532,126 @@ Stop the dev server (it was only ever pointed at the copy, so the real `data/app
 - [ ] **Step 6: Report back to the user**
 
 Summarize what surfaced (which real books were found, any false positives seen and how many) so the user can confirm the trade-off from the spec (recall over precision) feels right in practice before this is considered done.
+
+---
+
+### Task 6: Filter out multi-contributor anthologies/magazines and promotional excerpts
+
+**Why this task exists:** Task 5's real-corpus run (against a copy of the real database, author-only OpenLibrary search) confirmed the core fix — "The Singing Hills Cycle" went from 0 candidates to real, genuine unread books surfacing (`Brides of High Hill`, `Mammoths at the Gate`, etc.). It also surfaced two categories of noise the original spec's "favor recall" trade-off didn't anticipate and that the project owner asked to be tightened before merging:
+1. Multi-contributor anthologies and magazine issues the author has one story in (e.g. `Long Hidden: Speculative Fiction from the Margins of History` — 19 listed authors; `LampLight - Volume 5 Issue 1` — 7 listed authors; `Crossed Genres Magazine 2.0 Book One` — 18 listed authors; `Tor.com Publishing 2020 Debut Sampler` — 4 listed authors). Every one of these had 4+ authors listed, while every genuine series entry and every existing test fixture has exactly 1 (or, for real co-authored single books, would have 2).
+2. Promotional excerpts (e.g. `Siren Queen Sneak Peek`, `Chosen and the Beautiful Sneak Peek`) — single-author, but not actual books, just preview excerpts of a different real novel.
+
+This does **not** touch the accepted cross-series noise from the original spec (e.g. `Siren Queen` and `The Chosen and the Beautiful` themselves — genuine other novels by the same author, correctly still admitted as an intentional trade-off). Only these two new, narrowly-targeted categories are filtered.
+
+**Files:**
+- Modify: `app/lib/releases.server.ts`
+- Test: `tests/releases.test.ts`
+
+**Interfaces:**
+- Consumes/modifies: `isSeriesEntry(c: WorkCandidate, s: { name: string; mediaType: string }, authors: string[], knownTitles: string[]): boolean` (same signature, two new rejection checks added alongside the existing ones).
+
+- [ ] **Step 1: Write the failing test** — append to `tests/releases.test.ts`:
+
+```ts
+test("runReleaseCheck filters multi-contributor anthologies/magazines and promotional excerpts", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const noise: WorkCandidate[] = [
+    { provider: "stub", externalId: "A1", title: "Fantasy Anthology 2020", authors: ["Someone Else", "Another Author", "Jim Butcher", "A Fourth Writer"], isbns: [] },
+    { provider: "stub", externalId: "A2", title: "Twelve Months Sneak Peek", authors: ["Jim Butcher"], isbns: [] },
+  ];
+  const stats = await runReleaseCheck(db, [stub([...noise, twelveMonths])]);
+  expect(stats.found).toBe(1);
+  const rows = db.select().from(release).all();
+  expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
+});
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `npx vitest run tests/releases.test.ts`
+Expected: FAIL — both `A1` (4 authors) and `A2` ("Sneak Peek" in title) are currently admitted since no check rejects them, so `stats.found` is 3, not 1.
+
+- [ ] **Step 3: Implement** — in `app/lib/releases.server.ts`, add a new regex constant next to the existing `collectionRe`:
+
+```ts
+const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
+const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
+```
+
+Then in `isSeriesEntry`, add two new checks right after the existing `collectionRe` check:
+
+```ts
+  if (collectionRe.test(c.title)) return false;
+  if (excerptRe.test(c.title)) return false;
+  if (c.authors.length > 2) return false;
+```
+
+(Full function after this change:)
+
+```ts
+function isSeriesEntry(
+  c: WorkCandidate,
+  s: { name: string; mediaType: string },
+  authors: string[],
+  knownTitles: string[],
+): boolean {
+  if ((c.mediaType ?? "book") !== s.mediaType) return false;
+  const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
+  if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
+  const sname = normalizeSeriesName(s.name);
+  if (collectionRe.test(c.title)) return false;
+  if (excerptRe.test(c.title)) return false;
+  if (c.authors.length > 2) return false;
+  const nt = normalizeSeriesName(stripParentheticals(c.title));
+  if (nt === sname) return false;
+  if (nt.startsWith(sname) && /^\d+$/.test(nt.slice(sname.length).trim())) return false;
+  const contained = knownTitles.filter((t) => {
+    const k = normalizeSeriesName(t);
+    return k.length >= 4 && nt.includes(k);
+  });
+  if (contained.length >= 2) return false;
+  return true;
+}
+```
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `npx vitest run tests/releases.test.ts`
+Expected: PASS — all tests green, including every pre-existing test (no existing fixture in this file has more than 1 author or an excerpt-style title, so neither new check changes any prior result).
+
+- [ ] **Step 5: Run the full test suite and typecheck**
+
+Run: `npx vitest run && npm run typecheck`
+Expected: PASS.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add app/lib/releases.server.ts tests/releases.test.ts
+git commit -m "fix: filter multi-contributor anthologies and promotional excerpts from release candidates"
+```
+
+---
+
+### Task 7: Re-verify against the real corpus
+
+**Files:** none modified — verification only, against a **copy** of the real database (repeat of Task 5's method, now that Task 6 has landed).
+
+- [ ] **Step 1: Copy the real database**
+
+```bash
+cp data/app.db /tmp/app-release-check-verify-2.db
+```
+
+- [ ] **Step 2: Run the same author-only OpenLibrary check as Task 5 against the copy** (Google Books was rate-limited during Task 5's run — retry it too if it has since cleared, but the acceptance criterion only requires OpenLibrary to demonstrate the fix, consistent with Task 5).
+
+- [ ] **Step 3: Confirm** — for "The Singing Hills Cycle": the same real books from Task 5 still surface (`Brides of High Hill`, `Mammoths at the Gate`, etc.), and the anthology/magazine/sneak-peek noise from Task 5's run (`Long Hidden`, `LampLight`, `Crossed Genres`, `Tor.com Publishing 2020 Debut Sampler`, `Siren Queen Sneak Peek`, `Chosen and the Beautiful Sneak Peek`) is now gone. The two genuine other-novel false positives (`Siren Queen`, `The Chosen and the Beautiful`) are expected to remain — that's the accepted, unchanged trade-off from the original spec.
+
+- [ ] **Step 4: Clean up**
+
+```bash
+rm /tmp/app-release-check-verify-2.db
+```
+
+- [ ] **Step 5: Report back to the user** with the before/after noise comparison.

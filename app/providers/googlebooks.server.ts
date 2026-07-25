@@ -27,8 +27,10 @@ function toCandidate(v: Volume): WorkCandidate {
   };
 }
 
-async function query(db: Db, q: string): Promise<WorkCandidate[]> {
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10`;
+async function query(db: Db, q: string, opts: { orderBy?: string; maxResults?: number } = {}): Promise<WorkCandidate[]> {
+  const maxResults = opts.maxResults ?? 10;
+  const orderByParam = opts.orderBy ? `&orderBy=${opts.orderBy}` : "";
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}${orderByParam}&maxResults=${maxResults}`;
   const key = googleBooksApiKey();
   const fetchUrl = key ? `${url}&key=${encodeURIComponent(key)}` : url;
   const json = (await cachedFetchJson(db, "googlebooks", url, { minIntervalMs: 500, fetchUrl })) as { items?: Volume[] };
@@ -39,9 +41,12 @@ export function googleBooksProvider(db: Db): MetadataProvider {
   return {
     name: "googlebooks",
     async searchWorks({ title, author }) {
-      const t = title.replace(/"/g, "");
+      const t = title?.replace(/"/g, "");
       const a = author?.replace(/"/g, "");
-      return query(db, a ? `intitle:"${t}" inauthor:"${a}"` : `intitle:"${t}"`);
+      if (t && a) return query(db, `intitle:"${t}" inauthor:"${a}"`);
+      if (t) return query(db, `intitle:"${t}"`);
+      if (a) return query(db, `inauthor:"${a}"`, { orderBy: "newest", maxResults: 25 });
+      return [];
     },
     async lookupByIsbn(isbn) {
       const results = await query(db, `isbn:${isbn}`);

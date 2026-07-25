@@ -37,3 +37,15 @@ test("searchWorks strips embedded double quotes from title/author before queryin
   const calledUrl = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
   expect(calledUrl).toContain('title:"The Great Book" author:"Steven Steve Brust"');
 });
+
+test("searchWorks with author only omits the title term, sorts newest first, and raises the result limit", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ numFound: 0, docs: [] })));
+  vi.stubGlobal("fetch", fetchMock);
+  const p = openLibraryProvider(createTestDb());
+  await p.searchWorks({ author: "Jim Butcher" });
+  const calledUrl = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+  expect(calledUrl).toContain('q=author:"Jim Butcher"');
+  expect(calledUrl).not.toContain("title:");
+  expect(calledUrl).toContain("sort=new");
+  expect(calledUrl).toContain("limit=25");
+});

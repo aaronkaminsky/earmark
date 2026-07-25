@@ -49,3 +49,15 @@ test("appends API key to request but not cache key", async () => {
   expect(row.key).not.toContain("key=k123");
   delete process.env.GOOGLE_BOOKS_API_KEY;
 });
+
+test("searchWorks with author only omits the title term, sorts newest first, and raises the result limit", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] })));
+  vi.stubGlobal("fetch", fetchMock);
+  const p = googleBooksProvider(createTestDb());
+  await p.searchWorks({ author: "Jim Butcher" });
+  const calledUrl = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+  expect(calledUrl).toContain('inauthor:"Jim Butcher"');
+  expect(calledUrl).not.toContain("intitle:");
+  expect(calledUrl).toContain("orderBy=newest");
+  expect(calledUrl).toContain("maxResults=25");
+});

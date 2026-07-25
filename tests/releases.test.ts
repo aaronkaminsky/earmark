@@ -50,18 +50,21 @@ test("runReleaseCheck inserts a release for an unknown series entry", async () =
   expect(isReleaseCheckStale(db)).toBe(false);
 });
 
-test("runReleaseCheck filters known works, wrong authors, wrong mediaType, unrelated titles", async () => {
+test("runReleaseCheck filters wrong authors and wrong mediaType, but admits same-author titles unrelated to the series name", async () => {
   const db = createTestDb();
   seedDresden(db);
   const noise: WorkCandidate[] = [
     { provider: "stub", externalId: "K1", title: "Storm Front", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
     { provider: "stub", externalId: "K2", title: "Dresden Files Encyclopedia", authors: ["Somebody Else"], isbns: [] },
     { provider: "stub", externalId: "K3", title: "The Dresden Files Movie", authors: ["Jim Butcher"], isbns: [], mediaType: "movie" },
-    { provider: "stub", externalId: "K4", title: "Completely Unrelated", authors: ["Jim Butcher"], isbns: [] },
   ];
-  const stats = await runReleaseCheck(db, [stub(noise)]);
-  expect(stats.found).toBe(0);
-  expect(db.select().from(release).all()).toHaveLength(0);
+  const admitted: WorkCandidate = {
+    provider: "stub", externalId: "K4", title: "Completely Unrelated", authors: ["Jim Butcher"], isbns: [],
+  };
+  const stats = await runReleaseCheck(db, [stub([...noise, admitted])]);
+  expect(stats.found).toBe(1);
+  const rows = db.select().from(release).all();
+  expect(rows.map((r) => r.title)).toEqual(["Completely Unrelated"]);
 });
 
 test("a second run and dismissed rows never duplicate or re-alert", async () => {
@@ -98,8 +101,8 @@ test("a provider failure on one follow doesn't fail the run", async () => {
   setSeriesFollowStatus(db, vlad.id, "active");
   const flaky: MetadataProvider = {
     name: "flaky",
-    async searchWorks({ title }) {
-      if (title.toLowerCase().includes("vlad")) throw new Error("boom");
+    async searchWorks({ author }) {
+      if (author === "Steven Brust") throw new Error("boom");
       return [twelveMonths];
     },
     async lookupByIsbn() { return null; },
@@ -111,6 +114,38 @@ test("a provider failure on one follow doesn't fail the run", async () => {
   const [run] = db.select().from(jobRun).all();
   expect(run.status).toBe("done");
   expect(JSON.parse(run.summary!)).toEqual({ checked: 1, found: 1, failures: 1 });
+});
+
+test("runReleaseCheck searches every tracked series author, not just the most frequent one", async () => {
+  const db = createTestDb();
+  for (const [i, pair] of [
+    ["Prophecy of Frost", "Terry Pratchett"],
+    ["Prophecy of Ash", "Neil Gaiman"],
+  ].entries()) {
+    const [title, author] = pair;
+    const { workId } = ingestCandidate(db, {
+      provider: "t", externalId: `G${i}`, title, authors: [author],
+      isbns: [], seriesName: "Ineffable Chronicles", seriesPosition: i + 1,
+    });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const s = db.select().from(series).all().find((x) => x.name === "Ineffable Chronicles")!;
+  setSeriesFollowStatus(db, s.id, "active");
+  const newBook: WorkCandidate = {
+    provider: "stub", externalId: "N9", title: "Sequel", authors: ["Neil Gaiman"], isbns: [],
+  };
+  const seenAuthors: string[] = [];
+  const provider: MetadataProvider = {
+    name: "capture",
+    async searchWorks({ author }) {
+      if (author) seenAuthors.push(author);
+      return author === "Neil Gaiman" ? [newBook] : [];
+    },
+    async lookupByIsbn() { return null; },
+  };
+  const stats = await runReleaseCheck(db, [provider]);
+  expect(stats.found).toBe(1);
+  expect(seenAuthors.sort()).toEqual(["Neil Gaiman", "Terry Pratchett"]);
 });
 
 test("maybeStartBackgroundReleaseCheck starts only when stale and not running", async () => {
@@ -176,6 +211,30 @@ test("noise filters exclude reissues, collections, and junk records", async () =
     { provider: "stub", externalId: "Z5", title: "The Dresden Files 5", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
     { provider: "stub", externalId: "Z6", title: "The Dresden Files", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
     { provider: "stub", externalId: "Z7", title: "[DRESDEN FILES] STORM FRONT and FOOL MOON", authors: ["Jim Butcher"], isbns: [], seriesName: "The Dresden Files" },
+  ];
+  const stats = await runReleaseCheck(db, [stub([...noise, twelveMonths])]);
+  expect(stats.found).toBe(1);
+  const rows = db.select().from(release).all();
+  expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
+});
+
+test("listReleases orders same-state releases by publication date, newest first", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values({ followId: f.id, title: "Old New", provider: "s", providerRef: "a", publicationDate: "2020" }).run();
+  db.insert(release).values({ followId: f.id, title: "Newer New", provider: "s", providerRef: "b", publicationDate: "2026" }).run();
+  db.insert(release).values({ followId: f.id, title: "Unknown Date", provider: "s", providerRef: "c" }).run();
+  const rows = listReleases(db);
+  expect(rows.map((r) => r.title)).toEqual(["Newer New", "Old New", "Unknown Date"]);
+});
+
+test("runReleaseCheck filters multi-contributor anthologies/magazines and promotional excerpts", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const noise: WorkCandidate[] = [
+    { provider: "stub", externalId: "A1", title: "Fantasy Anthology 2020", authors: ["Someone Else", "Another Author", "Jim Butcher", "A Fourth Writer"], isbns: [] },
+    { provider: "stub", externalId: "A2", title: "Twelve Months Sneak Peek", authors: ["Jim Butcher"], isbns: [] },
   ];
   const stats = await runReleaseCheck(db, [stub([...noise, twelveMonths])]);
   expect(stats.found).toBe(1);

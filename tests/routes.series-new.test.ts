@@ -226,6 +226,24 @@ test("new-series action 400s on a non-integer work id", async () => {
   expect(caught.status).toBe(400);
 });
 
+test("new-series action 400s on a blank work id", async () => {
+  const form = new FormData();
+  form.set("name", "Blank Work Series");
+  form.set("mediaType", "book");
+  form.append("workId", "");
+  const { action } = await import("../app/routes/_app.series_.new");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
 test("new-series action 400s on a non-numeric position", async () => {
   const db = getDb();
   const w = ingestCandidate(db, {
@@ -248,4 +266,55 @@ test("new-series action 400s on a non-numeric position", async () => {
   }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
+});
+
+test("new-series action stores a decimal position for a ticked work", async () => {
+  const db = getDb();
+  const w = ingestCandidate(db, {
+    provider: "t", externalId: "DECPOS1", title: "Decpos Book",
+    authors: ["Decpos Author"], isbns: [],
+  }).workId;
+
+  const form = new FormData();
+  form.set("name", "Decpos Series");
+  form.set("mediaType", "book");
+  form.append("workId", String(w));
+  form.set(`position_${w}`, "1.5");
+
+  const { action } = await import("../app/routes/_app.series_.new");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  })) as Response;
+  const seriesId = Number(res.headers.get("Location")!.split("/").pop());
+  const { seriesProgress } = await import("../app/lib/series.server");
+  expect(seriesProgress(db, seriesId).works.map((x) => x.position)).toEqual([1.5]);
+});
+
+test("new-series action leaves the existing series' works untouched on a duplicate name", async () => {
+  const db = getDb();
+  const form = new FormData();
+  form.set("name", "Dupe Preserve Series");
+  form.set("mediaType", "book");
+  const { action } = await import("../app/routes/_app.series_.new");
+  const first = (await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  })) as Response;
+  const existingId = Number(first.headers.get("Location")!.split("/").pop());
+
+  const w2 = ingestCandidate(db, {
+    provider: "t", externalId: "DUPEPRES1", title: "Dupe Preserve Book",
+    authors: ["Dupe Preserve Author"], isbns: [],
+  }).workId;
+
+  const dupe = new FormData();
+  dupe.set("name", "The Dupe Preserve Series!");
+  dupe.set("mediaType", "book");
+  dupe.append("workId", String(w2));
+  dupe.set(`position_${w2}`, "1");
+  await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: dupe }),
+  });
+
+  const { seriesProgress } = await import("../app/lib/series.server");
+  expect(seriesProgress(db, existingId).works).toEqual([]);
 });

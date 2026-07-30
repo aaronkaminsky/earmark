@@ -38,7 +38,7 @@ export async function action({ request }: Route.ActionArgs) {
   const picked: { workId: number; position: number | null }[] = [];
   for (const raw of form.getAll("workId")) {
     const workId = Number(raw);
-    if (!Number.isInteger(workId)) throw new Response("bad work", { status: 400 });
+    if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
     const rawPosition = form.get(`position_${workId}`);
     let position: number | null = null;
     if (rawPosition !== null && String(rawPosition).trim() !== "") {
@@ -64,7 +64,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   if (!result.created) {
     return {
-      error: `A series named "${name}" already exists.`,
+      error: `A series named "${name}" already exists. The picked books were not added.`,
       existingSeriesId: result.seriesId,
     };
   }
@@ -77,36 +77,34 @@ export default function NewSeriesPage() {
   return (
     <div>
       <PageHeader title="New series" />
-      <Form method="get" action="/series/new" className="mb-2 flex flex-wrap gap-2">
-        <Input name="name" defaultValue={name} placeholder="Series name" className="min-w-48 flex-1" />
-        <Select name="mediaType" defaultValue={mediaType}>
-          {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
-        </Select>
-        <Input name="author" defaultValue={author} placeholder="Author" className="min-w-48 flex-1" />
-        <Button type="submit" variant="secondary">Find books</Button>
-      </Form>
-      <p className="mb-6 text-sm text-gray-500 dark:text-gray-400">
-        Name the series, then search your library by author to find the books that belong in it.
-        Positions are prefilled by publication year — edit them if the reading order differs.
-      </p>
-
-      {actionData?.error ? (
-        <p className="mb-4 text-sm text-red-600 dark:text-red-400">
-          {actionData.error}{" "}
-          {actionData.existingSeriesId ? (
-            <Link
-              to={`/series/${actionData.existingSeriesId}`}
-              className="underline hover:text-orange-600 dark:hover:text-orange-400"
-            >
-              Open it
-            </Link>
-          ) : null}
-        </p>
-      ) : null}
-
       <Form method="post">
-        <input type="hidden" name="name" value={name} />
-        <input type="hidden" name="mediaType" value={mediaType} />
+        <div className="mb-2 flex flex-wrap gap-2">
+          <Input name="name" defaultValue={name} placeholder="Series name" className="min-w-48 flex-1" />
+          <Select name="mediaType" defaultValue={mediaType}>
+            {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
+          </Select>
+          <Input name="author" defaultValue={author} placeholder="Author" className="min-w-48 flex-1" />
+          <Button type="submit" formMethod="get" formAction="/series/new" variant="secondary">Find books</Button>
+        </div>
+        <p className="mb-6 text-sm text-gray-500 dark:text-gray-400">
+          Name the series, then search your library by author to find the books that belong in it.
+          Positions are prefilled by publication year — edit them if the reading order differs.
+        </p>
+
+        {actionData?.error ? (
+          <p className="mb-4 text-sm text-red-600 dark:text-red-400">
+            {actionData.error}{" "}
+            {actionData.existingSeriesId ? (
+              <Link
+                to={`/series/${actionData.existingSeriesId}`}
+                className="underline hover:text-orange-600 dark:hover:text-orange-400"
+              >
+                Open it
+              </Link>
+            ) : null}
+          </p>
+        ) : null}
+
         <ul className="mb-4 space-y-2 text-sm">
           {works.map((w) => (
             <li

@@ -5,6 +5,7 @@ import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../a
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
   addWorkToSeries,
+  createSeries,
   deleteSeries,
   listAllSeries,
   mergeDuplicateSeries,
@@ -653,4 +654,30 @@ test("deleteSeries on a series that is a pending merge-undo target clears the st
 
   expect(db.select().from(series).where(eq(series.id, t.id)).all()).toHaveLength(0);
   expect(pendingUndoForTarget(db, t.id)).toBeNull();
+});
+
+test("createSeries inserts a new series and reports created", () => {
+  const db = createTestDb();
+  const { seriesId, created } = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "book" });
+  expect(created).toBe(true);
+  const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+  expect(s.name).toBe("Dungeon Crawler Carl");
+  expect(s.mediaType).toBe("book");
+});
+
+test("createSeries reuses an existing series matching on the normalized name", () => {
+  const db = createTestDb();
+  const first = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "book" });
+  const second = createSeries(db, { name: "The Dungeon Crawler Carl!", mediaType: "book" });
+  expect(second.created).toBe(false);
+  expect(second.seriesId).toBe(first.seriesId);
+  expect(db.select().from(series).all()).toHaveLength(1);
+});
+
+test("createSeries keeps the same name under a different media type distinct", () => {
+  const db = createTestDb();
+  const book = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "book" });
+  const tv = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "tv" });
+  expect(tv.created).toBe(true);
+  expect(tv.seriesId).not.toBe(book.seriesId);
 });

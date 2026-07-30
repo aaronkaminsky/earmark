@@ -282,3 +282,15 @@ export function mergeDuplicateSeries(db: Db): number {
   }
   return merged;
 }
+
+export function createSeries(
+  db: Db,
+  { name, mediaType }: { name: string; mediaType: "book" | "movie" | "tv" | "podcast" },
+): { seriesId: number; created: boolean } {
+  const wanted = normalizeSeriesName(name);
+  const match = db.select().from(series).all()
+    .find((s) => s.mediaType === mediaType && normalizeSeriesName(s.name) === wanted);
+  if (match) return { seriesId: match.id, created: false };
+  const [s] = db.insert(series).values({ name, mediaType }).returning().all();
+  return { seriesId: s.id, created: true };
+}

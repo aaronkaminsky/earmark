@@ -1,5 +1,6 @@
 import { Layers } from "lucide-react";
 import { Form, Link, useLoaderData, useSearchParams } from "react-router";
+import { cn } from "../lib/cn";
 import type { Route } from "./+types/_app.series";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -29,10 +30,21 @@ export default function SeriesList() {
   return (
     <div>
       <PageHeader title="Series" />
-      <Form method="get" action="/series" className="mb-6 flex gap-2">
-        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" className="min-w-48 flex-1" />
-        <Button type="submit">Search</Button>
-      </Form>
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <Form method="get" action="/series" className="flex flex-1 gap-2">
+          <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" className="min-w-48 flex-1" />
+          <Button type="submit">Search</Button>
+        </Form>
+        <Link
+          to="/series/new"
+          className={cn(
+            "inline-flex min-h-10 items-center rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+            "bg-orange-600 text-white hover:bg-orange-700",
+          )}
+        >
+          New series
+        </Link>
+      </div>
       <div className="overflow-x-auto rounded-xl bg-white shadow-card dark:bg-gray-900 dark:shadow-card-dark">
         <table className="w-full text-left text-sm">
           <thead>

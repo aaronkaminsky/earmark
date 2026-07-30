@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { Form, redirect, useLoaderData, useSearchParams } from "react-router";
+import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.add";
 import { Button } from "../components/Button";
 import { CoverThumb } from "../components/CoverThumb";
@@ -89,6 +89,13 @@ export default function AddPage() {
         <Input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" className="min-w-48 flex-1" />
         <Button type="submit">Search</Button>
       </Form>
+      <p className="mb-6 -mt-4 text-sm text-gray-500 dark:text-gray-400">
+        Grouping books you already have into a series?{" "}
+        <Link to="/series/new" className="underline hover:text-orange-600 dark:hover:text-orange-400">
+          Create a series
+        </Link>
+        .
+      </p>
       <ul className="space-y-2">
         {candidates.map((c, i) => (
           <li

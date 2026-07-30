@@ -1,4 +1,4 @@
-import { Form, useLoaderData } from "react-router";
+import { Form, Link, redirect, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series_.new";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
@@ -6,7 +6,8 @@ import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
-import { worksByAuthorSearch } from "../lib/series.server";
+import { setSeriesFollowStatus } from "../lib/follows.server";
+import { addWorkToSeries, createSeries, worksByAuthorSearch } from "../lib/series.server";
 
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 type MediaType = (typeof MEDIA_TYPES)[number];
@@ -24,36 +25,119 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { name, mediaType, author, works };
 }
 
+export async function action({ request }: Route.ActionArgs) {
+  await requireAuth(request);
+  const form = await request.formData();
+
+  const rawType = String(form.get("mediaType") ?? "book");
+  if (!MEDIA_TYPES.includes(rawType as MediaType)) {
+    throw new Response("bad media type", { status: 400 });
+  }
+  const mediaType = rawType as MediaType;
+
+  const picked: { workId: number; position: number | null }[] = [];
+  for (const raw of form.getAll("workId")) {
+    const workId = Number(raw);
+    if (!Number.isInteger(workId)) throw new Response("bad work", { status: 400 });
+    const rawPosition = form.get(`position_${workId}`);
+    let position: number | null = null;
+    if (rawPosition !== null && String(rawPosition).trim() !== "") {
+      const n = Number(rawPosition);
+      if (!Number.isFinite(n)) throw new Response("bad position", { status: 400 });
+      position = n;
+    }
+    picked.push({ workId, position });
+  }
+
+  const name = String(form.get("name") ?? "").trim();
+  if (!name) return { error: "Give the series a name.", existingSeriesId: null };
+  const shouldFollow = form.get("follow") === "on";
+
+  const db = getDb();
+  const result = db.transaction(() => {
+    const { seriesId, created } = createSeries(db, { name, mediaType });
+    if (!created) return { seriesId, created: false };
+    for (const { workId, position } of picked) addWorkToSeries(db, seriesId, workId, position);
+    if (shouldFollow) setSeriesFollowStatus(db, seriesId, "active");
+    return { seriesId, created: true };
+  });
+
+  if (!result.created) {
+    return {
+      error: `A series named "${name}" already exists.`,
+      existingSeriesId: result.seriesId,
+    };
+  }
+  return redirect(`/series/${result.seriesId}`);
+}
+
 export default function NewSeriesPage() {
   const { name, mediaType, author, works } = useLoaderData<typeof loader>();
+  const actionData = useActionData<typeof action>();
   return (
     <div>
       <PageHeader title="New series" />
-      <Form method="get" action="/series/new" className="mb-6 flex flex-wrap gap-2">
+      <Form method="get" action="/series/new" className="mb-2 flex flex-wrap gap-2">
         <Input name="name" defaultValue={name} placeholder="Series name" className="min-w-48 flex-1" />
         <Select name="mediaType" defaultValue={mediaType}>
           {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
         </Select>
         <Input name="author" defaultValue={author} placeholder="Author" className="min-w-48 flex-1" />
-        <Button type="submit">Find books</Button>
+        <Button type="submit" variant="secondary">Find books</Button>
       </Form>
-      <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
+      <p className="mb-6 text-sm text-gray-500 dark:text-gray-400">
         Name the series, then search your library by author to find the books that belong in it.
+        Positions are prefilled by publication year — edit them if the reading order differs.
       </p>
-      <ul className="space-y-2 text-sm">
-        {works.map((w) => (
-          <li
-            key={w.id}
-            className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
-          >
-            <span className="w-8 tabular-nums text-gray-500 dark:text-gray-400">{w.defaultPosition}</span>
-            <span className="flex-1">
-              {w.title} — {w.authorName}
-              {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
+
+      {actionData?.error ? (
+        <p className="mb-4 text-sm text-red-600 dark:text-red-400">
+          {actionData.error}{" "}
+          {actionData.existingSeriesId ? (
+            <Link
+              to={`/series/${actionData.existingSeriesId}`}
+              className="underline hover:text-orange-600 dark:hover:text-orange-400"
+            >
+              Open it
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
+
+      <Form method="post">
+        <input type="hidden" name="name" value={name} />
+        <input type="hidden" name="mediaType" value={mediaType} />
+        <ul className="mb-4 space-y-2 text-sm">
+          {works.map((w) => (
+            <li
+              key={w.id}
+              className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
+            >
+              <input
+                type="checkbox" name="workId" value={w.id} defaultChecked
+                aria-label={`Include ${w.title}`}
+                className="h-4 w-4 accent-orange-600"
+              />
+              <span className="flex-1">
+                {w.title} — {w.authorName}
+                {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
+              </span>
+              <Input
+                name={`position_${w.id}`} type="number" step="any"
+                defaultValue={w.defaultPosition} placeholder="#" className="w-16"
+                aria-label={`Position of ${w.title}`}
+              />
+            </li>
+          ))}
+        </ul>
+        <label className="mb-4 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input type="checkbox" name="follow" defaultChecked className="h-4 w-4 accent-orange-600" />
+          Follow this series (check for new releases)
+        </label>
+        <div>
+          <Button type="submit">Create series</Button>
+        </div>
+      </Form>
     </div>
   );
 }

@@ -78,3 +78,174 @@ test("new-series loader falls back to book for an unknown media type", async () 
   });
   expect(data.mediaType).toBe("book");
 });
+
+test("new-series action creates the series with links, positions and a follow", async () => {
+  const db = getDb();
+  const a = ingestCandidate(db, {
+    provider: "t", externalId: "CR1", title: "Create Book One",
+    authors: ["Create Author"], isbns: [], firstPublicationYear: 2010,
+  }).workId;
+  const b = ingestCandidate(db, {
+    provider: "t", externalId: "CR2", title: "Create Book Two",
+    authors: ["Create Author"], isbns: [], firstPublicationYear: 2011,
+  }).workId;
+
+  const form = new FormData();
+  form.set("name", "Created Series");
+  form.set("mediaType", "book");
+  form.append("workId", String(a));
+  form.set(`position_${a}`, "1");
+  form.append("workId", String(b));
+  form.set(`position_${b}`, "2");
+  form.set("follow", "on");
+
+  const { action } = await import("../app/routes/_app.series_.new");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  })) as Response;
+  expect(res.status).toBe(302);
+
+  const seriesId = Number(res.headers.get("Location")!.split("/").pop());
+  const { seriesProgress } = await import("../app/lib/series.server");
+  const p = seriesProgress(db, seriesId);
+  expect(p.seriesName).toBe("Created Series");
+  expect(p.works.map((w) => [w.title, w.position])).toEqual([
+    ["Create Book One", 1],
+    ["Create Book Two", 2],
+  ]);
+
+  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  expect(getSeriesFollow(db, seriesId)?.status).toBe("active");
+});
+
+test("new-series action stores a null position for a ticked work with a cleared position", async () => {
+  const db = getDb();
+  const w = ingestCandidate(db, {
+    provider: "t", externalId: "NULLP1", title: "Unpositioned Book",
+    authors: ["Nullpos Author"], isbns: [],
+  }).workId;
+
+  const form = new FormData();
+  form.set("name", "Nullpos Series");
+  form.set("mediaType", "book");
+  form.append("workId", String(w));
+  form.set(`position_${w}`, "");
+
+  const { action } = await import("../app/routes/_app.series_.new");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  })) as Response;
+  const seriesId = Number(res.headers.get("Location")!.split("/").pop());
+  const { seriesProgress } = await import("../app/lib/series.server");
+  expect(seriesProgress(db, seriesId).works.map((x) => x.position)).toEqual([null]);
+});
+
+test("new-series action creates a series with zero works and no follow when unticked", async () => {
+  const db = getDb();
+  const form = new FormData();
+  form.set("name", "Empty Series");
+  form.set("mediaType", "book");
+
+  const { action } = await import("../app/routes/_app.series_.new");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  })) as Response;
+  expect(res.status).toBe(302);
+
+  const seriesId = Number(res.headers.get("Location")!.split("/").pop());
+  const { seriesProgress } = await import("../app/lib/series.server");
+  expect(seriesProgress(db, seriesId).works).toEqual([]);
+  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  expect(getSeriesFollow(db, seriesId)).toBe(null);
+});
+
+test("new-series action returns an inline error and a link for a duplicate normalized name", async () => {
+  const form = new FormData();
+  form.set("name", "Dupe Target Series");
+  form.set("mediaType", "book");
+  const { action } = await import("../app/routes/_app.series_.new");
+  const first = (await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  })) as Response;
+  const existingId = Number(first.headers.get("Location")!.split("/").pop());
+
+  const dupe = new FormData();
+  dupe.set("name", "The Dupe Target Series!");
+  dupe.set("mediaType", "book");
+  const result = await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: dupe }),
+  });
+  expect(result.existingSeriesId).toBe(existingId);
+  expect(result.error).toMatch(/already exists/);
+});
+
+test("new-series action returns an inline error for a blank name", async () => {
+  const form = new FormData();
+  form.set("name", "   ");
+  form.set("mediaType", "book");
+  const { action } = await import("../app/routes/_app.series_.new");
+  const result = await (action as any)({
+    request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+  });
+  expect(result.error).toMatch(/name/i);
+  expect(result.existingSeriesId).toBe(null);
+});
+
+test("new-series action 400s on an unknown media type", async () => {
+  const form = new FormData();
+  form.set("name", "Bad Type Series");
+  form.set("mediaType", "vinyl");
+  const { action } = await import("../app/routes/_app.series_.new");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("new-series action 400s on a non-integer work id", async () => {
+  const form = new FormData();
+  form.set("name", "Bad Work Series");
+  form.set("mediaType", "book");
+  form.append("workId", "not-a-number");
+  const { action } = await import("../app/routes/_app.series_.new");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});
+
+test("new-series action 400s on a non-numeric position", async () => {
+  const db = getDb();
+  const w = ingestCandidate(db, {
+    provider: "t", externalId: "BADPOS1", title: "Badpos Book",
+    authors: ["Badpos Author"], isbns: [],
+  }).workId;
+  const form = new FormData();
+  form.set("name", "Bad Position Series");
+  form.set("mediaType", "book");
+  form.append("workId", String(w));
+  form.set(`position_${w}`, "abc");
+  const { action } = await import("../app/routes/_app.series_.new");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/series/new", { method: "POST", body: form }),
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});

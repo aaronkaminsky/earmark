@@ -61,3 +61,18 @@ test("searchWorks with author only omits the title term, sorts newest first, and
   expect(calledUrl).toContain("orderBy=newest");
   expect(calledUrl).toContain("maxResults=25");
 });
+
+test("searchWorks carries volumeInfo.language through", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture))));
+  const p = googleBooksProvider(createTestDb());
+  const results = await p.searchWorks({ author: "Steven Brust" });
+  expect(results[0].language).toBe("en");
+});
+
+test("searchWorks leaves language undefined when the volume declares none", async () => {
+  const item = { id: "X1", volumeInfo: { title: "Untitled", authors: ["A"] } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [item] }))));
+  const p = googleBooksProvider(createTestDb());
+  const results = await p.searchWorks({ author: "A" });
+  expect(results[0].language).toBeUndefined();
+});

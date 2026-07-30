@@ -241,3 +241,30 @@ test("runReleaseCheck filters multi-contributor anthologies/magazines and promot
   const rows = db.select().from(release).all();
   expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
 });
+
+test("a foreign-language candidate is recorded with its language, never dropped", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const germanEdition: WorkCandidate = {
+    provider: "stub", externalId: "G1", title: "Codex Alera 02. Im Schatten des Fürsten",
+    authors: ["Jim Butcher"], isbns: ["9783442265848", "3442265843"],
+  };
+  const stats = await runReleaseCheck(db, [stub([germanEdition, twelveMonths])]);
+  // both are inserted: language flags, it never filters
+  expect(stats.found).toBe(2);
+  const rows = db.select().from(release).all();
+  expect(rows.find((r) => r.providerRef === "G1")!.language).toBe("de");
+  expect(rows.find((r) => r.providerRef === "N1")!.language).toBeNull();
+  expect(listReleases(db).find((r) => r.title.startsWith("Codex Alera"))!.language).toBe("de");
+});
+
+test("a declared language on the candidate wins over its ISBN group", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const englishFromGermanPublisher: WorkCandidate = {
+    provider: "stub", externalId: "G2", title: "An English Edition",
+    authors: ["Jim Butcher"], isbns: ["9783442265848"], language: "en",
+  };
+  await runReleaseCheck(db, [stub([englishFromGermanPublisher])]);
+  expect(db.select().from(release).all()[0].language).toBe("en");
+});

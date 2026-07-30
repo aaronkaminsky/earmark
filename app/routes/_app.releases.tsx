@@ -9,6 +9,7 @@ import { PageHeader } from "../components/PageHeader";
 import { getDb } from "../db/client.server";
 import { release } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { isNonEnglish } from "../lib/language";
 import {
   addReleaseToLibrary, lastReleaseCheckAt, listReleases, runReleaseCheck,
 } from "../lib/releases.server";
@@ -17,7 +18,15 @@ import { getProviders } from "../providers/index.server";
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  return { rows: listReleases(db), lastCheckedAt: lastReleaseCheckAt(db) };
+  const all = listReleases(db);
+  const showAll = new URL(request.url).searchParams.get("lang") === "all";
+  const foreign = all.filter((r) => isNonEnglish(r.language));
+  return {
+    rows: showAll ? all : all.filter((r) => !isNonEnglish(r.language)),
+    hiddenCount: foreign.length,
+    showAll,
+    lastCheckedAt: lastReleaseCheckAt(db),
+  };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -25,14 +34,16 @@ export async function action({ request }: Route.ActionArgs) {
   const db = getDb();
   const form = await request.formData();
   const intent = String(form.get("intent"));
+  const lang = new URL(request.url).searchParams.get("lang");
+  const redirectTarget = lang === "all" ? "/releases?lang=all" : "/releases";
   if (intent === "check") {
     await runReleaseCheck(db, getProviders(db));
-    return redirect("/releases");
+    return redirect(redirectTarget);
   }
   if (intent === "seen_all") {
     db.update(release).set({ state: "seen", updatedAt: new Date().toISOString() })
       .where(eq(release.state, "new")).run();
-    return redirect("/releases");
+    return redirect(redirectTarget);
   }
   const releaseId = Number(form.get("releaseId"));
   if (!Number.isInteger(releaseId)) throw new Response("bad release", { status: 400 });
@@ -40,7 +51,7 @@ export async function action({ request }: Route.ActionArgs) {
     const state = intent === "seen" ? "seen" : "dismissed";
     db.update(release).set({ state, updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
-    return redirect("/releases");
+    return redirect(redirectTarget);
   }
   if (intent === "add") {
     try {
@@ -48,13 +59,13 @@ export async function action({ request }: Route.ActionArgs) {
     } catch {
       throw new Response("release not found", { status: 404 });
     }
-    return redirect("/releases");
+    return redirect(redirectTarget);
   }
   throw new Response("bad intent", { status: 400 });
 }
 
 export default function Releases() {
-  const { rows, lastCheckedAt } = useLoaderData<typeof loader>();
+  const { rows, hiddenCount, showAll, lastCheckedAt } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
@@ -77,6 +88,21 @@ export default function Releases() {
           </div>
         }
       />
+      {hiddenCount > 0 ? (
+        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          {showAll ? (
+            <>
+              Showing {hiddenCount} non-English {hiddenCount === 1 ? "release" : "releases"}.{" "}
+              <Link to="/releases" className="font-medium text-orange-600 hover:underline dark:text-orange-400">Hide</Link>
+            </>
+          ) : (
+            <>
+              {hiddenCount} non-English {hiddenCount === 1 ? "release" : "releases"} hidden.{" "}
+              <Link to="/releases?lang=all" className="font-medium text-orange-600 hover:underline dark:text-orange-400">Show all</Link>
+            </>
+          )}
+        </p>
+      ) : null}
       <ul className="space-y-2">
         {rows.map((r) => (
           <li
@@ -90,6 +116,7 @@ export default function Releases() {
               {r.publicationDate ? ` (${r.publicationDate})` : ""}
               {" · "}{r.provider}{" · "}
               <Badge tone={r.state}>{r.state}</Badge>
+              {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
             </span>
             {r.state === "new" || r.state === "seen" ? (
               <Form method="post" className="flex items-center gap-2">

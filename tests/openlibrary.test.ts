@@ -49,3 +49,22 @@ test("searchWorks with author only omits the title term, sorts newest first, and
   expect(calledUrl).toContain("sort=new");
   expect(calledUrl).toContain("limit=25");
 });
+
+test("searchWorks carries language through, collapsing the array and normalizing MARC codes", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture))));
+  const p = openLibraryProvider(createTestDb());
+  const results = await p.searchWorks({ author: "Steven Brust" });
+  expect(results[0].language).toBe("en");
+});
+
+test("searchWorks requests the language field and leaves it undefined when absent", async () => {
+  const doc = { key: "/works/OL1W", title: "Untitled", author_name: ["A"], isbn: [] };
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ numFound: 1, docs: [doc] })));
+  vi.stubGlobal("fetch", fetchMock);
+  const p = openLibraryProvider(createTestDb());
+  const results = await p.searchWorks({ author: "A" });
+  const calledUrl = new URL(fetchMock.mock.calls[0][0] as string);
+  const fields = (calledUrl.searchParams.get("fields") ?? "").split(",");
+  expect(fields).toContain("language");
+  expect(results[0].language).toBeUndefined();
+});

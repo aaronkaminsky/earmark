@@ -3,12 +3,20 @@ import type { Db } from "../db/client.server";
 import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
 
 export type ReleaseCheckStats = { checked: number; found: number; failures: number };
 
 const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
 const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
+
+/**
+ * SQL form of isNonEnglish()'s negation: unknown counts as English, so a release with
+ * no resolved language still surfaces. Kept as one fragment so the dashboard count and
+ * the dashboard list cannot drift apart.
+ */
+const ENGLISH_OR_UNKNOWN = `(r.language IS NULL OR r.language = 'en')`;
 
 function stripParentheticals(title: string): string {
   return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
@@ -87,6 +95,7 @@ async function checkFollow(
       provider: c.provider,
       providerRef: c.externalId,
       publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
+      language: resolveCandidateLanguage(c),
       rawData: JSON.stringify(c),
     }).onConflictDoNothing().run();
     if (res.changes > 0) found++;
@@ -166,7 +175,9 @@ export function addReleaseToLibrary(db: Db, releaseId: number): number {
 }
 
 export function newReleaseCount(db: Db): number {
-  const [row] = db.$client.prepare(`SELECT count(*) n FROM release WHERE state = 'new'`).all() as { n: number }[];
+  const [row] = db.$client.prepare(
+    `SELECT count(*) n FROM release r WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}`,
+  ).all() as { n: number }[];
   return row.n;
 }
 
@@ -176,14 +187,14 @@ export function latestNewReleases(db: Db, limit = 5) {
      FROM release r
      JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
      JOIN series s ON s.id = f.target_id
-     WHERE r.state = 'new'
+     WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}
      ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
   ).all(limit) as { id: number; title: string; seriesName: string }[];
 }
 
 export function listReleases(db: Db) {
   return db.$client.prepare(
-    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state,
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
             s.id seriesId, s.name seriesName
      FROM release r
      JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
@@ -193,6 +204,7 @@ export function listReleases(db: Db) {
               r.created_at DESC, r.id DESC`,
   ).all() as {
     id: number; title: string; publicationDate: string | null; provider: string;
+    language: string | null;
     state: "new" | "seen" | "added" | "dismissed"; seriesId: number; seriesName: string;
   }[];
 }

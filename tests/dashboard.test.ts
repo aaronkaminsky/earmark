@@ -5,7 +5,7 @@ import { follow, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
-import { latestNewReleases, runReleaseCheck } from "../app/lib/releases.server";
+import { latestNewReleases, newReleaseCount, runReleaseCheck } from "../app/lib/releases.server";
 import type { WorkCandidate } from "../app/providers/types";
 
 beforeAll(() => {
@@ -86,4 +86,22 @@ test("latestNewReleases surfaces directly inserted new releases", () => {
   const [f] = db.select().from(follow).all();
   db.insert(release).values({ followId: f.id, title: "D3", provider: "s", providerRef: "d3" }).run();
   expect(latestNewReleases(db).map((r) => r.title)).toEqual(["D3"]);
+});
+
+test("non-English releases are excluded from the dashboard count and list", () => {
+  const db = createTestDb();
+  const sid = seedSeries(db, "Dune", ["D1", "D2"], 2);
+  setSeriesFollowStatus(db, sid, "active");
+  const [f] = db.select().from(follow).all();
+  const base = { followId: f.id, provider: "stub", state: "new" as const };
+  db.insert(release).values([
+    { ...base, title: "English One", providerRef: "R-EN", language: "en" },
+    { ...base, title: "Unknown Language", providerRef: "R-NULL", language: null },
+    { ...base, title: "Der Wüstenplanet", providerRef: "R-DE", language: "de" },
+  ]).run();
+
+  // "en" and NULL both count; only the German one is excluded
+  expect(newReleaseCount(db)).toBe(2);
+  expect(latestNewReleases(db).map((r) => r.title).sort())
+    .toEqual(["English One", "Unknown Language"]);
 });

@@ -6,6 +6,7 @@ export interface WorkCandidate {
   firstPublicationYear?: number;
   isbns: string[];
   coverUrl?: string;
+  language?: string;
   seriesName?: string;
   seriesPosition?: number;
   mediaType?: "book" | "movie" | "tv" | "podcast";

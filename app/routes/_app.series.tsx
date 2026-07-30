@@ -1,6 +1,5 @@
 import { Layers } from "lucide-react";
 import { Form, Link, useLoaderData, useSearchParams } from "react-router";
-import { cn } from "../lib/cn";
 import type { Route } from "./+types/_app.series";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -11,6 +10,7 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { cn } from "../lib/cn";
 import { listAllSeries } from "../lib/series.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -38,8 +38,12 @@ export default function SeriesList() {
         <Link
           to="/series/new"
           className={cn(
-            "inline-flex min-h-10 items-center rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
-            "bg-orange-600 text-white hover:bg-orange-700",
+            "inline-flex min-w-10 items-center justify-center gap-1.5 rounded-lg",
+            "font-medium transition-transform active:scale-[0.96]",
+            "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+            "disabled:pointer-events-none disabled:opacity-50",
+            "min-h-10 px-3.5 py-2 text-sm",
+            "bg-orange-600 text-white hover:bg-orange-700 focus-visible:outline-orange-600",
           )}
         >
           New series

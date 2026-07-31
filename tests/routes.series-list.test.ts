@@ -25,3 +25,40 @@ test("series list loader returns sorted, searchable rows", async () => {
   const filtered = await (loader as any)({ request: await authedRequest("http://x/series?q=Listable") });
   expect(filtered.rows.every((r: any) => r.name.includes("Listable"))).toBe(true);
 });
+
+test("series list loader filters by follow status and sorts by it", async () => {
+  const db = getDb();
+  const { follow, series } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  ingestCandidate(db, { provider: "t", externalId: "FL1", title: "FL Book 1", authors: [], isbns: [], seriesName: "Followed List Series" });
+  ingestCandidate(db, { provider: "t", externalId: "FL2", title: "FL Book 2", authors: [], isbns: [], seriesName: "Unfollowed List Series" });
+  const [followed] = db.select().from(series).where(eq(series.name, "Followed List Series")).all();
+  db.insert(follow).values({ targetType: "series", targetId: followed.id, status: "active" }).run();
+
+  const { loader } = await import("../app/routes/_app.series");
+  const active = await (loader as any)({ request: await authedRequest("http://x/series?follow=active") });
+  expect(active.rows.map((r: any) => r.name)).toContain("Followed List Series");
+  expect(active.rows.every((r: any) => r.followStatus === "active")).toBe(true);
+
+  const none = await (loader as any)({ request: await authedRequest("http://x/series?follow=none") });
+  expect(none.rows.map((r: any) => r.name)).toContain("Unfollowed List Series");
+  expect(none.rows.every((r: any) => r.followStatus === null)).toBe(true);
+
+  const sorted = await (loader as any)({ request: await authedRequest("http://x/series?sort=followStatus") });
+  const statuses = sorted.rows.map((r: any) => r.followStatus);
+  expect(statuses.indexOf("active")).toBeLessThan(statuses.lastIndexOf(null));
+});
+
+test("series list loader ignores an unknown follow filter instead of erroring", async () => {
+  const { loader } = await import("../app/routes/_app.series");
+  const data = await (loader as any)({ request: await authedRequest("http://x/series?follow=bogus") });
+  expect(data.rows.length).toBeGreaterThan(0);
+});
+
+test("series list loader treats a wildcard search term literally", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "WLD1", title: "Wild Book", authors: [], isbns: [], seriesName: "Wildcard List Series" });
+  const { loader } = await import("../app/routes/_app.series");
+  const data = await (loader as any)({ request: await authedRequest("http://x/series?q=%25") });
+  expect(data.rows).toEqual([]);
+});

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../app/db/schema";
+import { creator, series, seriesWork, follow, release, work, workCreator, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
   addWorkToSeries,
@@ -14,6 +14,7 @@ import {
   removeWorkFromSeries,
   restampSeriesMediaTypes,
   seriesNotContainingWork,
+  seriesOtherThan,
   seriesProgress,
   setWorkPosition,
   undoLastMerge,
@@ -251,6 +252,12 @@ test("mergeSeries keeps the target follow and repoints source releases", () => {
   expect(releases).toHaveLength(1);
   expect(releases[0].followId).toBe(tf.id);
 });
+
+function attachAuthor(db: ReturnType<typeof createTestDb>, workId: number, name: string) {
+  db.insert(creator).values({ name }).onConflictDoNothing().run();
+  const [c] = db.select().from(creator).where(eq(creator.name, name)).all();
+  db.insert(workCreator).values({ workId, creatorId: c.id }).onConflictDoNothing().run();
+}
 
 function mkWork(db: ReturnType<typeof createTestDb>, title: string, mediaType: "book" | "movie", seriesId: number) {
   const [w] = db.insert(work).values({ title, mediaType }).returning().all();
@@ -568,8 +575,11 @@ test("worksNotInSeries excludes works already linked and works of a different me
   const linked = mkWork(db, "Already In Series", "book", s.id);
   const [candidate] = db.insert(work).values({ title: "Candidate Book", mediaType: "book" }).returning().all();
   const [wrongType] = db.insert(work).values({ title: "A Movie", mediaType: "movie" }).returning().all();
+  attachAuthor(db, linked, "Shared Author");
+  attachAuthor(db, candidate.id, "Shared Author");
+  attachAuthor(db, wrongType.id, "Shared Author");
 
-  const rows = worksNotInSeries(db, s.id);
+  const rows = worksNotInSeries(db, s.id, "Shared");
   const ids = rows.map((r) => r.id);
   expect(ids).toContain(candidate.id);
   expect(ids).not.toContain(linked);
@@ -828,4 +838,62 @@ test("listAllSeries combines a wildcard-containing search with a follow filter",
 
   expect(listAllSeries(db, { q: "50%", followStatus: "active" }).map((r) => r.name)).toEqual(["50% Off"]);
   expect(listAllSeries(db, { q: "50%", followStatus: "none" }).map((r) => r.name)).toEqual(["50% More"]);
+});
+
+test("worksNotInSeries returns nothing until an author is searched", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Empty Query Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Findable Book", mediaType: "book" }).returning().all();
+  attachAuthor(db, w.id, "Findable Author");
+
+  expect(worksNotInSeries(db, s.id, "")).toEqual([]);
+  expect(worksNotInSeries(db, s.id, "   ")).toEqual([]);
+  expect(worksNotInSeries(db, s.id, "Findable").map((r) => r.title)).toEqual(["Findable Book"]);
+});
+
+test("worksNotInSeries returns the author and year needed to tell candidates apart", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Detail Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Detailed Book", mediaType: "book", firstPublicationYear: 1999 })
+    .returning().all();
+  attachAuthor(db, w.id, "Detail Author");
+
+  const [row] = worksNotInSeries(db, s.id, "Detail Author");
+  expect(row).toEqual({ id: w.id, title: "Detailed Book", firstPublicationYear: 1999, authorName: "Detail Author" });
+});
+
+test("worksNotInSeries treats LIKE wildcards in the author query literally", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Wildcard Pick Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Some Book", mediaType: "book" }).returning().all();
+  attachAuthor(db, w.id, "Plain Author");
+
+  expect(worksNotInSeries(db, s.id, "%")).toEqual([]);
+  expect(worksNotInSeries(db, s.id, "_")).toEqual([]);
+});
+
+test("seriesNotContainingWork narrows by name search but lists everything when blank", () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "Loose Book 2", mediaType: "book" }).returning().all();
+  db.insert(series).values({ name: "Dresden Files", mediaType: "book" }).run();
+  db.insert(series).values({ name: "Discworld", mediaType: "book" }).run();
+  db.insert(series).values({ name: "100% Literal", mediaType: "book" }).run();
+
+  expect(seriesNotContainingWork(db, w.id, "book").map((r) => r.name))
+    .toEqual(["100% Literal", "Discworld", "Dresden Files"]);
+  expect(seriesNotContainingWork(db, w.id, "book", "dresden").map((r) => r.name)).toEqual(["Dresden Files"]);
+  expect(seriesNotContainingWork(db, w.id, "book", "%").map((r) => r.name)).toEqual(["100% Literal"]);
+});
+
+test("seriesOtherThan excludes the given series and narrows by name search", () => {
+  const db = createTestDb();
+  const [self] = db.insert(series).values({ name: "Self Series", mediaType: "book" }).returning().all();
+  db.insert(series).values({ name: "Other Alpha", mediaType: "book" }).run();
+  db.insert(series).values({ name: "Other Beta", mediaType: "book" }).run();
+  db.insert(series).values({ name: "50% Other", mediaType: "book" }).run();
+
+  expect(seriesOtherThan(db, self.id).map((r) => r.name)).toEqual(["50% Other", "Other Alpha", "Other Beta"]);
+  expect(seriesOtherThan(db, self.id, "alpha").map((r) => r.name)).toEqual(["Other Alpha"]);
+  expect(seriesOtherThan(db, self.id, "%").map((r) => r.name)).toEqual(["50% Other"]);
+  expect(seriesOtherThan(db, self.id, "Self")).toEqual([]);
 });

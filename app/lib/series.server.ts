@@ -112,23 +112,62 @@ export function addWorkToSeries(db: Db, seriesId: number, workId: number, positi
   db.insert(seriesWork).values({ seriesId, workId, position }).onConflictDoNothing().run();
 }
 
-export function worksNotInSeries(db: Db, seriesId: number): { id: number; title: string }[] {
+export function worksNotInSeries(
+  db: Db,
+  seriesId: number,
+  authorQuery: string,
+): { id: number; title: string; firstPublicationYear: number | null; authorName: string }[] {
+  const term = authorQuery.trim();
+  if (!term) return [];
   return db.$client.prepare(
-    `SELECT w.id, w.title FROM work w
+    `SELECT w.id, w.title, w.first_publication_year firstPublicationYear, MIN(c.name) authorName
+     FROM work w
      JOIN series s ON s.id = ?
+     JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
+     JOIN creator c ON c.id = wc.creator_id
      WHERE w.media_type = s.media_type
+       AND c.name LIKE ? ESCAPE '\\'
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = ? AND sw.work_id = w.id)
-     ORDER BY w.title COLLATE NOCASE`,
-  ).all(seriesId, seriesId) as { id: number; title: string }[];
+     GROUP BY w.id
+     ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
+  ).all(seriesId, likeContains(term), seriesId) as {
+    id: number; title: string; firstPublicationYear: number | null; authorName: string;
+  }[];
 }
 
-export function seriesNotContainingWork(db: Db, workId: number, mediaType: string): { id: number; name: string }[] {
+export function seriesNotContainingWork(
+  db: Db,
+  workId: number,
+  mediaType: string,
+  q?: string,
+): { id: number; name: string }[] {
+  const params: unknown[] = [mediaType, workId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND s.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
   return db.$client.prepare(
     `SELECT s.id, s.name FROM series s
      WHERE s.media_type = ?
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = s.id AND sw.work_id = ?)
+       ${nameFilter}
      ORDER BY s.name COLLATE NOCASE`,
-  ).all(mediaType, workId) as { id: number; name: string }[];
+  ).all(...params) as { id: number; name: string }[];
+}
+
+export function seriesOtherThan(db: Db, seriesId: number, q?: string): { id: number; name: string }[] {
+  const params: unknown[] = [seriesId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND s.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
+  return db.$client.prepare(
+    `SELECT s.id, s.name FROM series s
+     WHERE s.id != ? ${nameFilter}
+     ORDER BY s.name COLLATE NOCASE`,
+  ).all(...params) as { id: number; name: string }[];
 }
 
 export function deleteSeries(db: Db, seriesId: number): void {

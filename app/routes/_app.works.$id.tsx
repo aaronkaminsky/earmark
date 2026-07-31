@@ -32,8 +32,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const editions = db.select().from(edition).where(eq(edition.workId, id)).all();
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
   const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, id)).all();
-  const addableSeries = seriesNotContainingWork(db, id, w.mediaType);
-  return { w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries };
+  const seriesQ = new URL(request.url).searchParams.get("seriesQ")?.trim() ?? "";
+  const addableSeries = seriesNotContainingWork(db, id, w.mediaType, seriesQ);
+  return { w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -103,7 +104,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries } = useLoaderData<typeof loader>();
+  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ } = useLoaderData<typeof loader>();
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   return (
     <div>
@@ -122,6 +123,13 @@ export default function WorkPage() {
             </p>
           ))}
           {entry ? <Badge tone={entry.status}>{entry.status}</Badge> : null}
+          <Form method="get" className="flex flex-wrap items-center gap-2 pt-1">
+            <Input
+              name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"
+              className="w-52" aria-label="Filter series by name"
+            />
+            <Button type="submit" variant="secondary" size="sm">Filter</Button>
+          </Form>
           {addableSeries.length ? (
             <Form method="post" className="flex flex-wrap items-center gap-2 pt-1">
               <input type="hidden" name="intent" value="add_to_series" />
@@ -131,7 +139,11 @@ export default function WorkPage() {
               <Input name="position" type="number" step="any" placeholder="#" className="w-16" />
               <Button type="submit" variant="secondary" size="sm">Add to series</Button>
             </Form>
-          ) : null}
+          ) : (
+            <p className="pt-1 text-xs text-gray-500 dark:text-gray-400">
+              {seriesQ ? `No series matching "${seriesQ}".` : "No other series of this type to add this to."}
+            </p>
+          )}
         </div>
       </div>
 

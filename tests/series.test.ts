@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../app/db/schema";
+import { creator, series, seriesWork, follow, release, work, workCreator, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
   addWorkToSeries,
@@ -14,10 +14,11 @@ import {
   removeWorkFromSeries,
   restampSeriesMediaTypes,
   seriesNotContainingWork,
+  seriesOtherThan,
   seriesProgress,
   setWorkPosition,
   undoLastMerge,
-  worksByAuthorSearch,
+  worksMatchingSearch,
   worksNotInSeries,
 } from "../app/lib/series.server";
 
@@ -251,6 +252,12 @@ test("mergeSeries keeps the target follow and repoints source releases", () => {
   expect(releases).toHaveLength(1);
   expect(releases[0].followId).toBe(tf.id);
 });
+
+function attachAuthor(db: ReturnType<typeof createTestDb>, workId: number, name: string) {
+  db.insert(creator).values({ name }).onConflictDoNothing().run();
+  const [c] = db.select().from(creator).where(eq(creator.name, name)).all();
+  db.insert(workCreator).values({ workId, creatorId: c.id }).onConflictDoNothing().run();
+}
 
 function mkWork(db: ReturnType<typeof createTestDb>, title: string, mediaType: "book" | "movie", seriesId: number) {
   const [w] = db.insert(work).values({ title, mediaType }).returning().all();
@@ -568,8 +575,11 @@ test("worksNotInSeries excludes works already linked and works of a different me
   const linked = mkWork(db, "Already In Series", "book", s.id);
   const [candidate] = db.insert(work).values({ title: "Candidate Book", mediaType: "book" }).returning().all();
   const [wrongType] = db.insert(work).values({ title: "A Movie", mediaType: "movie" }).returning().all();
+  attachAuthor(db, linked, "Shared Author");
+  attachAuthor(db, candidate.id, "Shared Author");
+  attachAuthor(db, wrongType.id, "Shared Author");
 
-  const rows = worksNotInSeries(db, s.id);
+  const rows = worksNotInSeries(db, s.id, "Shared");
   const ids = rows.map((r) => r.id);
   expect(ids).toContain(candidate.id);
   expect(ids).not.toContain(linked);
@@ -683,7 +693,7 @@ test("createSeries keeps the same name under a different media type distinct", (
   expect(tv.seriesId).not.toBe(book.seriesId);
 });
 
-test("worksByAuthorSearch matches authors case-insensitively by substring", () => {
+test("worksMatchingSearch matches authors case-insensitively by substring", () => {
   const db = createTestDb();
   ingestCandidate(db, {
     provider: "t", externalId: "DCC1", title: "Dungeon Crawler Carl",
@@ -698,22 +708,22 @@ test("worksByAuthorSearch matches authors case-insensitively by substring", () =
     authors: ["Someone Else"], isbns: [], firstPublicationYear: 1999,
   });
 
-  const rows = worksByAuthorSearch(db, "dinniman", "book");
+  const rows = worksMatchingSearch(db, "dinniman", "book");
   expect(rows.map((r) => r.title)).toEqual(["Dungeon Crawler Carl", "Carl's Doomsday Scenario"]);
   expect(rows[0].authorName).toBe("Matt Dinniman");
   expect(rows[0].firstPublicationYear).toBe(2020);
 });
 
-test("worksByAuthorSearch returns nothing for a blank query", () => {
+test("worksMatchingSearch returns nothing for a blank query", () => {
   const db = createTestDb();
   ingestCandidate(db, {
     provider: "t", externalId: "BLANK1", title: "Some Book", authors: ["An Author"], isbns: [],
   });
-  expect(worksByAuthorSearch(db, "", "book")).toEqual([]);
-  expect(worksByAuthorSearch(db, "   ", "book")).toEqual([]);
+  expect(worksMatchingSearch(db, "", "book")).toEqual([]);
+  expect(worksMatchingSearch(db, "   ", "book")).toEqual([]);
 });
 
-test("worksByAuthorSearch scopes results to the given media type", () => {
+test("worksMatchingSearch scopes results to the given media type", () => {
   const db = createTestDb();
   ingestCandidate(db, {
     provider: "t", externalId: "MT1", title: "A Book", authors: ["Same Person"], isbns: [], mediaType: "book",
@@ -721,11 +731,11 @@ test("worksByAuthorSearch scopes results to the given media type", () => {
   ingestCandidate(db, {
     provider: "t", externalId: "MT2", title: "A Movie", authors: ["Same Person"], isbns: [], mediaType: "movie",
   });
-  expect(worksByAuthorSearch(db, "Same Person", "book").map((r) => r.title)).toEqual(["A Book"]);
-  expect(worksByAuthorSearch(db, "Same Person", "movie").map((r) => r.title)).toEqual(["A Movie"]);
+  expect(worksMatchingSearch(db, "Same Person", "book").map((r) => r.title)).toEqual(["A Book"]);
+  expect(worksMatchingSearch(db, "Same Person", "movie").map((r) => r.title)).toEqual(["A Movie"]);
 });
 
-test("worksByAuthorSearch sorts works with no publication year last", () => {
+test("worksMatchingSearch sorts works with no publication year last", () => {
   const db = createTestDb();
   ingestCandidate(db, {
     provider: "t", externalId: "Y0", title: "Undated Book", authors: ["Yearless Author"], isbns: [],
@@ -738,7 +748,7 @@ test("worksByAuthorSearch sorts works with no publication year last", () => {
     provider: "t", externalId: "Y1", title: "First Book",
     authors: ["Yearless Author"], isbns: [], firstPublicationYear: 2001,
   });
-  expect(worksByAuthorSearch(db, "Yearless", "book").map((r) => r.title))
+  expect(worksMatchingSearch(db, "Yearless", "book").map((r) => r.title))
     .toEqual(["First Book", "Second Book", "Undated Book"]);
 });
 
@@ -758,7 +768,7 @@ test("listAllSeries treats LIKE wildcards in the query as literal characters", (
   expect(listAllSeries(db, { q: "Plain" }).map((r) => r.name)).toEqual(["Plain Series"]);
 });
 
-test("worksByAuthorSearch treats LIKE wildcards in the query as literal characters", () => {
+test("worksMatchingSearch treats LIKE wildcards in the query as literal characters", () => {
   const db = createTestDb();
   ingestCandidate(db, {
     provider: "t", externalId: "AWC1", title: "Wildcard Book",
@@ -774,10 +784,10 @@ test("worksByAuthorSearch treats LIKE wildcards in the query as literal characte
     authors: ["C\\D Author"], isbns: [],
   });
 
-  expect(worksByAuthorSearch(db, "%", "book")).toEqual([]);
-  expect(worksByAuthorSearch(db, "_", "book").map((r) => r.title)).toEqual(["Literal Book"]);
-  expect(worksByAuthorSearch(db, "\\", "book").map((r) => r.title)).toEqual(["Backslash Book"]);
-  expect(worksByAuthorSearch(db, "Percent", "book").map((r) => r.title)).toEqual(["Wildcard Book"]);
+  expect(worksMatchingSearch(db, "%", "book")).toEqual([]);
+  expect(worksMatchingSearch(db, "_", "book").map((r) => r.title)).toEqual(["Literal Book"]);
+  expect(worksMatchingSearch(db, "\\", "book").map((r) => r.title)).toEqual(["Backslash Book"]);
+  expect(worksMatchingSearch(db, "Percent", "book").map((r) => r.title)).toEqual(["Wildcard Book"]);
 });
 
 test("listAllSeries filters by follow status, including unfollowed", () => {
@@ -828,4 +838,98 @@ test("listAllSeries combines a wildcard-containing search with a follow filter",
 
   expect(listAllSeries(db, { q: "50%", followStatus: "active" }).map((r) => r.name)).toEqual(["50% Off"]);
   expect(listAllSeries(db, { q: "50%", followStatus: "none" }).map((r) => r.name)).toEqual(["50% More"]);
+});
+
+test("worksNotInSeries returns nothing until an author is searched", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Empty Query Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Findable Book", mediaType: "book" }).returning().all();
+  attachAuthor(db, w.id, "Findable Author");
+
+  expect(worksNotInSeries(db, s.id, "")).toEqual([]);
+  expect(worksNotInSeries(db, s.id, "   ")).toEqual([]);
+  expect(worksNotInSeries(db, s.id, "Findable").map((r) => r.title)).toEqual(["Findable Book"]);
+});
+
+test("worksNotInSeries returns the author and year needed to tell candidates apart", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Detail Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Detailed Book", mediaType: "book", firstPublicationYear: 1999 })
+    .returning().all();
+  attachAuthor(db, w.id, "Detail Author");
+
+  const [row] = worksNotInSeries(db, s.id, "Detail Author");
+  expect(row).toEqual({ id: w.id, title: "Detailed Book", firstPublicationYear: 1999, authorName: "Detail Author" });
+});
+
+test("worksNotInSeries treats LIKE wildcards in the author query literally", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Wildcard Pick Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Some Book", mediaType: "book" }).returning().all();
+  attachAuthor(db, w.id, "Plain Author");
+
+  expect(worksNotInSeries(db, s.id, "%")).toEqual([]);
+  expect(worksNotInSeries(db, s.id, "_")).toEqual([]);
+});
+
+test("seriesNotContainingWork narrows by name search but lists everything when blank", () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "Loose Book 2", mediaType: "book" }).returning().all();
+  db.insert(series).values({ name: "Dresden Files", mediaType: "book" }).run();
+  db.insert(series).values({ name: "Discworld", mediaType: "book" }).run();
+  db.insert(series).values({ name: "100% Literal", mediaType: "book" }).run();
+
+  expect(seriesNotContainingWork(db, w.id, "book").map((r) => r.name))
+    .toEqual(["100% Literal", "Discworld", "Dresden Files"]);
+  expect(seriesNotContainingWork(db, w.id, "book", "dresden").map((r) => r.name)).toEqual(["Dresden Files"]);
+  expect(seriesNotContainingWork(db, w.id, "book", "%").map((r) => r.name)).toEqual(["100% Literal"]);
+});
+
+test("seriesOtherThan excludes the given series and narrows by name search", () => {
+  const db = createTestDb();
+  const [self] = db.insert(series).values({ name: "Self Series", mediaType: "book" }).returning().all();
+  db.insert(series).values({ name: "Other Alpha", mediaType: "book" }).run();
+  db.insert(series).values({ name: "Other Beta", mediaType: "book" }).run();
+  db.insert(series).values({ name: "50% Other", mediaType: "book" }).run();
+
+  expect(seriesOtherThan(db, self.id).map((r) => r.name)).toEqual(["50% Other", "Other Alpha", "Other Beta"]);
+  expect(seriesOtherThan(db, self.id, "alpha").map((r) => r.name)).toEqual(["Other Alpha"]);
+  expect(seriesOtherThan(db, self.id, "%").map((r) => r.name)).toEqual(["50% Other"]);
+  expect(seriesOtherThan(db, self.id, "Self")).toEqual([]);
+});
+
+test("worksMatchingSearch finds works by title, including works with no author at all", () => {
+  const db = createTestDb();
+  const [orphan] = db.insert(work).values({ title: "Transmetropolitan", mediaType: "book" }).returning().all();
+  ingestCandidate(db, {
+    provider: "t", externalId: "TM1", title: "Something Else", authors: ["Warren Ellis"], isbns: [],
+  });
+
+  const byTitle = worksMatchingSearch(db, "Transmetro", "book");
+  expect(byTitle.map((r) => r.id)).toEqual([orphan.id]);
+  expect(byTitle[0].authorName).toBeNull();
+
+  expect(worksMatchingSearch(db, "Ellis", "book").map((r) => r.title)).toEqual(["Something Else"]);
+});
+
+test("worksNotInSeries finds works by title, including works with no author at all", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Orphan Host Series", mediaType: "book" }).returning().all();
+  const [orphan] = db.insert(work).values({ title: "Hellboy", mediaType: "book" }).returning().all();
+  const [linked] = db.insert(work).values({ title: "Hellboy Two", mediaType: "book" }).returning().all();
+  db.insert(seriesWork).values({ seriesId: s.id, workId: linked.id }).run();
+
+  const rows = worksNotInSeries(db, s.id, "Hellboy");
+  expect(rows.map((r) => r.id)).toEqual([orphan.id]);
+  expect(rows[0].authorName).toBeNull();
+});
+
+test("worksMatchingSearch reports the matched author when a work has several", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "MA1", title: "Co-written Book",
+    authors: ["Aaron First", "Zoe Second"], isbns: [],
+  });
+  expect(worksMatchingSearch(db, "Zoe", "book")[0].authorName).toBe("Zoe Second");
+  expect(worksMatchingSearch(db, "Aaron", "book")[0].authorName).toBe("Aaron First");
 });

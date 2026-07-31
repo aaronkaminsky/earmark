@@ -9,24 +9,27 @@ import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
-import { series } from "../db/schema";
+import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
   addWorkToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
-  removeWorkFromSeries, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
+  removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
   const seriesId = Number(params.id);
-  const otherSeries = db.select({ id: series.id, name: series.name }).from(series)
-    .where(ne(series.id, seriesId)).all();
+  const url = new URL(request.url);
+  const addAuthor = url.searchParams.get("addAuthor")?.trim() ?? "";
+  const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
   return {
     ...seriesProgress(db, seriesId),
-    otherSeries,
-    addableWorks: worksNotInSeries(db, seriesId),
+    addAuthor,
+    mergeQ,
+    otherSeries: seriesOtherThan(db, seriesId, mergeQ),
+    addableWorks: worksNotInSeries(db, seriesId, addAuthor),
     follow: getSeriesFollow(db, seriesId),
     pendingUndo: pendingUndoForTarget(db, seriesId),
   };
@@ -71,7 +74,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
   if (intent === "remove_work" || intent === "add_work" || intent === "set_position") {
     const workId = Number(form.get("workId"));
-    if (!Number.isInteger(workId)) throw new Response("bad work", { status: 400 });
+    if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
     const seriesId = Number(params.id);
     const db = getDb();
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
@@ -79,6 +82,11 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (intent === "remove_work") {
       removeWorkFromSeries(db, seriesId, workId);
     } else if (intent === "add_work") {
+      const [target] = db.select().from(work).where(eq(work.id, workId)).all();
+      if (!target) throw new Response("work not found", { status: 404 });
+      if (target.mediaType !== s.mediaType) {
+        throw new Response("work is a different media type to this series", { status: 400 });
+      }
       addWorkToSeries(db, seriesId, workId);
     } else {
       const rawPosition = form.get("position");
@@ -206,25 +214,65 @@ export default function SeriesPage() {
         position fall back to sorting by first-publication year, then title.
       </p>
 
-      {p.addableWorks.length ? (
-        <Form method="post" className="mb-3 flex items-center gap-2">
-          <input type="hidden" name="intent" value="add_work" />
-          <Select name="workId">
-            {p.addableWorks.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}
-          </Select>
-          <Button type="submit" variant="secondary">Add to this series</Button>
+      <section className="mb-6">
+        <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h2>
+        <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
+          {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+          <Input
+            name="addAuthor" defaultValue={p.addAuthor} placeholder="Search your library by author or title"
+            className="min-w-56 flex-1" aria-label="Search works by author or title"
+          />
+          <Button type="submit" variant="secondary">Find books</Button>
         </Form>
-      ) : null}
+        {p.addableWorks.length ? (
+          <ul className="space-y-2 text-sm">
+            {p.addableWorks.map((w) => (
+              <li key={w.id} className="flex items-center justify-between gap-3">
+                <span>
+                  {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
+                  {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
+                </span>
+                <Form method="post">
+                  <input type="hidden" name="intent" value="add_work" />
+                  <input type="hidden" name="workId" value={w.id} />
+                  <Button type="submit" variant="secondary" size="sm">Add</Button>
+                </Form>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {p.addAuthor
+              ? `Nothing matching "${p.addAuthor}" that isn't already in this series.`
+              : "Search by author or title to find books in your library to add."}
+          </p>
+        )}
+      </section>
 
-      {p.otherSeries.length ? (
-        <Form method="post" className="flex items-center gap-2">
-          <input type="hidden" name="intent" value="merge" />
-          <Select name="targetId">
-            {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </Select>
-          <Button type="submit" variant="secondary">Merge this series into selected</Button>
+      <section>
+        <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Merge this series into another</h2>
+        <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
+          {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+          <Input
+            name="mergeQ" defaultValue={p.mergeQ} placeholder="Filter series by name"
+            className="min-w-56 flex-1" aria-label="Filter merge targets by name"
+          />
+          <Button type="submit" variant="secondary">Filter</Button>
         </Form>
-      ) : null}
+        {p.otherSeries.length ? (
+          <Form method="post" className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="intent" value="merge" />
+            <Select name="targetId">
+              {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+            <Button type="submit" variant="secondary">Merge this series into selected</Button>
+          </Form>
+        ) : (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {p.mergeQ ? `No other series matching "${p.mergeQ}".` : "No other series to merge into."}
+          </p>
+        )}
+      </section>
     </div>
   );
 }

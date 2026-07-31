@@ -5,7 +5,7 @@ import { getDb } from "../app/db/client.server";
 import { series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { getSeriesFollow } from "../app/lib/follows.server";
-import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
+import { mergeSeries, pendingUndoForTarget, seriesProgress, undoLastMerge } from "../app/lib/series.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -419,4 +419,65 @@ test("set_position 404s for an unknown series id", async () => {
   } catch (e) { caught = e; }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(404);
+});
+
+test("series loader searches addable works by author and filters merge targets by name", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "PK1", title: "Picker Book One", authors: ["Picker Author"], isbns: [], seriesName: "Picker Series" });
+  ingestCandidate(db, { provider: "t", externalId: "PK2", title: "Picker Book Two", authors: ["Picker Author"], isbns: [] });
+  ingestCandidate(db, { provider: "t", externalId: "PK3", title: "Merge Target Book", authors: ["Other Author"], isbns: [], seriesName: "Mergeable Target" });
+  const [s] = db.select().from(series).where(eq(series.name, "Picker Series")).all();
+
+  const { loader } = await import("../app/routes/_app.series_.$id");
+  const load = async (qs: string) =>
+    (loader as any)({ request: await authedRequest(`http://x/series/${s.id}${qs}`), params: { id: String(s.id) } });
+
+  const bare = await load("");
+  expect(bare.addableWorks).toEqual([]);
+
+  const searched = await load("?addAuthor=Picker");
+  expect(searched.addableWorks.map((w: any) => w.title)).toEqual(["Picker Book Two"]);
+  expect(searched.addableWorks[0].authorName).toBe("Picker Author");
+
+  const wildcard = await load("?addAuthor=%25");
+  expect(wildcard.addableWorks).toEqual([]);
+
+  const merges = await load("?mergeQ=Mergeable");
+  expect(merges.otherSeries.map((x: any) => x.name)).toEqual(["Mergeable Target"]);
+  expect(merges.otherSeries.map((x: any) => x.name)).not.toContain("Picker Series");
+});
+
+test("add_work rejects a work of a different media type and an unknown work", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "MT1", title: "Book For Series", authors: [], isbns: [], seriesName: "Media Guard Series" });
+  const movie = ingestCandidate(db, { provider: "t", externalId: "MT2", title: "A Movie Work", authors: [], isbns: [], mediaType: "movie" }).workId;
+  const [s] = db.select().from(series).where(eq(series.name, "Media Guard Series")).all();
+  const { action } = await import("../app/routes/_app.series_.$id");
+
+  const post = async (workId: string) => {
+    const form = new FormData();
+    form.set("intent", "add_work");
+    form.set("workId", workId);
+    try {
+      await (action as any)({
+        request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+        params: { id: String(s.id) },
+      });
+    } catch (e) { return e as Response; }
+    return null;
+  };
+
+  const wrongType = await post(String(movie));
+  expect(wrongType).toBeInstanceOf(Response);
+  expect(wrongType!.status).toBe(400);
+
+  const unknown = await post("999999");
+  expect(unknown).toBeInstanceOf(Response);
+  expect(unknown!.status).toBe(404);
+
+  const blank = await post("");
+  expect(blank).toBeInstanceOf(Response);
+  expect(blank!.status).toBe(400);
+
+  expect(seriesProgress(db, s.id).works.map((w) => w.title)).toEqual(["Book For Series"]);
 });

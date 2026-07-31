@@ -377,3 +377,75 @@ test("loader 404s for a non-numeric work id", async () => {
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(404);
 });
+
+test("work loader filters addable series by name and treats wildcards literally", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const db = getDb();
+  const workId = ingestCandidate(db, {
+    provider: "t", externalId: "WSQ1", title: "Series Filter Book", authors: [], isbns: [],
+  }).workId;
+  ingestCandidate(db, { provider: "t", externalId: "WSQ2", title: "B", authors: [], isbns: [], seriesName: "Dresden Filterable" });
+  ingestCandidate(db, { provider: "t", externalId: "WSQ3", title: "C", authors: [], isbns: [], seriesName: "Discworld Filterable" });
+
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const load = async (qs: string) =>
+    (loader as any)({ request: await authedRequest(`http://x/works/${workId}${qs}`), params: { id: String(workId) } });
+
+  const all = await load("");
+  expect(all.addableSeries.map((s: any) => s.name)).toEqual(
+    expect.arrayContaining(["Dresden Filterable", "Discworld Filterable"]),
+  );
+
+  const filtered = await load("?seriesQ=Dresden");
+  expect(filtered.addableSeries.map((s: any) => s.name)).toEqual(["Dresden Filterable"]);
+  expect(filtered.seriesQ).toBe("Dresden");
+
+  const wildcard = await load("?seriesQ=%25");
+  expect(wildcard.addableSeries).toEqual([]);
+});
+
+test("add_to_series rejects a series of a different media type and an unknown series", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+
+  const bookId = ingestCandidate(db, {
+    provider: "t", externalId: "ATS1", title: "A Book Work", authors: [], isbns: [],
+  }).workId;
+  ingestCandidate(db, {
+    provider: "t", externalId: "ATS2", title: "A Movie Work", authors: [], isbns: [],
+    mediaType: "movie", seriesName: "Movie Only Series",
+  });
+  const [movieSeries] = db.select().from(series).where(eq(series.name, "Movie Only Series")).all();
+
+  const { action } = await import("../app/routes/_app.works.$id");
+  const post = async (seriesId: string) => {
+    const form = new FormData();
+    form.set("intent", "add_to_series");
+    form.set("seriesId", seriesId);
+    try {
+      await (action as any)({
+        request: await authedRequest(`http://x/works/${bookId}`, { method: "POST", body: form }),
+        params: { id: String(bookId) },
+      });
+    } catch (e) { return e as Response; }
+    return null;
+  };
+
+  const wrongType = await post(String(movieSeries.id));
+  expect(wrongType).toBeInstanceOf(Response);
+  expect(wrongType!.status).toBe(400);
+
+  const unknown = await post("999999");
+  expect(unknown).toBeInstanceOf(Response);
+  expect(unknown!.status).toBe(404);
+
+  const blank = await post("");
+  expect(blank).toBeInstanceOf(Response);
+  expect(blank!.status).toBe(400);
+
+  expect(db.select().from(seriesWork).where(eq(seriesWork.workId, bookId)).all()).toEqual([]);
+});

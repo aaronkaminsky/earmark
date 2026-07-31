@@ -112,23 +112,75 @@ export function addWorkToSeries(db: Db, seriesId: number, workId: number, positi
   db.insert(seriesWork).values({ seriesId, workId, position }).onConflictDoNothing().run();
 }
 
-export function worksNotInSeries(db: Db, seriesId: number): { id: number; title: string }[] {
+// Matches on author OR title. Title matching is load-bearing, not a convenience: 14 of the
+// 807 works in the real library have no creator row at all (Hellboy, Transmetropolitan, the
+// Lord of the Rings films), and there is no UI for adding one -- an author-only search would
+// make exactly the works most worth grouping into a series permanently unreachable here.
+export function worksNotInSeries(
+  db: Db,
+  seriesId: number,
+  query: string,
+): { id: number; title: string; firstPublicationYear: number | null; authorName: string | null }[] {
+  const term = query.trim();
+  if (!term) return [];
+  const like = likeContains(term);
   return db.$client.prepare(
-    `SELECT w.id, w.title FROM work w
+    `SELECT w.id, w.title, w.first_publication_year firstPublicationYear,
+            MIN(CASE WHEN c.name LIKE ? ESCAPE '\\' THEN c.name END) matchedAuthor,
+            MIN(c.name) anyAuthor
+     FROM work w
      JOIN series s ON s.id = ?
+     LEFT JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
+     LEFT JOIN creator c ON c.id = wc.creator_id
      WHERE w.media_type = s.media_type
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = ? AND sw.work_id = w.id)
-     ORDER BY w.title COLLATE NOCASE`,
-  ).all(seriesId, seriesId) as { id: number; title: string }[];
+     GROUP BY w.id
+     HAVING w.title LIKE ? ESCAPE '\\' OR matchedAuthor IS NOT NULL
+     ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
+  ).all(like, seriesId, seriesId, like).map((r) => {
+    const row = r as { id: number; title: string; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
+    return {
+      id: row.id,
+      title: row.title,
+      firstPublicationYear: row.firstPublicationYear,
+      authorName: row.matchedAuthor ?? row.anyAuthor,
+    };
+  });
 }
 
-export function seriesNotContainingWork(db: Db, workId: number, mediaType: string): { id: number; name: string }[] {
+export function seriesNotContainingWork(
+  db: Db,
+  workId: number,
+  mediaType: string,
+  q?: string,
+): { id: number; name: string }[] {
+  const params: unknown[] = [mediaType, workId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND s.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
   return db.$client.prepare(
     `SELECT s.id, s.name FROM series s
      WHERE s.media_type = ?
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = s.id AND sw.work_id = ?)
+       ${nameFilter}
      ORDER BY s.name COLLATE NOCASE`,
-  ).all(mediaType, workId) as { id: number; name: string }[];
+  ).all(...params) as { id: number; name: string }[];
+}
+
+export function seriesOtherThan(db: Db, seriesId: number, q?: string): { id: number; name: string }[] {
+  const params: unknown[] = [seriesId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND s.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
+  return db.$client.prepare(
+    `SELECT s.id, s.name FROM series s
+     WHERE s.id != ? ${nameFilter}
+     ORDER BY s.name COLLATE NOCASE`,
+  ).all(...params) as { id: number; name: string }[];
 }
 
 export function deleteSeries(db: Db, seriesId: number): void {
@@ -317,22 +369,34 @@ export function createSeries(
   return { seriesId: s.id, created: true };
 }
 
-export function worksByAuthorSearch(
+// Matches on author OR title, for the same reason as worksNotInSeries above: works with no
+// creator row must stay reachable.
+export function worksMatchingSearch(
   db: Db,
   q: string,
   mediaType: string,
-): { id: number; title: string; firstPublicationYear: number | null; authorName: string }[] {
+): { id: number; title: string; firstPublicationYear: number | null; authorName: string | null }[] {
   const term = q.trim();
   if (!term) return [];
+  const like = likeContains(term);
   return db.$client.prepare(
-    `SELECT w.id, w.title, w.first_publication_year firstPublicationYear, MIN(c.name) authorName
+    `SELECT w.id, w.title, w.first_publication_year firstPublicationYear,
+            MIN(CASE WHEN c.name LIKE ? ESCAPE '\\' THEN c.name END) matchedAuthor,
+            MIN(c.name) anyAuthor
      FROM work w
-     JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
-     JOIN creator c ON c.id = wc.creator_id
-     WHERE w.media_type = ? AND c.name LIKE ? ESCAPE '\\'
+     LEFT JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
+     LEFT JOIN creator c ON c.id = wc.creator_id
+     WHERE w.media_type = ?
      GROUP BY w.id
+     HAVING w.title LIKE ? ESCAPE '\\' OR matchedAuthor IS NOT NULL
      ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
-  ).all(mediaType, likeContains(term)) as {
-    id: number; title: string; firstPublicationYear: number | null; authorName: string;
-  }[];
+  ).all(like, mediaType, like).map((r) => {
+    const row = r as { id: number; title: string; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
+    return {
+      id: row.id,
+      title: row.title,
+      firstPublicationYear: row.firstPublicationYear,
+      authorName: row.matchedAuthor ?? row.anyAuthor,
+    };
+  });
 }

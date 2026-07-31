@@ -7,7 +7,7 @@ import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { setSeriesFollowStatus } from "../lib/follows.server";
-import { addWorkToSeries, createSeries, worksByAuthorSearch } from "../lib/series.server";
+import { addWorkToSeries, createSeries, worksMatchingSearch } from "../lib/series.server";
 
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 type MediaType = (typeof MEDIA_TYPES)[number];
@@ -20,7 +20,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const mediaType: MediaType = MEDIA_TYPES.includes(rawType as MediaType)
     ? (rawType as MediaType) : "book";
   const author = url.searchParams.get("author")?.trim() ?? "";
-  const works = worksByAuthorSearch(getDb(), author, mediaType)
+  const works = worksMatchingSearch(getDb(), author, mediaType)
     .map((w, i) => ({ ...w, defaultPosition: i + 1 }));
   return { name, mediaType, author, works };
 }
@@ -83,11 +83,11 @@ export default function NewSeriesPage() {
           <Select name="mediaType" defaultValue={mediaType}>
             {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
           </Select>
-          <Input name="author" defaultValue={author} placeholder="Author" className="min-w-48 flex-1" />
+          <Input name="author" defaultValue={author} placeholder="Author or title" className="min-w-48 flex-1" aria-label="Search your library by author or title" />
           <Button type="submit" formMethod="get" formAction="/series/new" variant="secondary">Find books</Button>
         </div>
         <p className="mb-6 text-sm text-gray-500 dark:text-gray-400">
-          Name the series, then search your library by author to find the books that belong in it.
+          Name the series, then search your library by author or title to find the books that belong in it.
           Positions are prefilled by publication year — edit them if the reading order differs.
         </p>
 
@@ -117,7 +117,7 @@ export default function NewSeriesPage() {
                 className="h-4 w-4 accent-orange-600"
               />
               <span className="flex-1">
-                {w.title} — {w.authorName}
+                {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
                 {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
               </span>
               <Input

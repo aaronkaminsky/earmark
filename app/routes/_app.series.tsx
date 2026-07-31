@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
@@ -13,14 +14,26 @@ import { requireAuth } from "../lib/auth.server";
 import { cn } from "../lib/cn";
 import { listAllSeries } from "../lib/series.server";
 
+const FOLLOW_FILTERS = ["active", "paused", "dropped", "none"] as const;
+
+const FOLLOW_FILTER_LABELS: Record<(typeof FOLLOW_FILTERS)[number], string> = {
+  active: "active",
+  paused: "paused",
+  dropped: "dropped",
+  none: "not followed",
+};
+
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const url = new URL(request.url);
   const sortParam = url.searchParams.get("sort");
-  const sort = ["name", "mediaType", "workCount"].includes(sortParam ?? "")
-    ? (sortParam as "name" | "mediaType" | "workCount") : undefined;
+  const sort = ["name", "mediaType", "workCount", "followStatus"].includes(sortParam ?? "")
+    ? (sortParam as "name" | "mediaType" | "workCount" | "followStatus") : undefined;
   const dir = url.searchParams.get("dir") === "desc" ? "desc" : "asc";
-  const rows = listAllSeries(getDb(), { q: url.searchParams.get("q") ?? undefined, sort, dir });
+  const followParam = url.searchParams.get("follow");
+  const followStatus = FOLLOW_FILTERS.includes(followParam as (typeof FOLLOW_FILTERS)[number])
+    ? (followParam as (typeof FOLLOW_FILTERS)[number]) : undefined;
+  const rows = listAllSeries(getDb(), { q: url.searchParams.get("q") ?? undefined, followStatus, sort, dir });
   return { rows };
 }
 
@@ -31,8 +44,12 @@ export default function SeriesList() {
     <div>
       <PageHeader title="Series" />
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <Form method="get" action="/series" className="flex flex-1 gap-2">
+        <Form method="get" action="/series" className="flex flex-1 flex-wrap gap-2">
           <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" className="min-w-48 flex-1" />
+          <Select name="follow" defaultValue={sp.get("follow") ?? ""} aria-label="Filter by follow status">
+            <option value="">any follow status</option>
+            {FOLLOW_FILTERS.map((f) => <option key={f} value={f}>{FOLLOW_FILTER_LABELS[f]}</option>)}
+          </Select>
           <Button type="submit">Search</Button>
         </Form>
         <Link
@@ -56,7 +73,7 @@ export default function SeriesList() {
               <th className="px-4 py-3"><SortLink col="name" label="Name" basePath="/series" /></th>
               <th className="px-4 py-3"><SortLink col="mediaType" label="Type" basePath="/series" /></th>
               <th className="px-4 py-3"><SortLink col="workCount" label="Works" basePath="/series" /></th>
-              <th className="px-4 py-3">Follow status</th>
+              <th className="px-4 py-3"><SortLink col="followStatus" label="Follow status" basePath="/series" /></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">

@@ -3,6 +3,15 @@ import type { Db } from "../db/client.server";
 import { follow, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
+// SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
+// every row. Pair with `LIKE ? ESCAPE '\'`.
+function likeContains(term: string): string {
+  return `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+const FOLLOW_STATUS_RANK =
+  "CASE f.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'dropped' THEN 2 ELSE 3 END";
+
 export function restampSeriesMediaTypes(db: Db): number {
   let changed = 0;
   for (const s of db.select().from(series).all()) {
@@ -237,18 +246,31 @@ export function undoLastMerge(db: Db): number {
 
 export function listAllSeries(
   db: Db,
-  opts: { q?: string; sort?: "name" | "mediaType" | "workCount"; dir?: "asc" | "desc" } = {},
+  opts: {
+    q?: string;
+    followStatus?: "active" | "paused" | "dropped" | "none";
+    sort?: "name" | "mediaType" | "workCount" | "followStatus";
+    dir?: "asc" | "desc";
+  } = {},
 ) {
   const params: unknown[] = [];
   let qFilter = "";
   if (opts.q?.trim()) {
-    qFilter = "AND s.name LIKE ?";
-    params.push(`%${opts.q.trim()}%`);
+    qFilter = `AND s.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(opts.q.trim()));
+  }
+  let followFilter = "";
+  if (opts.followStatus === "none") {
+    followFilter = "AND f.id IS NULL";
+  } else if (opts.followStatus) {
+    followFilter = "AND f.status = ?";
+    params.push(opts.followStatus);
   }
   const sortCol = {
     name: "s.name COLLATE NOCASE",
     mediaType: "s.media_type",
     workCount: "workCount",
+    followStatus: FOLLOW_STATUS_RANK,
   }[opts.sort ?? "name"] ?? "s.name COLLATE NOCASE";
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   return db.$client.prepare(
@@ -256,9 +278,9 @@ export function listAllSeries(
      FROM series s
      LEFT JOIN series_work sw ON sw.series_id = s.id
      LEFT JOIN follow f ON f.target_type = 'series' AND f.target_id = s.id
-     WHERE 1=1 ${qFilter}
+     WHERE 1=1 ${qFilter} ${followFilter}
      GROUP BY s.id
-     ORDER BY ${sortCol} ${dir}`,
+     ORDER BY ${sortCol} ${dir}, s.name COLLATE NOCASE`,
   ).all(...params) as { id: number; name: string; mediaType: string; workCount: number; followStatus: string | null }[];
 }
 
@@ -307,10 +329,10 @@ export function worksByAuthorSearch(
      FROM work w
      JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
      JOIN creator c ON c.id = wc.creator_id
-     WHERE w.media_type = ? AND c.name LIKE ?
+     WHERE w.media_type = ? AND c.name LIKE ? ESCAPE '\\'
      GROUP BY w.id
      ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
-  ).all(mediaType, `%${term}%`) as {
+  ).all(mediaType, likeContains(term)) as {
     id: number; title: string; firstPublicationYear: number | null; authorName: string;
   }[];
 }

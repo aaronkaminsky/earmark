@@ -741,3 +741,91 @@ test("worksByAuthorSearch sorts works with no publication year last", () => {
   expect(worksByAuthorSearch(db, "Yearless", "book").map((r) => r.title))
     .toEqual(["First Book", "Second Book", "Undated Book"]);
 });
+
+test("listAllSeries treats LIKE wildcards in the query as literal characters", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("WC1", "Book 1", "100% Adventure");
+  mk("WC2", "Book 2", "Plain Series");
+  mk("WC3", "Book 3", "Under_score Series");
+
+  mk("WC4", "Book 4", "Back\\slash Series");
+
+  expect(listAllSeries(db, { q: "%" }).map((r) => r.name)).toEqual(["100% Adventure"]);
+  expect(listAllSeries(db, { q: "_" }).map((r) => r.name)).toEqual(["Under_score Series"]);
+  expect(listAllSeries(db, { q: "\\" }).map((r) => r.name)).toEqual(["Back\\slash Series"]);
+  expect(listAllSeries(db, { q: "Plain" }).map((r) => r.name)).toEqual(["Plain Series"]);
+});
+
+test("worksByAuthorSearch treats LIKE wildcards in the query as literal characters", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "AWC1", title: "Wildcard Book",
+    authors: ["Ann Percent"], isbns: [],
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "AWC2", title: "Literal Book",
+    authors: ["A_B Writer"], isbns: [],
+  });
+
+  ingestCandidate(db, {
+    provider: "t", externalId: "AWC3", title: "Backslash Book",
+    authors: ["C\\D Author"], isbns: [],
+  });
+
+  expect(worksByAuthorSearch(db, "%", "book")).toEqual([]);
+  expect(worksByAuthorSearch(db, "_", "book").map((r) => r.title)).toEqual(["Literal Book"]);
+  expect(worksByAuthorSearch(db, "\\", "book").map((r) => r.title)).toEqual(["Backslash Book"]);
+  expect(worksByAuthorSearch(db, "Percent", "book").map((r) => r.title)).toEqual(["Wildcard Book"]);
+});
+
+test("listAllSeries filters by follow status, including unfollowed", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("FF1", "Book 1", "Followed Active");
+  mk("FF2", "Book 2", "Followed Paused");
+  mk("FF3", "Book 3", "Not Followed");
+  const byName = (n: string) => db.select().from(series).where(eq(series.name, n)).all()[0];
+  db.insert(follow).values({ targetType: "series", targetId: byName("Followed Active").id, status: "active" }).run();
+  db.insert(follow).values({ targetType: "series", targetId: byName("Followed Paused").id, status: "paused" }).run();
+
+  expect(listAllSeries(db, { followStatus: "active" }).map((r) => r.name)).toEqual(["Followed Active"]);
+  expect(listAllSeries(db, { followStatus: "paused" }).map((r) => r.name)).toEqual(["Followed Paused"]);
+  expect(listAllSeries(db, { followStatus: "dropped" })).toEqual([]);
+  expect(listAllSeries(db, { followStatus: "none" }).map((r) => r.name)).toEqual(["Not Followed"]);
+  expect(listAllSeries(db).map((r) => r.name)).toHaveLength(3);
+});
+
+test("listAllSeries sorts by follow status, unfollowed last", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("FS1", "Book 1", "Zeta Dropped");
+  mk("FS2", "Book 2", "Yankee Unfollowed");
+  mk("FS3", "Book 3", "Xray Active");
+  mk("FS4", "Book 4", "Whiskey Paused");
+  const byName = (n: string) => db.select().from(series).where(eq(series.name, n)).all()[0];
+  db.insert(follow).values({ targetType: "series", targetId: byName("Zeta Dropped").id, status: "dropped" }).run();
+  db.insert(follow).values({ targetType: "series", targetId: byName("Xray Active").id, status: "active" }).run();
+  db.insert(follow).values({ targetType: "series", targetId: byName("Whiskey Paused").id, status: "paused" }).run();
+
+  expect(listAllSeries(db, { sort: "followStatus" }).map((r) => r.name))
+    .toEqual(["Xray Active", "Whiskey Paused", "Zeta Dropped", "Yankee Unfollowed"]);
+  expect(listAllSeries(db, { sort: "followStatus", dir: "desc" }).map((r) => r.name))
+    .toEqual(["Yankee Unfollowed", "Zeta Dropped", "Whiskey Paused", "Xray Active"]);
+});
+
+test("listAllSeries combines a wildcard-containing search with a follow filter", () => {
+  const db = createTestDb();
+  const mk = (ext: string, title: string, seriesName: string) =>
+    ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
+  mk("CF1", "Book 1", "50% Off");
+  mk("CF2", "Book 2", "50% More");
+  const byName = (n: string) => db.select().from(series).where(eq(series.name, n)).all()[0];
+  db.insert(follow).values({ targetType: "series", targetId: byName("50% Off").id, status: "active" }).run();
+
+  expect(listAllSeries(db, { q: "50%", followStatus: "active" }).map((r) => r.name)).toEqual(["50% Off"]);
+  expect(listAllSeries(db, { q: "50%", followStatus: "none" }).map((r) => r.name)).toEqual(["50% More"]);
+});

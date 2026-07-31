@@ -282,3 +282,35 @@ export function mergeDuplicateSeries(db: Db): number {
   }
   return merged;
 }
+
+export function createSeries(
+  db: Db,
+  { name, mediaType }: { name: string; mediaType: "book" | "movie" | "tv" | "podcast" },
+): { seriesId: number; created: boolean } {
+  const wanted = normalizeSeriesName(name);
+  const match = db.select().from(series).all()
+    .find((s) => s.mediaType === mediaType && normalizeSeriesName(s.name) === wanted);
+  if (match) return { seriesId: match.id, created: false };
+  const [s] = db.insert(series).values({ name, mediaType }).returning().all();
+  return { seriesId: s.id, created: true };
+}
+
+export function worksByAuthorSearch(
+  db: Db,
+  q: string,
+  mediaType: string,
+): { id: number; title: string; firstPublicationYear: number | null; authorName: string }[] {
+  const term = q.trim();
+  if (!term) return [];
+  return db.$client.prepare(
+    `SELECT w.id, w.title, w.first_publication_year firstPublicationYear, MIN(c.name) authorName
+     FROM work w
+     JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
+     JOIN creator c ON c.id = wc.creator_id
+     WHERE w.media_type = ? AND c.name LIKE ?
+     GROUP BY w.id
+     ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
+  ).all(mediaType, `%${term}%`) as {
+    id: number; title: string; firstPublicationYear: number | null; authorName: string;
+  }[];
+}

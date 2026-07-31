@@ -5,6 +5,7 @@ import { series, seriesWork, follow, release, work, seriesMergeUndo } from "../a
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
   addWorkToSeries,
+  createSeries,
   deleteSeries,
   listAllSeries,
   mergeDuplicateSeries,
@@ -16,6 +17,7 @@ import {
   seriesProgress,
   setWorkPosition,
   undoLastMerge,
+  worksByAuthorSearch,
   worksNotInSeries,
 } from "../app/lib/series.server";
 
@@ -653,4 +655,89 @@ test("deleteSeries on a series that is a pending merge-undo target clears the st
 
   expect(db.select().from(series).where(eq(series.id, t.id)).all()).toHaveLength(0);
   expect(pendingUndoForTarget(db, t.id)).toBeNull();
+});
+
+test("createSeries inserts a new series and reports created", () => {
+  const db = createTestDb();
+  const { seriesId, created } = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "book" });
+  expect(created).toBe(true);
+  const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+  expect(s.name).toBe("Dungeon Crawler Carl");
+  expect(s.mediaType).toBe("book");
+});
+
+test("createSeries reuses an existing series matching on the normalized name", () => {
+  const db = createTestDb();
+  const first = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "book" });
+  const second = createSeries(db, { name: "The Dungeon Crawler Carl!", mediaType: "book" });
+  expect(second.created).toBe(false);
+  expect(second.seriesId).toBe(first.seriesId);
+  expect(db.select().from(series).all()).toHaveLength(1);
+});
+
+test("createSeries keeps the same name under a different media type distinct", () => {
+  const db = createTestDb();
+  const book = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "book" });
+  const tv = createSeries(db, { name: "Dungeon Crawler Carl", mediaType: "tv" });
+  expect(tv.created).toBe(true);
+  expect(tv.seriesId).not.toBe(book.seriesId);
+});
+
+test("worksByAuthorSearch matches authors case-insensitively by substring", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "DCC1", title: "Dungeon Crawler Carl",
+    authors: ["Matt Dinniman"], isbns: [], firstPublicationYear: 2020,
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "DCC2", title: "Carl's Doomsday Scenario",
+    authors: ["Matt Dinniman"], isbns: [], firstPublicationYear: 2021,
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "OTHER", title: "Unrelated Book",
+    authors: ["Someone Else"], isbns: [], firstPublicationYear: 1999,
+  });
+
+  const rows = worksByAuthorSearch(db, "dinniman", "book");
+  expect(rows.map((r) => r.title)).toEqual(["Dungeon Crawler Carl", "Carl's Doomsday Scenario"]);
+  expect(rows[0].authorName).toBe("Matt Dinniman");
+  expect(rows[0].firstPublicationYear).toBe(2020);
+});
+
+test("worksByAuthorSearch returns nothing for a blank query", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "BLANK1", title: "Some Book", authors: ["An Author"], isbns: [],
+  });
+  expect(worksByAuthorSearch(db, "", "book")).toEqual([]);
+  expect(worksByAuthorSearch(db, "   ", "book")).toEqual([]);
+});
+
+test("worksByAuthorSearch scopes results to the given media type", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "MT1", title: "A Book", authors: ["Same Person"], isbns: [], mediaType: "book",
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "MT2", title: "A Movie", authors: ["Same Person"], isbns: [], mediaType: "movie",
+  });
+  expect(worksByAuthorSearch(db, "Same Person", "book").map((r) => r.title)).toEqual(["A Book"]);
+  expect(worksByAuthorSearch(db, "Same Person", "movie").map((r) => r.title)).toEqual(["A Movie"]);
+});
+
+test("worksByAuthorSearch sorts works with no publication year last", () => {
+  const db = createTestDb();
+  ingestCandidate(db, {
+    provider: "t", externalId: "Y0", title: "Undated Book", authors: ["Yearless Author"], isbns: [],
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "Y2", title: "Second Book",
+    authors: ["Yearless Author"], isbns: [], firstPublicationYear: 2005,
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "Y1", title: "First Book",
+    authors: ["Yearless Author"], isbns: [], firstPublicationYear: 2001,
+  });
+  expect(worksByAuthorSearch(db, "Yearless", "book").map((r) => r.title))
+    .toEqual(["First Book", "Second Book", "Undated Book"]);
 });

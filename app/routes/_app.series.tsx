@@ -10,6 +10,7 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { cn } from "../lib/cn";
 import { listAllSeries } from "../lib/series.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -29,10 +30,25 @@ export default function SeriesList() {
   return (
     <div>
       <PageHeader title="Series" />
-      <Form method="get" action="/series" className="mb-6 flex gap-2">
-        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" className="min-w-48 flex-1" />
-        <Button type="submit">Search</Button>
-      </Form>
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <Form method="get" action="/series" className="flex flex-1 gap-2">
+          <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" className="min-w-48 flex-1" />
+          <Button type="submit">Search</Button>
+        </Form>
+        <Link
+          to="/series/new"
+          className={cn(
+            "inline-flex min-w-10 items-center justify-center gap-1.5 rounded-lg",
+            "font-medium transition-transform active:scale-[0.96]",
+            "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+            "disabled:pointer-events-none disabled:opacity-50",
+            "min-h-10 px-3.5 py-2 text-sm",
+            "bg-orange-600 text-white hover:bg-orange-700 focus-visible:outline-orange-600",
+          )}
+        >
+          New series
+        </Link>
+      </div>
       <div className="overflow-x-auto rounded-xl bg-white shadow-card dark:bg-gray-900 dark:shadow-card-dark">
         <table className="w-full text-left text-sm">
           <thead>

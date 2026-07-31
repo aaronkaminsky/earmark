@@ -124,9 +124,16 @@ Add a book to this series
 ```
 
 The select-all checkbox is `checked` when every row is ticked and `indeterminate` when some are.
-The submit button reads "Add selected" at zero and "Add N selected" otherwise, and is disabled
-while nothing is ticked. Each row's checkbox gets an accessible label naming the work, matching
-how the position inputs already do it (`:199`).
+The submit button reads "Add selected" at zero and "Add N selected" otherwise. It is **not**
+disabled at zero: without hydration the count is always zero, so a disabled button would be
+permanently dead in the no-JS case. The empty-selection no-op covers the click instead. Each
+row's checkbox gets an accessible label naming the work, matching how the position inputs
+already do it (`:199`).
+
+Selection state is filtered against the ids currently on screen before counting. A GET search
+or a completed add replaces the result list while the component stays mounted, so a previously
+ticked id can linger in state after leaving the page; it can never be *submitted* (only
+rendered checkboxes are), but it would inflate the count if not filtered out.
 
 This stays inline in the route rather than becoming a component: it adds roughly twenty lines to
 a file that already holds five forms, and `app/components/` currently holds generic primitives

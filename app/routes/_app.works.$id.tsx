@@ -66,7 +66,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   if (intent === "add_to_series") {
     const seriesId = Number(form.get("seriesId"));
-    if (!Number.isInteger(seriesId)) throw new Response("bad series", { status: 400 });
+    if (!Number.isInteger(seriesId) || seriesId <= 0) throw new Response("bad series", { status: 400 });
     const rawPosition = form.get("position");
     let position: number | null = null;
     if (rawPosition !== null && rawPosition !== "") {
@@ -77,6 +77,11 @@ export async function action({ request, params }: Route.ActionArgs) {
     const db = getDb();
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
+    const [target] = db.select().from(work).where(eq(work.id, Number(params.id))).all();
+    if (!target) throw new Response("work not found", { status: 404 });
+    if (target.mediaType !== s.mediaType) {
+      throw new Response("work is a different media type to this series", { status: 400 });
+    }
     addWorkToSeries(db, seriesId, Number(params.id), position);
     return null;
   }

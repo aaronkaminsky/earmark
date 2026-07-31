@@ -36,12 +36,12 @@ test("add a book to a series by author search, and filter both series pickers", 
   const ownUrl = page.url();
 
   // Nothing is offered until an author is searched — the point of replacing the ~800-option dropdown.
-  await expect(page.locator("body")).toContainText("Search by author to find books");
+  await expect(page.locator("body")).toContainText("Search by author or title to find books");
 
   // A bare LIKE wildcard must not match everything.
   await page.fill('input[name="addAuthor"]', "%");
   await page.click("button:has-text('Find books')");
-  await expect(page.locator("body")).toContainText('No books by "%"');
+  await expect(page.locator("body")).toContainText('Nothing matching "%"');
 
   await page.fill('input[name="addAuthor"]', "Herbert");
   await page.click("button:has-text('Find books')");

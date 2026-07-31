@@ -219,8 +219,8 @@ export default function SeriesPage() {
         <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
           {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
           <Input
-            name="addAuthor" defaultValue={p.addAuthor} placeholder="Search your library by author"
-            className="min-w-56 flex-1" aria-label="Search works by author"
+            name="addAuthor" defaultValue={p.addAuthor} placeholder="Search your library by author or title"
+            className="min-w-56 flex-1" aria-label="Search works by author or title"
           />
           <Button type="submit" variant="secondary">Find books</Button>
         </Form>
@@ -229,7 +229,7 @@ export default function SeriesPage() {
             {p.addableWorks.map((w) => (
               <li key={w.id} className="flex items-center justify-between gap-3">
                 <span>
-                  {w.title} — {w.authorName}
+                  {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
                   {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
                 </span>
                 <Form method="post">
@@ -243,8 +243,8 @@ export default function SeriesPage() {
         ) : (
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {p.addAuthor
-              ? `No books by "${p.addAuthor}" that aren't already in this series.`
-              : "Search by author to find books in your library to add."}
+              ? `Nothing matching "${p.addAuthor}" that isn't already in this series.`
+              : "Search by author or title to find books in your library to add."}
           </p>
         )}
       </section>

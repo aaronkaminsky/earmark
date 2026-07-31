@@ -51,8 +51,10 @@ test("series list loader filters by follow status and sorts by it", async () => 
 
 test("series list loader ignores an unknown follow filter instead of erroring", async () => {
   const { loader } = await import("../app/routes/_app.series");
-  const data = await (loader as any)({ request: await authedRequest("http://x/series?follow=bogus") });
-  expect(data.rows.length).toBeGreaterThan(0);
+  const unfiltered = await (loader as any)({ request: await authedRequest("http://x/series") });
+  const bogus = await (loader as any)({ request: await authedRequest("http://x/series?follow=bogus") });
+  expect(bogus.rows.map((r: any) => r.name)).toEqual(unfiltered.rows.map((r: any) => r.name));
+  expect(bogus.rows.length).toBeGreaterThan(0);
 });
 
 test("series list loader treats a wildcard search term literally", async () => {

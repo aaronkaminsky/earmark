@@ -750,8 +750,11 @@ test("listAllSeries treats LIKE wildcards in the query as literal characters", (
   mk("WC2", "Book 2", "Plain Series");
   mk("WC3", "Book 3", "Under_score Series");
 
+  mk("WC4", "Book 4", "Back\\slash Series");
+
   expect(listAllSeries(db, { q: "%" }).map((r) => r.name)).toEqual(["100% Adventure"]);
   expect(listAllSeries(db, { q: "_" }).map((r) => r.name)).toEqual(["Under_score Series"]);
+  expect(listAllSeries(db, { q: "\\" }).map((r) => r.name)).toEqual(["Back\\slash Series"]);
   expect(listAllSeries(db, { q: "Plain" }).map((r) => r.name)).toEqual(["Plain Series"]);
 });
 
@@ -766,8 +769,14 @@ test("worksByAuthorSearch treats LIKE wildcards in the query as literal characte
     authors: ["A_B Writer"], isbns: [],
   });
 
+  ingestCandidate(db, {
+    provider: "t", externalId: "AWC3", title: "Backslash Book",
+    authors: ["C\\D Author"], isbns: [],
+  });
+
   expect(worksByAuthorSearch(db, "%", "book")).toEqual([]);
   expect(worksByAuthorSearch(db, "_", "book").map((r) => r.title)).toEqual(["Literal Book"]);
+  expect(worksByAuthorSearch(db, "\\", "book").map((r) => r.title)).toEqual(["Backslash Book"]);
   expect(worksByAuthorSearch(db, "Percent", "book").map((r) => r.title)).toEqual(["Wildcard Book"]);
 });
 

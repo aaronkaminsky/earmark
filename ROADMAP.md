@@ -33,7 +33,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 - Add a way to add or edit a book's cover image
 - Import and Export are lower priority — move them to the right side of their toolbar, or under an admin/overflow menu
-- Series list page should support sorting and filtering by follow status
 - Allow suggested follows to be collapsed or temporarily hidden when not wanted
 - Add creator/author follows (not just series follows), so new work by a followed author surfaces regardless of series grouping
 - Release detection still doesn't support movie/TV series at all, since matching relies on shared-author overlap (no metadata provider for movies/TV is wired up yet — a separate addition, e.g. TMDB).

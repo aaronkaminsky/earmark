@@ -1016,3 +1016,32 @@ Expected: all test files pass, typecheck exits 0. Report the actual test counts,
 - Any provider lookup for series membership — PR #21 established no provider gives reliable book-series membership.
 - Bulk editing of an existing series' membership (`ROADMAP.md:41`).
 - Refactoring `MEDIA_TYPES` into a shared export, or adding an `as`/`asChild` prop to `Button`.
+
+---
+
+## Amendment (applied during execution)
+
+Task 4's two-form design shipped, then was corrected. Putting the visible "Series name" box in
+the GET form while the POST form sent a hidden `name` mirrored from the URL meant the visible box
+did not actually drive creation: typing a name and pressing "Create series" without searching first
+posted an empty name, and editing the name after searching created the series under the pre-edit
+name, silently. The first case is reachable in normal use precisely because zero-works creation is
+an allowed path.
+
+The page is now a **single `<Form method="post">`**, with "Find books" as a submit button carrying
+`formMethod="get"` / `formAction="/series/new"`, so the browser submits the visible fields on both
+paths and the hidden mirrors are gone. The accepted tradeoff is that the GET serialises the
+checkbox, position and follow fields into the query string, which the loader ignores.
+
+No Vitest test can reach this — it is form markup, and the route tests build `FormData` by hand —
+so it is pinned by `e2e/series-new.spec.ts` in the existing Playwright suite, which was confirmed
+to fail against the pre-fix markup.
+
+Also corrected during execution:
+- Task 5's literal snippet spelled Tailwind classes that did not match `Button`'s primary variant,
+  despite its own prose requiring a match; the link now matches `Button`'s primary/md set exactly.
+- Task 6's `cp data/app.db` and `git status --short data/` steps assumed the root checkout. `data/`
+  is gitignored and absent from a worktree, so the copy used an absolute source path and the
+  "original untouched" check became a sha256 comparison.
+- The action now requires a positive integer work id: `Number.isInteger(Number(""))` is `true`, so
+  an empty `workId` reached the foreign key as `0` and produced a 500 instead of the intended 400.

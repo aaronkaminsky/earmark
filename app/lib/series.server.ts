@@ -112,6 +112,12 @@ export function addWorkToSeries(db: Db, seriesId: number, workId: number, positi
   db.insert(seriesWork).values({ seriesId, workId, position }).onConflictDoNothing().run();
 }
 
+export function addWorksToSeries(db: Db, seriesId: number, workIds: number[]): void {
+  db.transaction(() => {
+    for (const workId of workIds) addWorkToSeries(db, seriesId, workId);
+  });
+}
+
 // Matches on author OR title. Title matching is load-bearing, not a convenience: 14 of the
 // 807 works in the real library have no creator row at all (Hellboy, Transmetropolitan, the
 // Lord of the Rings films), and there is no UI for adding one -- an author-only search would

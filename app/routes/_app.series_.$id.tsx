@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
 import { Badge } from "../components/Badge";
@@ -13,9 +13,19 @@ import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
-  addWorkToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
+  addWorkToSeries, addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
+
+function backToSeries(seriesId: number, form: FormData): Response {
+  const params = new URLSearchParams();
+  const addAuthor = String(form.get("addAuthor") ?? "").trim();
+  const mergeQ = String(form.get("mergeQ") ?? "").trim();
+  if (addAuthor) params.set("addAuthor", addAuthor);
+  if (mergeQ) params.set("mergeQ", mergeQ);
+  const qs = params.toString();
+  return redirect(`/series/${seriesId}${qs ? `?${qs}` : ""}`);
+}
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -72,6 +82,26 @@ export async function action({ request, params }: Route.ActionArgs) {
     const newSourceId = undoLastMerge(db);
     return redirect(`/series/${newSourceId}`);
   }
+  if (intent === "add_works") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    const workIds = form.getAll("workId").map((v) => Number(v));
+    if (workIds.some((n) => !Number.isInteger(n) || n <= 0)) {
+      throw new Response("bad work", { status: 400 });
+    }
+    if (!workIds.length) return backToSeries(seriesId, form);
+    const targets = db.select().from(work).where(inArray(work.id, workIds)).all();
+    if (targets.length !== new Set(workIds).size) {
+      throw new Response("work not found", { status: 404 });
+    }
+    if (targets.some((t) => t.mediaType !== s.mediaType)) {
+      throw new Response("work is a different media type to this series", { status: 400 });
+    }
+    addWorksToSeries(db, seriesId, workIds);
+    return backToSeries(seriesId, form);
+  }
   if (intent === "remove_work" || intent === "add_work" || intent === "set_position") {
     const workId = Number(form.get("workId"));
     if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
@@ -98,7 +128,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       }
       setWorkPosition(db, seriesId, workId, position);
     }
-    return redirect(`/series/${seriesId}`);
+    return backToSeries(seriesId, form);
   }
   if (intent === "delete_series") {
     try {

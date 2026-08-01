@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
@@ -157,6 +158,16 @@ export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
   const last = p.works.find((w) => w.workId === p.lastReadWorkId);
   const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const visibleIds = p.addableWorks.map((w) => w.id);
+  const checkedCount = visibleIds.filter((id) => selected.has(id)).length;
+  const allChecked = visibleIds.length > 0 && checkedCount === visibleIds.length;
+  const toggle = (id: number) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   return (
     <div>
       <PageHeader title={p.seriesName} />
@@ -255,21 +266,43 @@ export default function SeriesPage() {
           <Button type="submit" variant="secondary">Find books</Button>
         </Form>
         {p.addableWorks.length ? (
-          <ul className="space-y-2 text-sm">
-            {p.addableWorks.map((w) => (
-              <li key={w.id} className="flex items-center justify-between gap-3">
-                <span>
-                  {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
-                  {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
-                </span>
-                <Form method="post">
-                  <input type="hidden" name="intent" value="add_work" />
-                  <input type="hidden" name="workId" value={w.id} />
-                  <Button type="submit" variant="secondary" size="sm">Add</Button>
-                </Form>
-              </li>
-            ))}
-          </ul>
+          <Form method="post">
+            <input type="hidden" name="intent" value="add_works" />
+            {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+            {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+            <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-orange-600"
+                ref={(el) => { if (el) el.indeterminate = checkedCount > 0 && !allChecked; }}
+                checked={allChecked}
+                onChange={() => setSelected(allChecked ? new Set() : new Set(visibleIds))}
+              />
+              Select all
+            </label>
+            <ul className="space-y-2 text-sm">
+              {p.addableWorks.map((w) => (
+                <li key={w.id}>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox" name="workId" value={w.id}
+                      className="h-4 w-4 accent-orange-600"
+                      checked={selected.has(w.id)}
+                      onChange={() => toggle(w.id)}
+                      aria-label={`Select ${w.title}`}
+                    />
+                    <span>
+                      {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
+                      {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <Button type="submit" variant="secondary" size="sm" className="mt-3">
+              {checkedCount ? `Add ${checkedCount} selected` : "Add selected"}
+            </Button>
+          </Form>
         ) : (
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {p.addAuthor

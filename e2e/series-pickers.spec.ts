@@ -48,9 +48,13 @@ test("add a book to a series by author search, and filter both series pickers", 
   const candidate = page.locator("li", { hasText: /^Dune — Frank Herbert/ });
   await expect(candidate).toBeVisible();
 
-  await candidate.getByRole("button", { name: "Add" }).click();
-  await page.waitForURL(/\/series\/\d+$/);
+  await candidate.getByRole("checkbox").check();
+  await expect(page.getByRole("button", { name: "Add 1 selected" })).toBeVisible();
+  await page.getByRole("button", { name: "Add 1 selected" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
   await expect(page.locator("ol")).toContainText("Dune");
+  // The search survives the add, so the next book is one click away rather than one retype.
+  await expect(page.locator('input[name="addAuthor"]:not([type=hidden])')).toHaveValue("Herbert");
 
   // Merge-target filtering narrows the select rather than listing every series.
   await page.fill('input[name="mergeQ"]', TARGET);

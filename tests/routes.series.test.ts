@@ -5,7 +5,7 @@ import { getDb } from "../app/db/client.server";
 import { series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { getSeriesFollow } from "../app/lib/follows.server";
-import { mergeSeries, pendingUndoForTarget, seriesProgress, undoLastMerge } from "../app/lib/series.server";
+import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -244,30 +244,6 @@ test("remove_work rejects a non-numeric workId with 400", async () => {
   expect(caught.status).toBe(400);
 });
 
-test("add_work links an existing work into the series and redirects back to it", async () => {
-  const db = getDb();
-  ingestCandidate(db, { provider: "t", externalId: "AW1", title: "Series Anchor", authors: [], isbns: [], seriesName: "Add Work Series" });
-  const [s] = db.select().from(series).all().filter((x) => x.name === "Add Work Series");
-  const [w] = db.insert(work).values({ title: "Loose Book", mediaType: "book" }).returning().all();
-
-  const { action } = await import("../app/routes/_app.series_.$id");
-  const form = new FormData();
-  form.set("intent", "add_work");
-  form.set("workId", String(w.id));
-  const res = (await (action as any)({
-    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
-    params: { id: String(s.id) },
-  })) as Response;
-  expect(res.status).toBe(302);
-
-  const { loader } = await import("../app/routes/_app.series_.$id");
-  const loaded = await (loader as any)({
-    request: await authedRequest(`http://x/series/${s.id}`),
-    params: { id: String(s.id) },
-  });
-  expect(loaded.works.map((r: any) => r.title)).toContain("Loose Book");
-});
-
 test("delete_series removes the series, keeps its books, and redirects to the series list", async () => {
   const db = getDb();
   const { workId } = ingestCandidate(db, {
@@ -293,24 +269,6 @@ test("delete_series 404s for an unknown series id", async () => {
   const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "delete_series");
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest("http://x/series/999999", { method: "POST", body: form }),
-      params: { id: "999999" },
-    });
-  } catch (e) { caught = e; }
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(404);
-});
-
-test("add_work 404s for an unknown series id instead of throwing an unhandled FK error", async () => {
-  const db = getDb();
-  const [w] = db.insert(work).values({ title: "Orphan Candidate", mediaType: "book" }).returning().all();
-  const { action } = await import("../app/routes/_app.series_.$id");
-  const form = new FormData();
-  form.set("intent", "add_work");
-  form.set("workId", String(w.id));
   let caught: any;
   try {
     await (action as any)({
@@ -447,41 +405,6 @@ test("series loader searches addable works by author and filters merge targets b
   expect(merges.otherSeries.map((x: any) => x.name)).not.toContain("Picker Series");
 });
 
-test("add_work rejects a work of a different media type and an unknown work", async () => {
-  const db = getDb();
-  ingestCandidate(db, { provider: "t", externalId: "MT1", title: "Book For Series", authors: [], isbns: [], seriesName: "Media Guard Series" });
-  const movie = ingestCandidate(db, { provider: "t", externalId: "MT2", title: "A Movie Work", authors: [], isbns: [], mediaType: "movie" }).workId;
-  const [s] = db.select().from(series).where(eq(series.name, "Media Guard Series")).all();
-  const { action } = await import("../app/routes/_app.series_.$id");
-
-  const post = async (workId: string) => {
-    const form = new FormData();
-    form.set("intent", "add_work");
-    form.set("workId", workId);
-    try {
-      await (action as any)({
-        request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
-        params: { id: String(s.id) },
-      });
-    } catch (e) { return e as Response; }
-    return null;
-  };
-
-  const wrongType = await post(String(movie));
-  expect(wrongType).toBeInstanceOf(Response);
-  expect(wrongType!.status).toBe(400);
-
-  const unknown = await post("999999");
-  expect(unknown).toBeInstanceOf(Response);
-  expect(unknown!.status).toBe(404);
-
-  const blank = await post("");
-  expect(blank).toBeInstanceOf(Response);
-  expect(blank!.status).toBe(400);
-
-  expect(seriesProgress(db, s.id).works.map((w) => w.title)).toEqual(["Book For Series"]);
-});
-
 function batchSeriesFixture(name: string, titles: string[]) {
   const db = getDb();
   const [s] = db.insert(series).values({ name, mediaType: "book" }).returning().all();
@@ -606,19 +529,19 @@ test("add_works 404s for an unknown series id", async () => {
   expect(caught.status).toBe(404);
 });
 
-test("add_work keeps the search term in its redirect", async () => {
-  const { s, ids } = batchSeriesFixture("Single Add Redirect Series", ["Single Book"]);
+test("add_works dedupes a repeated workId into a single insert", async () => {
+  const { db, s, ids } = batchSeriesFixture("Batch Dupe Series", ["Dupe Book"]);
 
   const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
-  form.set("intent", "add_work");
-  form.set("workId", String(ids[0]));
-  form.set("addAuthor", "Scalzi");
+  form.set("intent", "add_works");
+  form.append("workId", String(ids[0]));
+  form.append("workId", String(ids[0]));
   const res = (await (action as any)({
     request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
     params: { id: String(s.id) },
   })) as Response;
 
   expect(res.status).toBe(302);
-  expect(res.headers.get("Location")).toBe(`/series/${s.id}?addAuthor=Scalzi`);
+  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, s.id)).all()).toHaveLength(1);
 });

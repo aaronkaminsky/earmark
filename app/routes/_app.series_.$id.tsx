@@ -14,7 +14,7 @@ import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
-  addWorkToSeries, addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
+  addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
 
@@ -103,7 +103,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     addWorksToSeries(db, seriesId, workIds);
     return backToSeries(seriesId, form);
   }
-  if (intent === "remove_work" || intent === "add_work" || intent === "set_position") {
+  if (intent === "remove_work" || intent === "set_position") {
     const workId = Number(form.get("workId"));
     if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
     const seriesId = Number(params.id);
@@ -112,13 +112,6 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     if (intent === "remove_work") {
       removeWorkFromSeries(db, seriesId, workId);
-    } else if (intent === "add_work") {
-      const [target] = db.select().from(work).where(eq(work.id, workId)).all();
-      if (!target) throw new Response("work not found", { status: 404 });
-      if (target.mediaType !== s.mediaType) {
-        throw new Response("work is a different media type to this series", { status: 400 });
-      }
-      addWorkToSeries(db, seriesId, workId);
     } else {
       const rawPosition = form.get("position");
       let position: number | null = null;
@@ -158,8 +151,10 @@ export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
   const last = p.works.find((w) => w.workId === p.lastReadWorkId);
   const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
-  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const visibleIds = p.addableWorks.map((w) => w.id);
+  const selected = new Set([...selectedRaw].filter((id) => visibleIds.includes(id)));
+  if (selected.size !== selectedRaw.size) setSelected(selected);
   const checkedCount = visibleIds.filter((id) => selected.has(id)).length;
   const allChecked = visibleIds.length > 0 && checkedCount === visibleIds.length;
   const toggle = (id: number) => setSelected((prev) => {

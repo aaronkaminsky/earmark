@@ -5,7 +5,8 @@ import { expect, test } from "@playwright/test";
 const OWN = "Zz Picker Own Series";
 const TARGET = "Zz Picker Target Series";
 
-const jsonl = '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":["Dune chronicles ; bk. 1."]}';
+const jsonl = '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":["Dune chronicles ; bk. 1."]}\n'
+  + '{"title":"Dune Messiah / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":[]}';
 
 async function createSeries(page: import("@playwright/test").Page, name: string) {
   await page.goto("/series/new");
@@ -45,15 +46,29 @@ test("add a book to a series by author search, and filter both series pickers", 
 
   await page.fill('input[name="addAuthor"]', "Herbert");
   await page.click("button:has-text('Find books')");
-  const candidate = page.locator("li", { hasText: /^Dune — Frank Herbert/ });
-  await expect(candidate).toBeVisible();
+  const dune = page.getByLabel("Select Dune", { exact: true });
+  const duneMessiah = page.getByLabel("Select Dune Messiah", { exact: true });
+  // locator.count() does not auto-wait, so wait for a known row before counting or asserting on the set.
+  await dune.waitFor();
+  await expect(duneMessiah).toBeVisible();
 
-  await candidate.getByRole("checkbox").check();
-  await expect(page.getByRole("button", { name: "Add 1 selected" })).toBeVisible();
-  await page.getByRole("button", { name: "Add 1 selected" }).click();
+  await dune.check();
+  await duneMessiah.check();
+  await expect(page.getByRole("button", { name: "Add 2 selected" })).toBeVisible();
+
+  // Other e2e specs also seed Herbert-authored, currently-unseries'd works (Children of Dune,
+  // God Emperor of Dune), so the full count is whatever is visible now, not a fixed number.
+  const total = await page.locator('input[name="workId"]').count();
+  await page.getByLabel("Select all").check();
+  await expect(page.getByRole("button", { name: `Add ${total} selected` })).toBeVisible();
+
+  await page.getByRole("button", { name: `Add ${total} selected` }).click();
   await page.waitForURL(/\/series\/\d+(\?|$)/);
-  await expect(page.locator("ol")).toContainText("Dune");
+  await expect(page.locator("ol").getByRole("link", { name: "Dune", exact: true })).toBeVisible();
+  await expect(page.locator("ol").getByRole("link", { name: "Dune Messiah", exact: true })).toBeVisible();
   // The search survives the add, so the next book is one click away rather than one retype.
+  // The redirect's ?addAuthor= makes both this GET form and the merge GET form render a hidden
+  // addAuthor input, so the qualifier is needed to avoid a Playwright strict-mode violation.
   await expect(page.locator('input[name="addAuthor"]:not([type=hidden])')).toHaveValue("Herbert");
 
   // Merge-target filtering narrows the select rather than listing every series.

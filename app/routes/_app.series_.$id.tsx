@@ -1,4 +1,5 @@
-import { and, eq, ne } from "drizzle-orm";
+import { useState } from "react";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
 import { Badge } from "../components/Badge";
@@ -13,9 +14,19 @@ import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
-  addWorkToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
+  addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
+
+function backToSeries(seriesId: number, form: FormData): Response {
+  const params = new URLSearchParams();
+  const addAuthor = String(form.get("addAuthor") ?? "").trim();
+  const mergeQ = String(form.get("mergeQ") ?? "").trim();
+  if (addAuthor) params.set("addAuthor", addAuthor);
+  if (mergeQ) params.set("mergeQ", mergeQ);
+  const qs = params.toString();
+  return redirect(`/series/${seriesId}${qs ? `?${qs}` : ""}`);
+}
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -72,7 +83,27 @@ export async function action({ request, params }: Route.ActionArgs) {
     const newSourceId = undoLastMerge(db);
     return redirect(`/series/${newSourceId}`);
   }
-  if (intent === "remove_work" || intent === "add_work" || intent === "set_position") {
+  if (intent === "add_works") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    const workIds = form.getAll("workId").map((v) => Number(v));
+    if (workIds.some((n) => !Number.isInteger(n) || n <= 0)) {
+      throw new Response("bad work", { status: 400 });
+    }
+    if (!workIds.length) return backToSeries(seriesId, form);
+    const targets = db.select().from(work).where(inArray(work.id, workIds)).all();
+    if (targets.length !== new Set(workIds).size) {
+      throw new Response("work not found", { status: 404 });
+    }
+    if (targets.some((t) => t.mediaType !== s.mediaType)) {
+      throw new Response("work is a different media type to this series", { status: 400 });
+    }
+    addWorksToSeries(db, seriesId, workIds);
+    return backToSeries(seriesId, form);
+  }
+  if (intent === "remove_work" || intent === "set_position") {
     const workId = Number(form.get("workId"));
     if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
     const seriesId = Number(params.id);
@@ -81,13 +112,6 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     if (intent === "remove_work") {
       removeWorkFromSeries(db, seriesId, workId);
-    } else if (intent === "add_work") {
-      const [target] = db.select().from(work).where(eq(work.id, workId)).all();
-      if (!target) throw new Response("work not found", { status: 404 });
-      if (target.mediaType !== s.mediaType) {
-        throw new Response("work is a different media type to this series", { status: 400 });
-      }
-      addWorkToSeries(db, seriesId, workId);
     } else {
       const rawPosition = form.get("position");
       let position: number | null = null;
@@ -98,7 +122,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       }
       setWorkPosition(db, seriesId, workId, position);
     }
-    return redirect(`/series/${seriesId}`);
+    return backToSeries(seriesId, form);
   }
   if (intent === "delete_series") {
     try {
@@ -127,6 +151,18 @@ export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
   const last = p.works.find((w) => w.workId === p.lastReadWorkId);
   const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
+  const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const visibleIds = p.addableWorks.map((w) => w.id);
+  const selected = new Set([...selectedRaw].filter((id) => visibleIds.includes(id)));
+  if (selected.size !== selectedRaw.size) setSelected(selected);
+  const checkedCount = visibleIds.filter((id) => selected.has(id)).length;
+  const allChecked = visibleIds.length > 0 && checkedCount === visibleIds.length;
+  const toggle = (id: number) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   return (
     <div>
       <PageHeader title={p.seriesName} />
@@ -225,21 +261,43 @@ export default function SeriesPage() {
           <Button type="submit" variant="secondary">Find books</Button>
         </Form>
         {p.addableWorks.length ? (
-          <ul className="space-y-2 text-sm">
-            {p.addableWorks.map((w) => (
-              <li key={w.id} className="flex items-center justify-between gap-3">
-                <span>
-                  {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
-                  {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
-                </span>
-                <Form method="post">
-                  <input type="hidden" name="intent" value="add_work" />
-                  <input type="hidden" name="workId" value={w.id} />
-                  <Button type="submit" variant="secondary" size="sm">Add</Button>
-                </Form>
-              </li>
-            ))}
-          </ul>
+          <Form method="post">
+            <input type="hidden" name="intent" value="add_works" />
+            {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+            {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+            <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-orange-600"
+                ref={(el) => { if (el) el.indeterminate = checkedCount > 0 && !allChecked; }}
+                checked={allChecked}
+                onChange={() => setSelected(allChecked ? new Set() : new Set(visibleIds))}
+              />
+              Select all
+            </label>
+            <ul className="space-y-2 text-sm">
+              {p.addableWorks.map((w) => (
+                <li key={w.id}>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox" name="workId" value={w.id}
+                      className="h-4 w-4 accent-orange-600"
+                      checked={selected.has(w.id)}
+                      onChange={() => toggle(w.id)}
+                      aria-label={`Select ${w.title}`}
+                    />
+                    <span>
+                      {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
+                      {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <Button type="submit" variant="secondary" size="sm" className="mt-3">
+              {checkedCount ? `Add ${checkedCount} selected` : "Add selected"}
+            </Button>
+          </Form>
         ) : (
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {p.addAuthor

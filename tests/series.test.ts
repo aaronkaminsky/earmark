@@ -5,6 +5,7 @@ import { creator, series, seriesWork, follow, release, work, workCreator, series
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
   addWorkToSeries,
+  addWorksToSeries,
   createSeries,
   deleteSeries,
   listAllSeries,
@@ -932,4 +933,41 @@ test("worksMatchingSearch reports the matched author when a work has several", (
   });
   expect(worksMatchingSearch(db, "Zoe", "book")[0].authorName).toBe("Zoe Second");
   expect(worksMatchingSearch(db, "Aaron", "book")[0].authorName).toBe("Aaron First");
+});
+
+test("addWorksToSeries links every work in one call", () => {
+  const db = createTestDb();
+  const { seriesId } = createSeries(db, { name: "Batch Series", mediaType: "book" });
+  const ids = ["Alpha", "Beta", "Gamma"].map(
+    (title) => db.insert(work).values({ title, mediaType: "book" }).returning().all()[0].id,
+  );
+
+  addWorksToSeries(db, seriesId, ids);
+
+  const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, seriesId)).all();
+  expect(linked.map((r) => r.workId).sort()).toEqual([...ids].sort());
+  expect(linked.every((r) => r.position === null)).toBe(true);
+});
+
+test("addWorksToSeries is a no-op for a work already in the series", () => {
+  const db = createTestDb();
+  const { seriesId } = createSeries(db, { name: "Rebatch Series", mediaType: "book" });
+  const [w] = db.insert(work).values({ title: "Already Here", mediaType: "book" }).returning().all();
+  addWorkToSeries(db, seriesId, w.id, 3);
+
+  addWorksToSeries(db, seriesId, [w.id]);
+
+  const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, seriesId)).all();
+  expect(linked).toHaveLength(1);
+  expect(linked[0].position).toBe(3);
+});
+
+test("addWorksToSeries writes nothing when one id is not a real work", () => {
+  const db = createTestDb();
+  const { seriesId } = createSeries(db, { name: "Partial Series", mediaType: "book" });
+  const [good] = db.insert(work).values({ title: "Real Book", mediaType: "book" }).returning().all();
+
+  expect(() => addWorksToSeries(db, seriesId, [good.id, 999999])).toThrow();
+
+  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, seriesId)).all()).toHaveLength(0);
 });

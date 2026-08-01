@@ -46,11 +46,13 @@ Ticking one box and clicking once is barely more work than today's single click,
 mechanisms for the same action on the same row is the kind of thing that ages badly.
 
 **Preserve the search across the redirect.** The bulk add redirects to
-`/series/:id?addAuthor=…&mergeQ=…`, keeping the result list on screen. `add_work` gets the same
-treatment: this is a bug fix that happens to be the larger half of the pain, and leaving the
-single-add path broken while fixing the bulk one would be arbitrary. The two GET forms on this
+`/series/:id?addAuthor=…&mergeQ=…`, keeping the result list on screen, via a small `backToSeries`
+helper shared by `add_works` and the other POST intents on this page. The two GET forms on this
 page already round-trip each other's params as hidden inputs (`:220`, `:255`), so preserving
-both is the established convention here.
+both is the established convention here. The old single-add `add_work` intent got the same
+redirect treatment when this slice shipped, but it was removed in a later fix-up pass once the
+per-row `Add` button was gone and nothing could submit it any more — `backToSeries` now exists
+solely for `add_works`, `remove_work` and `set_position`.
 
 **All-or-nothing.** Validate every submitted id, then insert, inside one `db.transaction`.
 A single bad id rejects the batch with a 400 and writes nothing. Partial application would
@@ -89,9 +91,8 @@ Wraps the existing `addWorkToSeries` in a single transaction. `addWorkToSeries` 
 `onConflictDoNothing` (`:112`), so re-adding a work that slipped into the series in another tab
 is a no-op rather than a constraint error. Position is `null` for every row.
 
-Media-type and existence validation stays in the route action, next to the identical check the
-single-add path already performs (`_app.series_.$id.tsx:85-89`), rather than being duplicated
-into the helper.
+Media-type and existence validation stays in the route action's `add_works` branch
+(`_app.series_.$id.tsx:86-102`) rather than being duplicated into the helper.
 
 ### `app/routes/_app.series_.$id.tsx`
 
@@ -100,13 +101,15 @@ integer, or 400. An empty selection redirects back to the series page with the s
 and nothing written — clicking a button with nothing ticked is a no-op, not malformed input. Every work is then loaded and checked against the
 series' `mediaType`; any miss throws 400 before a single insert runs.
 
-The existing `add_work`, `remove_work` and `set_position` branch (`:75-102`) keeps its shape;
-`add_works` is added alongside it because its `form.getAll` handling and batch validation do not
-fit that branch's single-`workId` structure.
+The existing `remove_work` and `set_position` branch (`:75-102`) keeps its shape; `add_works` is
+added alongside it because its `form.getAll` handling and batch validation do not fit that
+branch's single-`workId` structure. (This branch originally covered `add_work` too, but that
+intent was removed once the per-row `Add` button went away and nothing could submit it.)
 
 **Redirect helper.** A small function builds `/series/:id` plus whichever of `addAuthor` and
-`mergeQ` were submitted, used by `add_works` and `add_work`. The hidden inputs that carry those
-two params into the POST form follow the pattern already used by the GET forms on this page.
+`mergeQ` were submitted, used by `add_works` and by `remove_work`/`set_position`. The hidden
+inputs that carry those two params into the POST form follow the pattern already used by the GET
+forms on this page.
 
 **Picker markup.** The result list becomes one POST form:
 
@@ -130,10 +133,13 @@ permanently dead in the no-JS case. The empty-selection no-op covers the click i
 row's checkbox gets an accessible label naming the work, matching how the position inputs
 already do it (`:199`).
 
-Selection state is filtered against the ids currently on screen before counting. A GET search
-or a completed add replaces the result list while the component stays mounted, so a previously
-ticked id can linger in state after leaving the page; it can never be *submitted* (only
-rendered checkboxes are), but it would inflate the count if not filtered out.
+Selection state is pruned to the ids currently on screen on every render, not just filtered for
+counting. A GET search or a completed add replaces the result list while the component stays
+mounted, so without pruning, an id could linger in state after its row leaves the screen and
+still be ticked if that same id's row reappears later (e.g. add a work, then remove it from the
+series below, then search for it again) — and because it would then be a genuinely rendered
+checkbox, it *could* be submitted that way. Dropping ids from state as soon as their row
+disappears, rather than only filtering the count, closes that off.
 
 This stays inline in the route rather than becoming a component: it adds roughly twenty lines to
 a file that already holds five forms, and `app/components/` currently holds generic primitives
@@ -144,15 +150,16 @@ a file that already holds five forms, and `app/components/` currently holds gene
 - `tests/routes.series.test.ts` — `add_works` links several works in one call; a batch
   containing a different-media-type work throws 400 and leaves **nothing** inserted (the
   all-or-nothing guarantee, asserted by counting `series_work` rows after); a batch containing
-  an unknown work id throws 400; an empty selection redirects without changing anything; a
-  non-integer `workId` throws 400. Redirect assertions cover `addAuthor` and `mergeQ` surviving
-  both `add_works` and `add_work`.
+  an unknown work id throws 404; an empty selection redirects without changing anything; a
+  non-integer `workId` throws 400; a repeated `workId` in one batch dedupes to a single insert.
+  Redirect assertions cover `addAuthor` and `mergeQ` surviving `add_works`.
 - `tests/series.test.ts` — `addWorksToSeries` inserts each link, and re-adding an
   already-linked work is a no-op rather than an error.
-- `e2e/series-pickers.spec.ts` — search the picker, tick two results, add, and assert both
-  appear in the ordered list *and* the search term is still in the box with the remaining
-  results shown. Select-all is exercised here, since it is the one behaviour the unit tests
-  cannot reach.
+- `e2e/series-pickers.spec.ts` — search the picker, tick two results, assert the button reads
+  "Add 2 selected", then check the select-all box and assert the label updates to the full
+  visible count. Submit and assert both books appear in the ordered list, and that the search
+  term is still in the box afterward. Select-all is exercised here, since it is the one
+  behaviour the unit tests cannot reach.
 
 ## Out of scope
 
@@ -163,3 +170,8 @@ a file that already holds five forms, and `app/components/` currently holds gene
 - Adding or editing a work's author/creator. Moved to the ROADMAP backlog in this slice — the
   comment at `app/lib/series.server.ts:115-118` records why it matters: works with no creator
   row exist in the corpus and there is no UI to give them one.
+- The ROADMAP line about bulk-adding books to a series that were never in the original import
+  (e.g. searching for all Dragaera books by Steven Brust and adding them). `worksNotInSeries`
+  only queries the local `work` table, so a book that was never imported is unreachable from
+  this picker regardless of how many boxes it lets you tick; that needs a metadata-provider
+  search, not a better checkbox. Stays open as a separate backlog item.

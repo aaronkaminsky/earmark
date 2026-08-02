@@ -204,7 +204,7 @@ export async function checkSeriesNow(
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Error("series not found");
   let f = getSeriesFollow(db, seriesId);
-  if (!f || f.status !== "active") {
+  if (!f) {
     setSeriesFollowStatus(db, seriesId, "active");
     f = getSeriesFollow(db, seriesId)!;
   }
@@ -225,11 +225,7 @@ export function seriesCandidates(db: Db, seriesId: number) {
 }
 
 export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
-  return (db.$client.prepare(
-    `SELECT r.id FROM release r
-     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
-     WHERE f.target_id = ? AND r.state IN ('new', 'seen')`,
-  ).all(seriesId) as { id: number }[]).map((r) => r.id);
+  return seriesCandidates(db, seriesId).map((c) => c.id);
 }
 
 export function addReleasesToSeries(db: Db, releaseIds: number[]): void {

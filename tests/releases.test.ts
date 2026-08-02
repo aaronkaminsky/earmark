@@ -367,6 +367,32 @@ test("checkSeriesNow reuses an existing follow rather than creating a second", a
   expect(db.select().from(follow).all()).toHaveLength(1);
 });
 
+test("checkSeriesNow searches a paused follow without reactivating it", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  setSeriesFollowStatus(db, sid, "paused");
+  const found = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(found).toBe(1);
+  expect(getSeriesFollow(db, sid)?.status).toBe("paused");
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
+test("checkSeriesNow searches a dropped follow without reactivating it", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  setSeriesFollowStatus(db, sid, "dropped");
+  const found = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(found).toBe(1);
+  expect(getSeriesFollow(db, sid)?.status).toBe("dropped");
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
+test("checkSeriesNow rejects an unknown series and creates no follow", async () => {
+  const db = createTestDb();
+  await expect(checkSeriesNow(db, 999999, [stub([])])).rejects.toThrow("series not found");
+  expect(db.select().from(follow).all()).toHaveLength(0);
+});
+
 test("seriesCandidates shows new and seen rows, ordered by year, and hides added and dismissed", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);

@@ -143,10 +143,13 @@ gain. The name is inaccurate; the alternative is worse.
 fires when at least one such follow exists. This fixes the general defect rather than special-casing
 newly-created follows, and it keeps the seven-day-per-series budget that limits provider load.
 
-**"Find missing books" creates a follow if one does not exist.** `release.follow_id` is NOT NULL,
-so a release cannot exist without a follow. Wanting to fill a series' gaps and wanting to track it
-are the same intent, and the follow is visible and reversible on the same page. The action sets
-status `active`.
+**"Find missing books" creates a follow only if one does not exist, and never changes an existing
+follow's status.** `release.follow_id` is NOT NULL, so a release cannot exist without a follow;
+wanting to fill a series' gaps and wanting to track it are the same intent, so a series with no
+follow gets one created with status `active`. But an existing follow's status — `active`, `paused`,
+or `dropped` — is left alone: an explicit "dropped" is an instruction from the user, not a default
+to override, and `checkFollow` does not inspect `status` (only the background sweep does), so
+finding on demand works the same regardless of it.
 
 ## Design
 

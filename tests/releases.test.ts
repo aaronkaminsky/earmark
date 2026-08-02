@@ -308,3 +308,33 @@ test("a declared language on the candidate wins over its ISBN group", async () =
   await runReleaseCheck(db, [stub([englishFromGermanPublisher])]);
   expect(db.select().from(release).all()[0].language).toBe("en");
 });
+
+test("candidates that differ only by parenthetical or case collapse to one release", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const variants: WorkCandidate[] = [
+    { provider: "stub", externalId: "V1", title: "Dragon", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1998 },
+    { provider: "stub", externalId: "V2", title: "Dragon (Vlad)", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2006 },
+    { provider: "stub", externalId: "V3", title: "DRAGON", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1999 },
+    { provider: "stub", externalId: "V4", title: "Issola", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2001 },
+  ];
+  const stats = await runReleaseCheck(db, [stub(variants)]);
+  expect(stats.found).toBe(2);
+  expect(db.select().from(release).all().map((r) => r.title).sort()).toEqual(["Dragon", "Issola"]);
+});
+
+// Guards the filters that were tested against the real library and rejected. Both of these
+// are real books in the library (Locke & Key vol 4; The book of hidden things). Reintroducing
+// an omnibus regex on "book of" or " & " would drop 14 real books to save one row of review.
+test("titles containing ' & ' or starting 'The book of' are not filtered out", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const survivors: WorkCandidate[] = [
+    { provider: "stub", externalId: "S1", title: "Locke & Key, Vol. 4", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "S2", title: "The book of hidden things", authors: ["Jim Butcher"], isbns: [] },
+  ];
+  const stats = await runReleaseCheck(db, [stub(survivors)]);
+  expect(stats.found).toBe(2);
+  expect(db.select().from(release).all().map((r) => r.title).sort())
+    .toEqual(["Locke & Key, Vol. 4", "The book of hidden things"]);
+});

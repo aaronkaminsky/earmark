@@ -81,11 +81,15 @@ async function checkFollow(
   }
   let found = 0;
   const seen = new Set<string>();
+  const seenTitles = new Set<string>();
   for (const c of candidates) {
     const ref = `${c.provider}|${c.externalId}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
     if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    const titleKey = normalizeSeriesName(stripParentheticals(c.title));
+    if (seenTitles.has(titleKey)) continue;
+    seenTitles.add(titleKey);
     if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
     const stripped = stripParentheticals(c.title);
     if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;

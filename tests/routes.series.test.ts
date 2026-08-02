@@ -11,6 +11,7 @@ beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
+  process.env.FIXTURE_PROVIDERS = "1";
 });
 
 async function authedRequest(url: string, init?: RequestInit) {

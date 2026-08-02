@@ -104,12 +104,18 @@ async function checkFollow(
   return found;
 }
 
-export async function runReleaseCheck(db: Db, providers: MetadataProvider[]): Promise<ReleaseCheckStats> {
+export async function runReleaseCheck(
+  db: Db,
+  providers: MetadataProvider[],
+  opts: { onlyStale?: boolean } = {},
+): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
   const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0 };
   try {
-    const active = db.select().from(follow)
-      .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+    const active = opts.onlyStale
+      ? staleActiveFollows(db)
+      : db.select().from(follow)
+          .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
     for (const f of active) {
       try {
         stats.found += await checkFollow(db, f, providers);
@@ -136,9 +142,17 @@ export function lastReleaseCheckAt(db: Db): string | null {
   return row?.f ?? null;
 }
 
+const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function staleActiveFollows(db: Db) {
+  const cutoff = new Date(Date.now() - CHECK_INTERVAL_MS).toISOString();
+  return db.select().from(follow)
+    .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all()
+    .filter((f) => !f.lastCheckedAt || f.lastCheckedAt < cutoff);
+}
+
 export function isReleaseCheckStale(db: Db): boolean {
-  const last = lastReleaseCheckAt(db);
-  return !last || last < new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  return staleActiveFollows(db).length > 0;
 }
 
 function isReleaseCheckRunning(db: Db): boolean {
@@ -151,7 +165,7 @@ function isReleaseCheckRunning(db: Db): boolean {
 
 export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[]): boolean {
   if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db)) return false;
-  void runReleaseCheck(db, providers).catch((e) => console.error("release check failed:", e));
+  void runReleaseCheck(db, providers, { onlyStale: true }).catch((e) => console.error("release check failed:", e));
   return true;
 }
 

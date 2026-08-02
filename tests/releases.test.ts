@@ -148,6 +148,46 @@ test("runReleaseCheck searches every tracked series author, not just the most fr
   expect(seenAuthors.sort()).toEqual(["Neil Gaiman", "Terry Pratchett"]);
 });
 
+test("a never-checked follow is stale even right after a completed run", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([])]);
+  expect(isReleaseCheckStale(db)).toBe(false);
+
+  // A series followed after that run — the Dragaera bug: last_checked_at IS NULL.
+  const [s2] = db.insert(series).values({ name: "Newly Followed", mediaType: "book" }).returning().all();
+  setSeriesFollowStatus(db, s2.id, "active");
+
+  expect(isReleaseCheckStale(db)).toBe(true);
+  expect(sid).toBeGreaterThan(0);
+});
+
+test("staleness is per follow, not global", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+  const [f] = db.select().from(follow).all();
+
+  db.update(follow).set({ lastCheckedAt: iso(3) }).where(eq(follow.id, f.id)).run();
+  expect(isReleaseCheckStale(db)).toBe(false);
+
+  db.update(follow).set({ lastCheckedAt: iso(8) }).where(eq(follow.id, f.id)).run();
+  expect(isReleaseCheckStale(db)).toBe(true);
+});
+
+test("onlyStale skips fresh follows; the default checks everything", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  await runReleaseCheck(db, [stub([])]);
+
+  const skipped = await runReleaseCheck(db, [stub([])], { onlyStale: true });
+  expect(skipped.checked).toBe(0);
+
+  // The manual "Check now" button must still work on a freshly-checked follow.
+  const forced = await runReleaseCheck(db, [stub([])]);
+  expect(forced.checked).toBe(1);
+});
+
 test("maybeStartBackgroundReleaseCheck starts only when stale and not running", async () => {
   const db = createTestDb();
   seedDresden(db);

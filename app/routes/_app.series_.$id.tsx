@@ -14,9 +14,13 @@ import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
+  addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries, seriesCandidates,
+} from "../lib/releases.server";
+import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
+import { getProviders } from "../providers/index.server";
 
 function backToSeries(seriesId: number, form: FormData): Response {
   const params = new URLSearchParams();
@@ -43,6 +47,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     addableWorks: worksNotInSeries(db, seriesId, addAuthor),
     follow: getSeriesFollow(db, seriesId),
     pendingUndo: pendingUndoForTarget(db, seriesId),
+    candidates: seriesCandidates(db, seriesId),
+    findError: url.searchParams.get("findError") === "1",
   };
 }
 
@@ -131,6 +137,36 @@ export async function action({ request, params }: Route.ActionArgs) {
       throw new Response("series not found", { status: 404 });
     }
     return redirect("/series");
+  }
+  if (intent === "find_missing") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    try {
+      await checkSeriesNow(db, seriesId, getProviders(db));
+    } catch {
+      return redirect(`/series/${seriesId}?findError=1`);
+    }
+    return backToSeries(seriesId, form);
+  }
+  if (intent === "add_candidates" || intent === "dismiss_candidates") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    const releaseIds = form.getAll("releaseId").map((v) => Number(v));
+    if (releaseIds.some((n) => !Number.isInteger(n) || n <= 0)) {
+      throw new Response("bad release", { status: 400 });
+    }
+    if (!releaseIds.length) return backToSeries(seriesId, form);
+    const allowed = new Set(releaseIdsForSeries(db, seriesId));
+    if (releaseIds.some((id) => !allowed.has(id))) {
+      throw new Response("release does not belong to this series", { status: 400 });
+    }
+    if (intent === "add_candidates") addReleasesToSeries(db, releaseIds);
+    else dismissReleases(db, releaseIds);
+    return backToSeries(seriesId, form);
   }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");

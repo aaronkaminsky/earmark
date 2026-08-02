@@ -545,3 +545,90 @@ test("add_works dedupes a repeated workId into a single insert", async () => {
   expect(res.status).toBe(302);
   expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, s.id)).all()).toHaveLength(1);
 });
+
+test("find_missing follows the series, records candidates, and redirects back", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Find Missing Series", mediaType: "book" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Anchor Book", mediaType: "book" }).returning().all();
+  db.insert(seriesWork).values({ seriesId: s.id, workId: w.id }).run();
+
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "find_missing");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
+  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  expect(getSeriesFollow(db, s.id)?.status).toBe("active");
+});
+
+test("add_candidates rejects a release id from another series and writes nothing", async () => {
+  const db = getDb();
+  const [mine] = db.insert(series).values({ name: "Mine Series", mediaType: "book" }).returning().all();
+  const [theirs] = db.insert(series).values({ name: "Theirs Series", mediaType: "book" }).returning().all();
+  const { setSeriesFollowStatus } = await import("../app/lib/follows.server");
+  setSeriesFollowStatus(db, mine.id, "active");
+  setSeriesFollowStatus(db, theirs.id, "active");
+  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  const theirFollow = getSeriesFollow(db, theirs.id)!;
+  const { release } = await import("../app/db/schema");
+  const [foreign] = db.insert(release).values({
+    followId: theirFollow.id, title: "Not Yours", provider: "stub", providerRef: "NY1",
+    rawData: JSON.stringify({ provider: "stub", externalId: "NY1", title: "Not Yours", authors: [], isbns: [] }),
+  }).returning().all();
+
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "add_candidates");
+  form.append("releaseId", String(foreign.id));
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${mine.id}`, { method: "POST", body: form }),
+      params: { id: String(mine.id) },
+    });
+  } catch (e) { caught = e; }
+
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+  expect(db.select().from(release).where(eq(release.id, foreign.id)).all()[0].state).toBe("new");
+});
+
+test("add_candidates and dismiss_candidates with nothing selected are no-ops", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Empty Select Series", mediaType: "book" }).returning().all();
+  const { action } = await import("../app/routes/_app.series_.$id");
+  for (const intent of ["add_candidates", "dismiss_candidates"]) {
+    const form = new FormData();
+    form.set("intent", intent);
+    const res = (await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    })) as Response;
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
+  }
+  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, s.id)).all()).toHaveLength(0);
+});
+
+test("add_candidates rejects a non-integer release id", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Junk Release Series", mediaType: "book" }).returning().all();
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "add_candidates");
+  form.append("releaseId", "not-a-number");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    });
+  } catch (e) { caught = e; }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(400);
+});

@@ -114,8 +114,7 @@ export async function runReleaseCheck(
   try {
     const active = opts.onlyStale
       ? staleActiveFollows(db)
-      : db.select().from(follow)
-          .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+      : activeSeriesFollows(db);
     for (const f of active) {
       try {
         stats.found += await checkFollow(db, f, providers);
@@ -144,10 +143,14 @@ export function lastReleaseCheckAt(db: Db): string | null {
 
 const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
+function activeSeriesFollows(db: Db) {
+  return db.select().from(follow)
+    .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+}
+
 function staleActiveFollows(db: Db) {
   const cutoff = new Date(Date.now() - CHECK_INTERVAL_MS).toISOString();
-  return db.select().from(follow)
-    .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all()
+  return activeSeriesFollows(db)
     .filter((f) => !f.lastCheckedAt || f.lastCheckedAt < cutoff);
 }
 

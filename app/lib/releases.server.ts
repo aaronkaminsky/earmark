@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { getSeriesFollow, setSeriesFollowStatus } from "./follows.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
 
@@ -192,6 +193,59 @@ export function addReleaseToLibrary(db: Db, releaseId: number): number {
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
     return workId;
+  });
+}
+
+export async function checkSeriesNow(
+  db: Db,
+  seriesId: number,
+  providers: MetadataProvider[],
+): Promise<number> {
+  const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+  if (!s) throw new Error("series not found");
+  let f = getSeriesFollow(db, seriesId);
+  if (!f || f.status !== "active") {
+    setSeriesFollowStatus(db, seriesId, "active");
+    f = getSeriesFollow(db, seriesId)!;
+  }
+  return checkFollow(db, f, providers);
+}
+
+export function seriesCandidates(db: Db, seriesId: number) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     WHERE f.target_id = ? AND r.state IN ('new', 'seen')
+     ORDER BY r.publication_date IS NULL, r.publication_date, r.title COLLATE NOCASE`,
+  ).all(seriesId) as {
+    id: number; title: string; publicationDate: string | null;
+    provider: string; language: string | null; state: string;
+  }[];
+}
+
+export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
+  return (db.$client.prepare(
+    `SELECT r.id FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     WHERE f.target_id = ? AND r.state IN ('new', 'seen')`,
+  ).all(seriesId) as { id: number }[]).map((r) => r.id);
+}
+
+export function addReleasesToSeries(db: Db, releaseIds: number[]): void {
+  db.transaction(() => {
+    for (const id of releaseIds) addReleaseToLibrary(db, id);
+  });
+}
+
+export function dismissReleases(db: Db, releaseIds: number[]): void {
+  db.transaction(() => {
+    for (const id of releaseIds) {
+      const res = db.update(release)
+        .set({ state: "dismissed", updatedAt: new Date().toISOString() })
+        .where(eq(release.id, id)).run();
+      if (res.changes === 0) throw new Error("release not found");
+    }
   });
 }
 

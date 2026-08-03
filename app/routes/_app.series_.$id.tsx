@@ -22,12 +22,13 @@ import {
 } from "../lib/series.server";
 import { getProviders } from "../providers/index.server";
 
-function backToSeries(seriesId: number, form: FormData): Response {
+function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
   const params = new URLSearchParams();
   const addAuthor = String(form.get("addAuthor") ?? "").trim();
   const mergeQ = String(form.get("mergeQ") ?? "").trim();
   if (addAuthor) params.set("addAuthor", addAuthor);
   if (mergeQ) params.set("mergeQ", mergeQ);
+  if (extraParams) for (const [k, v] of Object.entries(extraParams)) params.set(k, v);
   const qs = params.toString();
   return redirect(`/series/${seriesId}${qs ? `?${qs}` : ""}`);
 }
@@ -146,7 +147,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     try {
       await checkSeriesNow(db, seriesId, getProviders(db));
     } catch {
-      return redirect(`/series/${seriesId}?findError=1`);
+      return backToSeries(seriesId, form, { findError: "1" });
     }
     return backToSeries(seriesId, form);
   }

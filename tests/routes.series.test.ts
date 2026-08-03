@@ -550,8 +550,10 @@ test("add_works dedupes a repeated workId into a single insert", async () => {
 test("find_missing follows the series, records candidates, and redirects back", async () => {
   const db = getDb();
   const [s] = db.insert(series).values({ name: "Find Missing Series", mediaType: "book" }).returning().all();
-  const [w] = db.insert(work).values({ title: "Anchor Book", mediaType: "book" }).returning().all();
-  db.insert(seriesWork).values({ seriesId: s.id, workId: w.id }).run();
+  const { workId } = ingestCandidate(db, {
+    provider: "test", externalId: "anchor-1", title: "Anchor Book", authors: ["Frank Herbert"], isbns: [],
+  });
+  db.insert(seriesWork).values({ seriesId: s.id, workId }).run();
 
   const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
@@ -565,6 +567,8 @@ test("find_missing follows the series, records candidates, and redirects back", 
   expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
   const { getSeriesFollow } = await import("../app/lib/follows.server");
   expect(getSeriesFollow(db, s.id)?.status).toBe("active");
+  const { seriesCandidates } = await import("../app/lib/releases.server");
+  expect(seriesCandidates(db, s.id).length).toBeGreaterThan(0);
 });
 
 test("add_candidates rejects a release id from another series and writes nothing", async () => {

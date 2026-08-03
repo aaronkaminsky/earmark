@@ -71,6 +71,22 @@ test("add a book to a series by author search, and filter both series pickers", 
   // addAuthor input, so the qualifier is needed to avoid a Playwright strict-mode violation.
   await expect(page.locator('input[name="addAuthor"]:not([type=hidden])')).toHaveValue("Herbert");
 
+  // Find missing books: the fixture provider answers an author search for this series.
+  await page.getByRole("button", { name: "Find missing books" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
+
+  const candidateBoxes = page.locator('input[name="releaseId"]');
+  if (await candidateBoxes.count() > 0) {
+    await page.getByLabel("Select all").last().check();
+    await expect(page.getByRole("button", { name: /^Dismiss \d+ selected$/ })).toBeVisible();
+    await page.getByRole("button", { name: /^Dismiss \d+ selected$/ }).click();
+    await page.waitForURL(/\/series\/\d+(\?|$)/);
+    // Dismissed candidates must not come back on a second look.
+    await page.getByRole("button", { name: "Find missing books" }).click();
+    await page.waitForURL(/\/series\/\d+(\?|$)/);
+    await expect(page.locator('input[name="releaseId"]')).toHaveCount(0);
+  }
+
   // Merge-target filtering narrows the select rather than listing every series.
   await page.fill('input[name="mergeQ"]', TARGET);
   await page.click("button:has-text('Filter')");

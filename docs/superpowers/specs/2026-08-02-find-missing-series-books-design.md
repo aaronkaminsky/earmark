@@ -221,7 +221,7 @@ Three new intents beside the existing ones:
 
 Empty selection is a no-op redirect, matching `add_works`.
 
-The loader gains `candidates: seriesCandidates(db, seriesId)` and `isFollowed`.
+The loader gains `candidates: seriesCandidates(db, seriesId)`.
 
 **Markup.** A "Find missing books" button near the existing follow controls. When candidates exist,
 a section below the picker renders them as one POST form with checkboxes — nothing pre-ticked,
@@ -268,3 +268,33 @@ not hidden — consistent with PR #22's flag-don't-drop rule.
   different follow is silently skipped by `onConflictDoNothing`, so a book belonging to two series
   surfaces only under the first. Pre-existing, not introduced here, but this feature will hit it
   more often — worth a ROADMAP line if it shows up in practice.
+
+## Amendments
+
+Added after the whole-branch review (Task 6, Task 7, and the final review-fix pass). The sections
+above are left as originally written; this section corrects them.
+
+**The 39 figure's provenance.** It was measured with a raw `limit=100` curl straight against Open
+Library, not through the app. The app's own author search capped `limit`/`maxResults` at the newest
+25 results, so a real "Find missing books" run would only have surfaced **12** candidates (Task 6,
+run against a real-corpus copy) — not 39. Task 7 added a `backlist` mode: the widened
+`searchWorks({ title?, author?, backlist? })` requests `limit=100` (Open Library) / `maxResults=40`
+(Google Books, its per-request cap) with no recency sort, but only when `checkSeriesNow` asks for
+it — `runReleaseCheck`'s background sweep still requests the newest 25, since a weekly incremental
+check has no reason to re-walk a prolific author's whole backlist. Re-measured with the fix in
+place: **39**, matching this document's original baseline.
+
+**Partial-provider semantics.** The claim above — "`checkFollow` inserts as it goes, so candidates
+found before a provider died are kept" — was wrong. `checkFollow` gathered every provider's results
+before inserting any of them, and in the shipped `[openLibrary, googleBooks]` list, Google Books
+returned persistent 429s in both real-corpus runs (surviving the full retry ladder), so a throw
+anywhere discarded Open Library's results too — a clean total failure, not a partial one. The fix
+(final review pass) catches per `(provider, author)` call, counts attempts and failures, and
+rethrows only when every attempt failed; the insertion loop still runs once, after all searches
+settle, so "inserts as it goes" never described the real control flow. But the outcome the sentence
+promised — a working provider's candidates survive another provider's failure — now holds.
+
+**`releaseIdsForSeries(db, seriesId): number[]`** ships alongside the functions listed above. It
+returns the same ids as `seriesCandidates` (new/seen release rows for the series' follow) without
+the display columns, and is what `add_candidates`/`dismiss_candidates` validate submitted
+`releaseId`s against.

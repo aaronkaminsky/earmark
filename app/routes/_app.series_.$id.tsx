@@ -199,6 +199,18 @@ export default function SeriesPage() {
     else next.add(id);
     return next;
   });
+  const [candSelectedRaw, setCandSelected] = useState<ReadonlySet<number>>(new Set());
+  const candIds = p.candidates.map((c) => c.id);
+  const candSelected = new Set([...candSelectedRaw].filter((id) => candIds.includes(id)));
+  if (candSelected.size !== candSelectedRaw.size) setCandSelected(candSelected);
+  const candChecked = candIds.filter((id) => candSelected.has(id)).length;
+  const candAllChecked = candIds.length > 0 && candChecked === candIds.length;
+  const candToggle = (id: number) => setCandSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   return (
     <div>
       <PageHeader title={p.seriesName} />
@@ -223,6 +235,11 @@ export default function SeriesPage() {
               <Button type="submit">Follow</Button>
             </>
           )}
+        </Form>
+
+        <Form method="post">
+          <input type="hidden" name="intent" value="find_missing" />
+          <Button type="submit" variant="secondary">Find missing books</Button>
         </Form>
 
         <Form method="post" className="flex items-center gap-2">
@@ -342,6 +359,66 @@ export default function SeriesPage() {
           </p>
         )}
       </section>
+
+      {p.findError ? (
+        <p className="mb-6 text-sm text-red-600 dark:text-red-400">
+          Couldn't reach the metadata provider. Try again in a moment.
+        </p>
+      ) : null}
+
+      {p.candidates.length ? (
+        <section className="mb-6">
+          <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Possible missing books
+          </h2>
+          <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+            Found by searching this series' authors. Books by the same author often aren't part of
+            the series — tick only the ones that belong, and dismiss the rest so they stop coming back.
+          </p>
+          <Form method="post">
+            <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-orange-600"
+                ref={(el) => { if (el) el.indeterminate = candChecked > 0 && !candAllChecked; }}
+                checked={candAllChecked}
+                onChange={() => setCandSelected(candAllChecked ? new Set() : new Set(candIds))}
+              />
+              Select all
+            </label>
+            <ul className="space-y-2 text-sm">
+              {p.candidates.map((c) => (
+                <li key={c.id}>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox" name="releaseId" value={c.id}
+                      className="h-4 w-4 accent-orange-600"
+                      checked={candSelected.has(c.id)}
+                      onChange={() => candToggle(c.id)}
+                      aria-label={`Select ${c.title}`}
+                    />
+                    <span>
+                      {c.publicationDate ? `${c.publicationDate} · ` : ""}{c.title}{" "}
+                      <span className="text-gray-500 dark:text-gray-400">[{c.provider}]</span>
+                      {c.language && c.language !== "en" ? (
+                        <Badge tone="dismissed">{c.language}</Badge>
+                      ) : null}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="submit" name="intent" value="add_candidates" variant="secondary" size="sm">
+                {candChecked ? `Add ${candChecked} selected to this series` : "Add selected to this series"}
+              </Button>
+              <Button type="submit" name="intent" value="dismiss_candidates" variant="secondary" size="sm">
+                {candChecked ? `Dismiss ${candChecked} selected` : "Dismiss selected"}
+              </Button>
+            </div>
+          </Form>
+        </section>
+      ) : null}
 
       <section>
         <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Merge this series into another</h2>

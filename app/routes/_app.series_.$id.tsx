@@ -146,7 +146,8 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     try {
       await checkSeriesNow(db, seriesId, getProviders(db));
-    } catch {
+    } catch (e) {
+      console.error("find missing books failed:", e);
       return backToSeries(seriesId, form, { findError: "1" });
     }
     return backToSeries(seriesId, form);
@@ -379,6 +380,8 @@ export default function SeriesPage() {
             the series — tick only the ones that belong, and dismiss the rest so they stop coming back.
           </p>
           <Form method="post">
+            {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+            {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
             <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
               <input
                 type="checkbox"
@@ -387,7 +390,7 @@ export default function SeriesPage() {
                 checked={candAllChecked}
                 onChange={() => setCandSelected(candAllChecked ? new Set() : new Set(candIds))}
               />
-              Select all
+              Select all candidates
             </label>
             <ul className="space-y-2 text-sm">
               {p.candidates.map((c) => (

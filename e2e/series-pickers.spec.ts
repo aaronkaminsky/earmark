@@ -68,7 +68,7 @@ test("add a book to a series by author search, and filter both series pickers", 
   // Other e2e specs also seed Herbert-authored, currently-unseries'd works (Children of Dune,
   // God Emperor of Dune), so the full count is whatever is visible now, not a fixed number.
   const total = await page.locator('input[name="workId"]').count();
-  await page.getByLabel("Select all").check();
+  await page.getByLabel("Select all", { exact: true }).check();
   await expect(page.getByRole("button", { name: `Add ${total} selected` })).toBeVisible();
 
   await page.getByRole("button", { name: `Add ${total} selected` }).click();

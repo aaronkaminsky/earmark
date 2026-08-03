@@ -42,12 +42,12 @@ async function query(db: Db, q: string, opts: { orderBy?: string; maxResults?: n
 export function googleBooksProvider(db: Db): MetadataProvider {
   return {
     name: "googlebooks",
-    async searchWorks({ title, author }) {
+    async searchWorks({ title, author, backlist }) {
       const t = title?.replace(/"/g, "");
       const a = author?.replace(/"/g, "");
       if (t && a) return query(db, `intitle:"${t}" inauthor:"${a}"`);
       if (t) return query(db, `intitle:"${t}"`);
-      if (a) return query(db, `inauthor:"${a}"`, { orderBy: "newest", maxResults: 25 });
+      if (a) return query(db, `inauthor:"${a}"`, backlist ? { maxResults: 40 } : { orderBy: "newest", maxResults: 25 });
       return [];
     },
     async lookupByIsbn(isbn) {

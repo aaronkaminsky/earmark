@@ -50,6 +50,16 @@ test("searchWorks with author only omits the title term, sorts newest first, and
   expect(calledUrl).toContain("limit=25");
 });
 
+test("searchWorks with backlist: true requests depth instead of recency", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ numFound: 0, docs: [] })));
+  vi.stubGlobal("fetch", fetchMock);
+  const p = openLibraryProvider(createTestDb());
+  await p.searchWorks({ author: "Jim Butcher", backlist: true });
+  const calledUrl = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+  expect(calledUrl).not.toContain("sort=");
+  expect(calledUrl).toContain("limit=100");
+});
+
 test("searchWorks carries language through, collapsing the array and normalizing MARC codes", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture))));
   const p = openLibraryProvider(createTestDb());

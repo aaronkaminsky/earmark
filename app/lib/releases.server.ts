@@ -69,6 +69,7 @@ async function checkFollow(
   db: Db,
   f: { id: number; targetId: number },
   providers: MetadataProvider[],
+  opts: { backlist?: boolean } = {},
 ): Promise<number> {
   const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
   if (!s) return 0;
@@ -77,7 +78,7 @@ async function checkFollow(
   const candidates: WorkCandidate[] = [];
   for (const p of providers) {
     for (const author of authors) {
-      candidates.push(...(await p.searchWorks({ author })));
+      candidates.push(...(await p.searchWorks({ author, backlist: opts.backlist })));
     }
   }
   let found = 0;
@@ -208,7 +209,7 @@ export async function checkSeriesNow(
     setSeriesFollowStatus(db, seriesId, "active");
     f = getSeriesFollow(db, seriesId)!;
   }
-  return checkFollow(db, f, providers);
+  return checkFollow(db, f, providers, { backlist: true });
 }
 
 export function seriesCandidates(db: Db, seriesId: number) {

@@ -360,6 +360,23 @@ test("checkSeriesNow follows an unfollowed series and returns what it found", as
   expect(seriesCandidates(db, s.id).map((c) => c.title)).toEqual(["Issola"]);
 });
 
+test("checkSeriesNow requests backlist depth; runReleaseCheck does not", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const seenBacklist: (boolean | undefined)[] = [];
+  const capture: MetadataProvider = {
+    name: "capture",
+    async searchWorks({ backlist }) { seenBacklist.push(backlist); return []; },
+    async lookupByIsbn() { return null; },
+  };
+  await checkSeriesNow(db, sid, [capture]);
+  expect(seenBacklist.every((b) => b === true)).toBe(true);
+
+  seenBacklist.length = 0;
+  await runReleaseCheck(db, [capture]);
+  expect(seenBacklist.every((b) => !b)).toBe(true);
+});
+
 test("checkSeriesNow reuses an existing follow rather than creating a second", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);

@@ -6,13 +6,21 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
   addReleaseToLibrary, addReleasesToSeries, checkSeriesNow, dismissReleases, isReleaseCheckStale,
-  lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, releaseIdsForSeries,
+  lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount, releaseIdsForSeries,
   runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
 function stub(results: WorkCandidate[]): MetadataProvider {
   return { name: "stub", async searchWorks() { return results; }, async lookupByIsbn() { return null; } };
+}
+
+function throwingProvider(): MetadataProvider {
+  return {
+    name: "throwing",
+    async searchWorks() { throw new Error("boom"); },
+    async lookupByIsbn() { return null; },
+  };
 }
 
 function seedDresden(db: ReturnType<typeof createTestDb>) {
@@ -358,6 +366,34 @@ test("checkSeriesNow follows an unfollowed series and returns what it found", as
   const f = getSeriesFollow(db, s.id);
   expect(f?.status).toBe("active");
   expect(seriesCandidates(db, s.id).map((c) => c.title)).toEqual(["Issola"]);
+});
+
+test("checkSeriesNow keeps a surviving provider's candidates when another provider throws", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const found = await checkSeriesNow(db, sid, [throwingProvider(), stub([twelveMonths])]);
+  expect(found).toBe(1);
+  expect(db.select().from(release).all().map((r) => r.title)).toEqual(["Twelve Months"]);
+});
+
+test("checkSeriesNow throws and writes nothing when every provider search fails", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await expect(checkSeriesNow(db, sid, [throwingProvider(), throwingProvider()])).rejects.toThrow();
+  expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("checkSeriesNow inserts candidates as 'seen' so they don't inflate the new-releases badge", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(db.select().from(release).all()[0].state).toBe("seen");
+  expect(newReleaseCount(db)).toBe(0);
+  expect(seriesCandidates(db, sid)).toHaveLength(1);
+
+  const stats = await runReleaseCheck(db, [stub([{ ...twelveMonths, externalId: "N2" }])]);
+  expect(stats.found).toBe(1);
+  expect(newReleaseCount(db)).toBe(1);
 });
 
 test("checkSeriesNow requests backlist depth; runReleaseCheck does not", async () => {

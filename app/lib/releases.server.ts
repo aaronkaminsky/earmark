@@ -69,18 +69,26 @@ async function checkFollow(
   db: Db,
   f: { id: number; targetId: number },
   providers: MetadataProvider[],
-  opts: { backlist?: boolean } = {},
+  opts: { backlist?: boolean; initialState?: "new" | "seen" } = {},
 ): Promise<number> {
   const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
   if (!s) return 0;
   const authors = seriesAuthors(db, s.id);
   const knownTitles = seriesWorkTitles(db, s.id);
   const candidates: WorkCandidate[] = [];
+  let attempts = 0;
+  let failures = 0;
   for (const p of providers) {
     for (const author of authors) {
-      candidates.push(...(await p.searchWorks({ author, backlist: opts.backlist })));
+      attempts++;
+      try {
+        candidates.push(...(await p.searchWorks({ author, backlist: opts.backlist })));
+      } catch {
+        failures++;
+      }
     }
   }
+  if (attempts > 0 && failures === attempts) throw new Error("all provider searches failed");
   let found = 0;
   const seen = new Set<string>();
   const seenTitles = new Set<string>();
@@ -103,6 +111,7 @@ async function checkFollow(
       publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
       language: resolveCandidateLanguage(c),
       rawData: JSON.stringify(c),
+      state: opts.initialState ?? "new",
     }).onConflictDoNothing().run();
     if (res.changes > 0) found++;
   }
@@ -209,7 +218,7 @@ export async function checkSeriesNow(
     setSeriesFollowStatus(db, seriesId, "active");
     f = getSeriesFollow(db, seriesId)!;
   }
-  return checkFollow(db, f, providers, { backlist: true });
+  return checkFollow(db, f, providers, { backlist: true, initialState: "seen" });
 }
 
 export function seriesCandidates(db: Db, seriesId: number) {

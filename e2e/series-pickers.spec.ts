@@ -49,11 +49,11 @@ test("add a book to a series by author search, and filter both series pickers", 
   await expect(page.locator("body")).toContainText("Search by author or title to find books");
 
   // A bare LIKE wildcard must not match everything.
-  await page.fill('input[name="addAuthor"]', "%");
+  await page.fill('input[name="addAuthor"]:not([type=hidden])', "%");
   await page.click("button:has-text('Find books')");
   await expect(page.locator("body")).toContainText('Nothing matching "%"');
 
-  await page.fill('input[name="addAuthor"]', "Herbert");
+  await page.fill('input[name="addAuthor"]:not([type=hidden])', "Herbert");
   await page.click("button:has-text('Find books')");
   const dune = page.getByLabel("Select Dune", { exact: true });
   const duneMessiah = page.getByLabel("Select Dune Messiah", { exact: true });
@@ -82,7 +82,7 @@ test("add a book to a series by author search, and filter both series pickers", 
 
   // Bring the reserved Dragaera author into this series too, so "Find missing books" below
   // has a Brust-authored work to search from.
-  await page.fill('input[name="addAuthor"]', "Brust");
+  await page.fill('input[name="addAuthor"]:not([type=hidden])', "Brust");
   await page.click("button:has-text('Find books')");
   const jhereg = page.getByLabel("Select Jhereg", { exact: true });
   await jhereg.waitFor();
@@ -116,7 +116,7 @@ test("add a book to a series by author search, and filter both series pickers", 
   await expect(page.locator('input[name="releaseId"]')).toHaveCount(0);
 
   // Merge-target filtering narrows the select rather than listing every series.
-  await page.fill('input[name="mergeQ"]', TARGET);
+  await page.fill('input[name="mergeQ"]:not([type=hidden])', TARGET);
   await page.click("button:has-text('Filter')");
   await expect(page.locator("select[name=targetId] option")).toHaveCount(1);
   await expect(page.locator("select[name=targetId]")).toContainText(TARGET);

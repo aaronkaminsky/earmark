@@ -240,6 +240,8 @@ export default function SeriesPage() {
 
         <Form method="post">
           <input type="hidden" name="intent" value="find_missing" />
+          {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+          {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
           <Button type="submit" variant="secondary">Find missing books</Button>
         </Form>
 

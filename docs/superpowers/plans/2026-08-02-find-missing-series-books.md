@@ -892,6 +892,139 @@ Include in your report: the candidate count, the full title list, the `Dragon` d
 
 ---
 
+### Task 7: Backlist search mode
+
+**Files:**
+- Modify: `app/providers/types.ts` (the `searchWorks` signature)
+- Modify: `app/providers/openlibrary.server.ts` (:41)
+- Modify: `app/providers/googlebooks.server.ts` (:50)
+- Modify: `app/lib/releases.server.ts` (`checkFollow`, `checkSeriesNow`)
+- Test: `tests/openlibrary.test.ts`, `tests/googlebooks.test.ts`, `tests/releases.test.ts`
+
+**Why this exists:** Task 6's real-corpus run returned **12 candidates for Dragaera, not the 39 the spec measured**, and missed Issola (2001), Dzur (2006), Jhegaala (2008) and Iorich (2010) — four of the ten wanted books.
+
+Root cause: both providers' author-only search is tuned for release detection, asking for the *newest* 25 results:
+
+```ts
+// openlibrary.server.ts:41
+if (a) return query(db, `author:"${a}"`, { sort: "new", limit: 25 });
+// googlebooks.server.ts:50
+if (a) return query(db, `inauthor:"${a}"`, { orderBy: "newest", maxResults: 25 });
+```
+
+That is right for "what's new by this author" and exactly wrong for "what old books am I missing" — newest-first with a cap of 25 systematically excludes the backlist. Open Library reports `numFound: 112` for Steven Brust; the app sees 25 of them, dominated by recent reprints.
+
+The spec's 39-candidate figure was measured with a raw `limit=100` curl, so it described data the app never actually requested.
+
+**Interfaces:**
+- Produces: `searchWorks(q: { title?: string; author?: string; backlist?: boolean })`. `backlist: true` means "I want depth, not recency." Release detection keeps the existing behaviour by omitting it.
+- `checkFollow(db, f, providers, opts?: { backlist?: boolean })` — `checkSeriesNow` passes `{ backlist: true }`; `runReleaseCheck` does not.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `tests/openlibrary.test.ts`, add a test asserting that an author-only search **with** `backlist: true` requests no `sort` parameter and a limit of 100, while the same search without it still requests `sort=new` and `limit=25`. Follow the file's existing pattern for asserting on the outgoing URL.
+
+In `tests/googlebooks.test.ts`, the equivalent: `backlist: true` requests no `orderBy` and `maxResults=40` (40 is the Google Books API's per-request maximum — do not ask for 100 here); without it, `orderBy=newest` and `maxResults=25`.
+
+In `tests/releases.test.ts`, add a test proving the flag is threaded through, not just accepted: a stub provider that records the `backlist` value it was called with, asserting it is `true` when invoked via `checkSeriesNow` and falsy when invoked via `runReleaseCheck`.
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+```bash
+npm test -- tests/openlibrary.test.ts tests/googlebooks.test.ts tests/releases.test.ts
+```
+
+Expected: FAIL on the new assertions (the flag is ignored, so both branches request the same URL).
+
+- [ ] **Step 3: Widen the interface**
+
+`app/providers/types.ts`:
+
+```ts
+  searchWorks(q: { title?: string; author?: string; backlist?: boolean }): Promise<WorkCandidate[]>;
+```
+
+- [ ] **Step 4: Implement in both real providers**
+
+`app/providers/openlibrary.server.ts`:
+
+```ts
+    async searchWorks({ title, author, backlist }) {
+      const t = title?.replace(/"/g, "");
+      const a = author?.replace(/"/g, "");
+      if (t && a) return query(db, `title:"${t}" author:"${a}"`);
+      if (t) return query(db, `title:"${t}"`);
+      if (a) return query(db, `author:"${a}"`, backlist ? { limit: 100 } : { sort: "new", limit: 25 });
+      return [];
+    },
+```
+
+`app/providers/googlebooks.server.ts`:
+
+```ts
+    async searchWorks({ title, author, backlist }) {
+      const t = title?.replace(/"/g, "");
+      const a = author?.replace(/"/g, "");
+      if (t && a) return query(db, `intitle:"${t}" inauthor:"${a}"`);
+      if (t) return query(db, `intitle:"${t}"`);
+      if (a) return query(db, `inauthor:"${a}"`, backlist ? { maxResults: 40 } : { orderBy: "newest", maxResults: 25 });
+      return [];
+    },
+```
+
+`app/providers/fixture.server.ts` needs no change — it destructures only `title` and `author`, and structural typing accepts the extra field.
+
+- [ ] **Step 5: Thread the flag through `checkFollow`**
+
+In `app/lib/releases.server.ts`, give `checkFollow` an options parameter and pass it to the provider call:
+
+```ts
+async function checkFollow(
+  db: Db,
+  f: { id: number; targetId: number },
+  providers: MetadataProvider[],
+  opts: { backlist?: boolean } = {},
+): Promise<number> {
+```
+
+and at the search site:
+
+```ts
+      candidates.push(...(await p.searchWorks({ author, backlist: opts.backlist })));
+```
+
+Then `checkSeriesNow` passes the flag:
+
+```ts
+  return checkFollow(db, f, providers, { backlist: true });
+```
+
+`runReleaseCheck` calls `checkFollow` unchanged, so release detection keeps requesting the newest 25.
+
+- [ ] **Step 6: Run the tests to verify they pass**
+
+```bash
+npm test
+```
+
+Expected: PASS, including every pre-existing provider test. The caching layer keys on the URL, so a changed URL means a fresh cache entry — if a pre-existing test asserts on a cached response, read it before changing anything.
+
+- [ ] **Step 7: Typecheck and commit**
+
+```bash
+npm run typecheck && npm test
+git add app/providers/types.ts app/providers/openlibrary.server.ts app/providers/googlebooks.server.ts app/lib/releases.server.ts tests/
+git commit -m "feat: request depth rather than recency when hunting a series' backlist"
+```
+
+- [ ] **Step 8: Re-run the real-corpus check**
+
+Repeat Task 6 against a fresh copy of the real database, with the same safety rules (checksum before and after, delete the copy, never point `DATABASE_PATH` at the original). Report the new candidate count and which of Issola, Dzur, Jhegaala and Iorich now appear.
+
+This is the acceptance criterion for the whole feature: those four books were unreachable before this task.
+
+---
+
 ## Verification
 
 From the worktree root:

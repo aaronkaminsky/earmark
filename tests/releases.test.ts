@@ -3,15 +3,24 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { follow, jobRun, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
-  addReleaseToLibrary, isReleaseCheckStale, lastReleaseCheckAt, listReleases,
-  maybeStartBackgroundReleaseCheck, runReleaseCheck,
+  addReleaseToLibrary, addReleasesToSeries, checkSeriesNow, dismissReleases, isReleaseCheckStale,
+  lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount, releaseIdsForSeries,
+  runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
 function stub(results: WorkCandidate[]): MetadataProvider {
   return { name: "stub", async searchWorks() { return results; }, async lookupByIsbn() { return null; } };
+}
+
+function throwingProvider(): MetadataProvider {
+  return {
+    name: "throwing",
+    async searchWorks() { throw new Error("boom"); },
+    async lookupByIsbn() { return null; },
+  };
 }
 
 function seedDresden(db: ReturnType<typeof createTestDb>) {
@@ -148,6 +157,46 @@ test("runReleaseCheck searches every tracked series author, not just the most fr
   expect(seenAuthors.sort()).toEqual(["Neil Gaiman", "Terry Pratchett"]);
 });
 
+test("a never-checked follow is stale even right after a completed run", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([])]);
+  expect(isReleaseCheckStale(db)).toBe(false);
+
+  // A series followed after that run — the Dragaera bug: last_checked_at IS NULL.
+  const [s2] = db.insert(series).values({ name: "Newly Followed", mediaType: "book" }).returning().all();
+  setSeriesFollowStatus(db, s2.id, "active");
+
+  expect(isReleaseCheckStale(db)).toBe(true);
+  expect(sid).toBeGreaterThan(0);
+});
+
+test("staleness is per follow, not global", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+  const [f] = db.select().from(follow).all();
+
+  db.update(follow).set({ lastCheckedAt: iso(3) }).where(eq(follow.id, f.id)).run();
+  expect(isReleaseCheckStale(db)).toBe(false);
+
+  db.update(follow).set({ lastCheckedAt: iso(8) }).where(eq(follow.id, f.id)).run();
+  expect(isReleaseCheckStale(db)).toBe(true);
+});
+
+test("onlyStale skips fresh follows; the default checks everything", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  await runReleaseCheck(db, [stub([])]);
+
+  const skipped = await runReleaseCheck(db, [stub([])], { onlyStale: true });
+  expect(skipped.checked).toBe(0);
+
+  // The manual "Check now" button must still work on a freshly-checked follow.
+  const forced = await runReleaseCheck(db, [stub([])]);
+  expect(forced.checked).toBe(1);
+});
+
 test("maybeStartBackgroundReleaseCheck starts only when stale and not running", async () => {
   const db = createTestDb();
   seedDresden(db);
@@ -267,4 +316,195 @@ test("a declared language on the candidate wins over its ISBN group", async () =
   };
   await runReleaseCheck(db, [stub([englishFromGermanPublisher])]);
   expect(db.select().from(release).all()[0].language).toBe("en");
+});
+
+test("candidates that differ only by parenthetical or case collapse to one release", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const variants: WorkCandidate[] = [
+    { provider: "stub", externalId: "V1", title: "Dragon", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1998 },
+    { provider: "stub", externalId: "V2", title: "Dragon (Vlad)", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2006 },
+    { provider: "stub", externalId: "V3", title: "DRAGON", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1999 },
+    { provider: "stub", externalId: "V4", title: "Issola", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2001 },
+  ];
+  const stats = await runReleaseCheck(db, [stub(variants)]);
+  expect(stats.found).toBe(2);
+  expect(db.select().from(release).all().map((r) => r.title).sort()).toEqual(["Dragon", "Issola"]);
+});
+
+// Guards the filters that were tested against the real library and rejected. Both of these
+// are real books in the library (Locke & Key vol 4; The book of hidden things). Reintroducing
+// an omnibus regex on "book of" or " & " would drop 14 real books to save one row of review.
+test("titles containing ' & ' or starting 'The book of' are not filtered out", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const survivors: WorkCandidate[] = [
+    { provider: "stub", externalId: "S1", title: "Locke & Key, Vol. 4", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "S2", title: "The book of hidden things", authors: ["Jim Butcher"], isbns: [] },
+  ];
+  const stats = await runReleaseCheck(db, [stub(survivors)]);
+  expect(stats.found).toBe(2);
+  expect(db.select().from(release).all().map((r) => r.title).sort())
+    .toEqual(["Locke & Key, Vol. 4", "The book of hidden things"]);
+});
+
+test("checkSeriesNow follows an unfollowed series and returns what it found", async () => {
+  const db = createTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "B1", title: "Jhereg", authors: ["Steven Brust"],
+    isbns: [], seriesName: "Dragaera", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const s = db.select().from(series).all().find((x) => x.name === "Dragaera")!;
+  expect(getSeriesFollow(db, s.id)).toBeNull();
+
+  const found = await checkSeriesNow(db, s.id, [stub([
+    { provider: "stub", externalId: "B2", title: "Issola", authors: ["Steven Brust"], isbns: [], firstPublicationYear: 2001 },
+  ])]);
+
+  expect(found).toBe(1);
+  const f = getSeriesFollow(db, s.id);
+  expect(f?.status).toBe("active");
+  expect(seriesCandidates(db, s.id).map((c) => c.title)).toEqual(["Issola"]);
+});
+
+test("checkSeriesNow keeps a surviving provider's candidates when another provider throws", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const found = await checkSeriesNow(db, sid, [throwingProvider(), stub([twelveMonths])]);
+  expect(found).toBe(1);
+  expect(db.select().from(release).all().map((r) => r.title)).toEqual(["Twelve Months"]);
+});
+
+test("checkSeriesNow throws and writes nothing when every provider search fails", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await expect(checkSeriesNow(db, sid, [throwingProvider(), throwingProvider()])).rejects.toThrow();
+  expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("checkSeriesNow inserts candidates as 'seen' so they don't inflate the new-releases badge", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(db.select().from(release).all()[0].state).toBe("seen");
+  expect(newReleaseCount(db)).toBe(0);
+  expect(seriesCandidates(db, sid)).toHaveLength(1);
+
+  const stats = await runReleaseCheck(db, [stub([{ ...twelveMonths, externalId: "N2" }])]);
+  expect(stats.found).toBe(1);
+  expect(newReleaseCount(db)).toBe(1);
+});
+
+test("checkSeriesNow requests backlist depth; runReleaseCheck does not", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const seenBacklist: (boolean | undefined)[] = [];
+  const capture: MetadataProvider = {
+    name: "capture",
+    async searchWorks({ backlist }) { seenBacklist.push(backlist); return []; },
+    async lookupByIsbn() { return null; },
+  };
+  await checkSeriesNow(db, sid, [capture]);
+  expect(seenBacklist.every((b) => b === true)).toBe(true);
+
+  seenBacklist.length = 0;
+  await runReleaseCheck(db, [capture]);
+  expect(seenBacklist.every((b) => !b)).toBe(true);
+});
+
+test("checkSeriesNow reuses an existing follow rather than creating a second", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
+test("checkSeriesNow searches a paused follow without reactivating it", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  setSeriesFollowStatus(db, sid, "paused");
+  const found = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(found).toBe(1);
+  expect(getSeriesFollow(db, sid)?.status).toBe("paused");
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
+test("checkSeriesNow searches a dropped follow without reactivating it", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  setSeriesFollowStatus(db, sid, "dropped");
+  const found = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(found).toBe(1);
+  expect(getSeriesFollow(db, sid)?.status).toBe("dropped");
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
+test("checkSeriesNow rejects an unknown series and creates no follow", async () => {
+  const db = createTestDb();
+  await expect(checkSeriesNow(db, 999999, [stub([])])).rejects.toThrow("series not found");
+  expect(db.select().from(follow).all()).toHaveLength(0);
+});
+
+test("seriesCandidates shows new and seen rows, ordered by year, and hides added and dismissed", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([
+    { provider: "stub", externalId: "C1", title: "Later Book", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2030 },
+    { provider: "stub", externalId: "C2", title: "Earlier Book", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2020 },
+  ])]);
+  expect(seriesCandidates(db, sid).map((c) => c.title)).toEqual(["Earlier Book", "Later Book"]);
+
+  const ids = seriesCandidates(db, sid).map((c) => c.id);
+  dismissReleases(db, [ids[0]]);
+  expect(seriesCandidates(db, sid).map((c) => c.title)).toEqual(["Later Book"]);
+});
+
+test("addReleasesToSeries links every selected candidate into the series", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([
+    { provider: "stub", externalId: "A1", title: "Alpha Book", authors: ["Jim Butcher"], isbns: [] },
+    { provider: "stub", externalId: "A2", title: "Beta Book", authors: ["Jim Butcher"], isbns: [] },
+  ])]);
+  const ids = seriesCandidates(db, sid).map((c) => c.id);
+
+  addReleasesToSeries(db, ids);
+
+  expect(seriesCandidates(db, sid)).toHaveLength(0);
+  expect(db.select().from(release).all().every((r) => r.state === "added")).toBe(true);
+  const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, sid)).all();
+  expect(linked).toHaveLength(4); // 2 seeded + 2 added
+});
+
+test("addReleasesToSeries writes nothing when one id is not a release", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  const [good] = seriesCandidates(db, sid).map((c) => c.id);
+
+  expect(() => addReleasesToSeries(db, [good, 999999])).toThrow();
+
+  expect(seriesCandidates(db, sid)).toHaveLength(1);
+  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, sid)).all()).toHaveLength(2);
+});
+
+test("dismissReleases writes nothing when one id is not a release", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  const [good] = seriesCandidates(db, sid).map((c) => c.id);
+
+  expect(() => dismissReleases(db, [good, 999999])).toThrow();
+
+  expect(seriesCandidates(db, sid)).toHaveLength(1);
+});
+
+test("releaseIdsForSeries scopes ids to that series' follow", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  const ids = seriesCandidates(db, sid).map((c) => c.id);
+  expect(releaseIdsForSeries(db, sid)).toEqual(ids);
+  expect(releaseIdsForSeries(db, 999999)).toEqual([]);
 });

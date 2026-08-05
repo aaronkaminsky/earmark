@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { getSeriesFollow, setSeriesFollowStatus } from "./follows.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
 
@@ -68,24 +69,37 @@ async function checkFollow(
   db: Db,
   f: { id: number; targetId: number },
   providers: MetadataProvider[],
+  opts: { backlist?: boolean; initialState?: "new" | "seen" } = {},
 ): Promise<number> {
   const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
   if (!s) return 0;
   const authors = seriesAuthors(db, s.id);
   const knownTitles = seriesWorkTitles(db, s.id);
   const candidates: WorkCandidate[] = [];
+  let attempts = 0;
+  let failures = 0;
   for (const p of providers) {
     for (const author of authors) {
-      candidates.push(...(await p.searchWorks({ author })));
+      attempts++;
+      try {
+        candidates.push(...(await p.searchWorks({ author, backlist: opts.backlist })));
+      } catch {
+        failures++;
+      }
     }
   }
+  if (attempts > 0 && failures === attempts) throw new Error("all provider searches failed");
   let found = 0;
   const seen = new Set<string>();
+  const seenTitles = new Set<string>();
   for (const c of candidates) {
     const ref = `${c.provider}|${c.externalId}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
     if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    const titleKey = normalizeSeriesName(stripParentheticals(c.title));
+    if (seenTitles.has(titleKey)) continue;
+    seenTitles.add(titleKey);
     if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
     const stripped = stripParentheticals(c.title);
     if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;
@@ -97,6 +111,7 @@ async function checkFollow(
       publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
       language: resolveCandidateLanguage(c),
       rawData: JSON.stringify(c),
+      state: opts.initialState ?? "new",
     }).onConflictDoNothing().run();
     if (res.changes > 0) found++;
   }
@@ -104,12 +119,17 @@ async function checkFollow(
   return found;
 }
 
-export async function runReleaseCheck(db: Db, providers: MetadataProvider[]): Promise<ReleaseCheckStats> {
+export async function runReleaseCheck(
+  db: Db,
+  providers: MetadataProvider[],
+  opts: { onlyStale?: boolean } = {},
+): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
   const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0 };
   try {
-    const active = db.select().from(follow)
-      .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+    const active = opts.onlyStale
+      ? staleActiveFollows(db)
+      : activeSeriesFollows(db);
     for (const f of active) {
       try {
         stats.found += await checkFollow(db, f, providers);
@@ -136,9 +156,21 @@ export function lastReleaseCheckAt(db: Db): string | null {
   return row?.f ?? null;
 }
 
+const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function activeSeriesFollows(db: Db) {
+  return db.select().from(follow)
+    .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+}
+
+function staleActiveFollows(db: Db) {
+  const cutoff = new Date(Date.now() - CHECK_INTERVAL_MS).toISOString();
+  return activeSeriesFollows(db)
+    .filter((f) => !f.lastCheckedAt || f.lastCheckedAt < cutoff);
+}
+
 export function isReleaseCheckStale(db: Db): boolean {
-  const last = lastReleaseCheckAt(db);
-  return !last || last < new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  return staleActiveFollows(db).length > 0;
 }
 
 function isReleaseCheckRunning(db: Db): boolean {
@@ -151,7 +183,7 @@ function isReleaseCheckRunning(db: Db): boolean {
 
 export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[]): boolean {
   if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db)) return false;
-  void runReleaseCheck(db, providers).catch((e) => console.error("release check failed:", e));
+  void runReleaseCheck(db, providers, { onlyStale: true }).catch((e) => console.error("release check failed:", e));
   return true;
 }
 
@@ -171,6 +203,55 @@ export function addReleaseToLibrary(db: Db, releaseId: number): number {
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
     return workId;
+  });
+}
+
+export async function checkSeriesNow(
+  db: Db,
+  seriesId: number,
+  providers: MetadataProvider[],
+): Promise<number> {
+  const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+  if (!s) throw new Error("series not found");
+  let f = getSeriesFollow(db, seriesId);
+  if (!f) {
+    setSeriesFollowStatus(db, seriesId, "active");
+    f = getSeriesFollow(db, seriesId)!;
+  }
+  return checkFollow(db, f, providers, { backlist: true, initialState: "seen" });
+}
+
+export function seriesCandidates(db: Db, seriesId: number) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     WHERE f.target_id = ? AND r.state IN ('new', 'seen')
+     ORDER BY r.publication_date IS NULL, r.publication_date, r.title COLLATE NOCASE`,
+  ).all(seriesId) as {
+    id: number; title: string; publicationDate: string | null;
+    provider: string; language: string | null; state: string;
+  }[];
+}
+
+export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
+  return seriesCandidates(db, seriesId).map((c) => c.id);
+}
+
+export function addReleasesToSeries(db: Db, releaseIds: number[]): void {
+  db.transaction(() => {
+    for (const id of releaseIds) addReleaseToLibrary(db, id);
+  });
+}
+
+export function dismissReleases(db: Db, releaseIds: number[]): void {
+  db.transaction(() => {
+    for (const id of releaseIds) {
+      const res = db.update(release)
+        .set({ state: "dismissed", updatedAt: new Date().toISOString() })
+        .where(eq(release.id, id)).run();
+      if (res.changes === 0) throw new Error("release not found");
+    }
   });
 }
 

@@ -14,16 +14,21 @@ import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
+  addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries, seriesCandidates,
+} from "../lib/releases.server";
+import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
+import { getProviders } from "../providers/index.server";
 
-function backToSeries(seriesId: number, form: FormData): Response {
+function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
   const params = new URLSearchParams();
   const addAuthor = String(form.get("addAuthor") ?? "").trim();
   const mergeQ = String(form.get("mergeQ") ?? "").trim();
   if (addAuthor) params.set("addAuthor", addAuthor);
   if (mergeQ) params.set("mergeQ", mergeQ);
+  if (extraParams) for (const [k, v] of Object.entries(extraParams)) params.set(k, v);
   const qs = params.toString();
   return redirect(`/series/${seriesId}${qs ? `?${qs}` : ""}`);
 }
@@ -43,6 +48,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     addableWorks: worksNotInSeries(db, seriesId, addAuthor),
     follow: getSeriesFollow(db, seriesId),
     pendingUndo: pendingUndoForTarget(db, seriesId),
+    candidates: seriesCandidates(db, seriesId),
+    findError: url.searchParams.get("findError") === "1",
   };
 }
 
@@ -132,6 +139,37 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     return redirect("/series");
   }
+  if (intent === "find_missing") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    try {
+      await checkSeriesNow(db, seriesId, getProviders(db));
+    } catch (e) {
+      console.error("find missing books failed:", e);
+      return backToSeries(seriesId, form, { findError: "1" });
+    }
+    return backToSeries(seriesId, form);
+  }
+  if (intent === "add_candidates" || intent === "dismiss_candidates") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    const releaseIds = form.getAll("releaseId").map((v) => Number(v));
+    if (releaseIds.some((n) => !Number.isInteger(n) || n <= 0)) {
+      throw new Response("bad release", { status: 400 });
+    }
+    if (!releaseIds.length) return backToSeries(seriesId, form);
+    const allowed = new Set(releaseIdsForSeries(db, seriesId));
+    if (releaseIds.some((id) => !allowed.has(id))) {
+      throw new Response("release does not belong to this series", { status: 400 });
+    }
+    if (intent === "add_candidates") addReleasesToSeries(db, releaseIds);
+    else dismissReleases(db, releaseIds);
+    return backToSeries(seriesId, form);
+  }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");
   if (rawTargetId === null || rawTargetId === "") {
@@ -163,6 +201,18 @@ export default function SeriesPage() {
     else next.add(id);
     return next;
   });
+  const [candSelectedRaw, setCandSelected] = useState<ReadonlySet<number>>(new Set());
+  const candIds = p.candidates.map((c) => c.id);
+  const candSelected = new Set([...candSelectedRaw].filter((id) => candIds.includes(id)));
+  if (candSelected.size !== candSelectedRaw.size) setCandSelected(candSelected);
+  const candChecked = candIds.filter((id) => candSelected.has(id)).length;
+  const candAllChecked = candIds.length > 0 && candChecked === candIds.length;
+  const candToggle = (id: number) => setCandSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   return (
     <div>
       <PageHeader title={p.seriesName} />
@@ -187,6 +237,13 @@ export default function SeriesPage() {
               <Button type="submit">Follow</Button>
             </>
           )}
+        </Form>
+
+        <Form method="post">
+          <input type="hidden" name="intent" value="find_missing" />
+          {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+          {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+          <Button type="submit" variant="secondary">Find missing books</Button>
         </Form>
 
         <Form method="post" className="flex items-center gap-2">
@@ -306,6 +363,68 @@ export default function SeriesPage() {
           </p>
         )}
       </section>
+
+      {p.findError ? (
+        <p className="mb-6 text-sm text-red-600 dark:text-red-400">
+          Couldn't reach the metadata provider. Try again in a moment.
+        </p>
+      ) : null}
+
+      {p.candidates.length ? (
+        <section className="mb-6">
+          <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Possible missing books
+          </h2>
+          <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+            Found by searching this series' authors. Books by the same author often aren't part of
+            the series — tick only the ones that belong, and dismiss the rest so they stop coming back.
+          </p>
+          <Form method="post">
+            {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+            {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+            <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-orange-600"
+                ref={(el) => { if (el) el.indeterminate = candChecked > 0 && !candAllChecked; }}
+                checked={candAllChecked}
+                onChange={() => setCandSelected(candAllChecked ? new Set() : new Set(candIds))}
+              />
+              Select all candidates
+            </label>
+            <ul className="space-y-2 text-sm">
+              {p.candidates.map((c) => (
+                <li key={c.id}>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox" name="releaseId" value={c.id}
+                      className="h-4 w-4 accent-orange-600"
+                      checked={candSelected.has(c.id)}
+                      onChange={() => candToggle(c.id)}
+                      aria-label={`Select ${c.title}`}
+                    />
+                    <span>
+                      {c.publicationDate ? `${c.publicationDate} · ` : ""}{c.title}{" "}
+                      <span className="text-gray-500 dark:text-gray-400">[{c.provider}]</span>
+                      {c.language && c.language !== "en" ? (
+                        <Badge tone="dismissed">{c.language}</Badge>
+                      ) : null}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="submit" name="intent" value="add_candidates" variant="secondary" size="sm">
+                {candChecked ? `Add ${candChecked} selected to this series` : "Add selected to this series"}
+              </Button>
+              <Button type="submit" name="intent" value="dismiss_candidates" variant="secondary" size="sm">
+                {candChecked ? `Dismiss ${candChecked} selected` : "Dismiss selected"}
+              </Button>
+            </div>
+          </Form>
+        </section>
+      ) : null}
 
       <section>
         <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Merge this series into another</h2>

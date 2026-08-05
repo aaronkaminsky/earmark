@@ -32,6 +32,15 @@ test("add a book to a series by author search, and filter both series pickers", 
     .getByRole("button", { name: "Process" }).click();
   await page.waitForURL(/\/import\/\d+/);
 
+  // A reserved fixture author no other spec imports, so "Find missing books" below has
+  // deterministic candidates left over — Herbert's are already fully imported by other specs
+  // sharing this database.
+  await page.goto("/add?q=Jhereg");
+  const jheregRow = page.locator("li", { hasText: "Jhereg" });
+  await jheregRow.locator("select").selectOption("want_to_read");
+  await jheregRow.locator("button", { hasText: "Add" }).click();
+  await page.waitForURL(/\/works\/\d+/);
+
   await createSeries(page, TARGET);
   await createSeries(page, OWN);
   const ownUrl = page.url();
@@ -40,11 +49,11 @@ test("add a book to a series by author search, and filter both series pickers", 
   await expect(page.locator("body")).toContainText("Search by author or title to find books");
 
   // A bare LIKE wildcard must not match everything.
-  await page.fill('input[name="addAuthor"]', "%");
+  await page.fill('input[name="addAuthor"]:not([type=hidden])', "%");
   await page.click("button:has-text('Find books')");
   await expect(page.locator("body")).toContainText('Nothing matching "%"');
 
-  await page.fill('input[name="addAuthor"]', "Herbert");
+  await page.fill('input[name="addAuthor"]:not([type=hidden])', "Herbert");
   await page.click("button:has-text('Find books')");
   const dune = page.getByLabel("Select Dune", { exact: true });
   const duneMessiah = page.getByLabel("Select Dune Messiah", { exact: true });
@@ -59,7 +68,7 @@ test("add a book to a series by author search, and filter both series pickers", 
   // Other e2e specs also seed Herbert-authored, currently-unseries'd works (Children of Dune,
   // God Emperor of Dune), so the full count is whatever is visible now, not a fixed number.
   const total = await page.locator('input[name="workId"]').count();
-  await page.getByLabel("Select all").check();
+  await page.getByLabel("Select all", { exact: true }).check();
   await expect(page.getByRole("button", { name: `Add ${total} selected` })).toBeVisible();
 
   await page.getByRole("button", { name: `Add ${total} selected` }).click();
@@ -71,8 +80,43 @@ test("add a book to a series by author search, and filter both series pickers", 
   // addAuthor input, so the qualifier is needed to avoid a Playwright strict-mode violation.
   await expect(page.locator('input[name="addAuthor"]:not([type=hidden])')).toHaveValue("Herbert");
 
+  // Bring the reserved Dragaera author into this series too, so "Find missing books" below
+  // has a Brust-authored work to search from.
+  await page.fill('input[name="addAuthor"]:not([type=hidden])', "Brust");
+  await page.click("button:has-text('Find books')");
+  const jhereg = page.getByLabel("Select Jhereg", { exact: true });
+  await jhereg.waitFor();
+  await jhereg.check();
+  await page.getByRole("button", { name: "Add 1 selected" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
+  await expect(page.locator("ol").getByRole("link", { name: "Jhereg", exact: true })).toBeVisible();
+
+  // Find missing books: the fixture provider answers an author search for this series.
+  await page.getByRole("button", { name: "Find missing books" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
+
+  const yendi = page.getByLabel("Select Yendi", { exact: true });
+  const teckla = page.getByLabel("Select Teckla", { exact: true });
+  await yendi.waitFor();
+  await expect(teckla).toBeVisible();
+  await expect(page.locator('input[name="releaseId"]')).toHaveCount(2);
+
+  await yendi.check();
+  await page.getByRole("button", { name: "Add 1 selected to this series" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
+  await expect(page.locator("ol").getByRole("link", { name: "Yendi", exact: true })).toBeVisible();
+
+  await page.getByLabel("Select Teckla", { exact: true }).check();
+  await page.getByRole("button", { name: "Dismiss 1 selected" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
+
+  // Dismissed candidates must not come back on a second look.
+  await page.getByRole("button", { name: "Find missing books" }).click();
+  await page.waitForURL(/\/series\/\d+(\?|$)/);
+  await expect(page.locator('input[name="releaseId"]')).toHaveCount(0);
+
   // Merge-target filtering narrows the select rather than listing every series.
-  await page.fill('input[name="mergeQ"]', TARGET);
+  await page.fill('input[name="mergeQ"]:not([type=hidden])', TARGET);
   await page.click("button:has-text('Filter')");
   await expect(page.locator("select[name=targetId] option")).toHaveCount(1);
   await expect(page.locator("select[name=targetId]")).toContainText(TARGET);

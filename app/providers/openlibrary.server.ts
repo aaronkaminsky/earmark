@@ -33,12 +33,12 @@ async function query(db: Db, q: string, opts: { sort?: string; limit?: number } 
 export function openLibraryProvider(db: Db): MetadataProvider {
   return {
     name: "openlibrary",
-    async searchWorks({ title, author }) {
+    async searchWorks({ title, author, backlist }) {
       const t = title?.replace(/"/g, "");
       const a = author?.replace(/"/g, "");
       if (t && a) return query(db, `title:"${t}" author:"${a}"`);
       if (t) return query(db, `title:"${t}"`);
-      if (a) return query(db, `author:"${a}"`, { sort: "new", limit: 25 });
+      if (a) return query(db, `author:"${a}"`, backlist ? { limit: 100 } : { sort: "new", limit: 25 });
       return [];
     },
     async lookupByIsbn(isbn) {

@@ -47,3 +47,42 @@ test("gives up after retries exhausted and does not retry non-429", async () => 
     .rejects.toThrow("500");
   expect(once500).toHaveBeenCalledTimes(1);
 });
+
+test("a timeout rejects rather than hanging", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn().mockImplementation((_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new Error("The operation was aborted")));
+    }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(
+    cachedFetchJson(db, "timeout-test", "https://x/timeout", { minIntervalMs: 0, timeoutMs: 10 }),
+  ).rejects.toThrow();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("the response body is cancelled on the failing paths", async () => {
+  const db = createTestDb();
+  const cancel = vi.fn().mockResolvedValue(undefined);
+  const failing = () => {
+    const res = new Response("nope", { status: 500 });
+    Object.defineProperty(res, "body", { value: { cancel }, configurable: true });
+    return res;
+  };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => failing()));
+  await expect(cachedFetchJson(db, "cancel-500", "https://x/c1", { minIntervalMs: 0 })).rejects.toThrow("500");
+  expect(cancel).toHaveBeenCalledTimes(1);
+
+  const cancel429 = vi.fn().mockResolvedValue(undefined);
+  const rateLimited = () => {
+    const res = new Response("no", { status: 429 });
+    Object.defineProperty(res, "body", { value: { cancel: cancel429 }, configurable: true });
+    return res;
+  };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => rateLimited()));
+  await expect(
+    cachedFetchJson(db, "cancel-429", "https://x/c2", { minIntervalMs: 0, retryDelaysMs: [0], cooldownMs: 0 }),
+  ).rejects.toThrow("429");
+  // Once per retry, plus once on the final failing exit.
+  expect(cancel429).toHaveBeenCalledTimes(2);
+});

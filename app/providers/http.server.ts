@@ -15,9 +15,22 @@ export async function cachedFetchJson(
   db: Db,
   provider: string,
   url: string,
-  opts: { ttlSeconds?: number; minIntervalMs?: number; fetchUrl?: string; retryDelaysMs?: number[] } = {},
+  opts: {
+    ttlSeconds?: number;
+    minIntervalMs?: number;
+    fetchUrl?: string;
+    retryDelaysMs?: number[];
+    timeoutMs?: number;
+    cooldownMs?: number;
+  } = {},
 ): Promise<unknown> {
-  const { ttlSeconds = 60 * 60 * 24 * 7, minIntervalMs = 1000, fetchUrl, retryDelaysMs = [2000, 8000, 30000] } = opts;
+  const {
+    ttlSeconds = 60 * 60 * 24 * 7,
+    minIntervalMs = 1000,
+    fetchUrl,
+    retryDelaysMs = [2000, 8000, 30000],
+    timeoutMs = 10_000,
+  } = opts;
   const now = new Date().toISOString();
   const hit = db.select().from(providerCache)
     .where(and(eq(providerCache.provider, provider), eq(providerCache.key, url), gt(providerCache.expiresAt, now)))
@@ -27,12 +40,18 @@ export async function cachedFetchJson(
   let res: Response;
   for (let attempt = 0; ; attempt++) {
     await throttle(provider, minIntervalMs);
-    res = await fetch(fetchUrl ?? url, { headers: { "User-Agent": "did-I-read-that (personal tracker)" } });
+    res = await fetch(fetchUrl ?? url, {
+      headers: { "User-Agent": "did-I-read-that (personal tracker)" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     if (res.status !== 429 || attempt >= retryDelaysMs.length) break;
     await res.body?.cancel();
     await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
   }
-  if (!res.ok) throw new Error(`${provider} ${res.status} for ${url}`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`${provider} ${res.status} for ${url}`);
+  }
   const json = await res.json();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   db.insert(providerCache)

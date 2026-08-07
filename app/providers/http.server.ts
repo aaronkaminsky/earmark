@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { providerCache } from "../db/schema";
 
 const lastCall = new Map<string, number>();
+const cooldownUntil = new Map<string, number>();
 
 async function throttle(provider: string, minIntervalMs: number) {
   const last = lastCall.get(provider) ?? 0;
@@ -30,6 +31,7 @@ export async function cachedFetchJson(
     fetchUrl,
     retryDelaysMs = [2000, 8000, 30000],
     timeoutMs = 10_000,
+    cooldownMs = 5 * 60_000,
   } = opts;
   const now = new Date().toISOString();
   const hit = db.select().from(providerCache)
@@ -37,19 +39,32 @@ export async function cachedFetchJson(
     .get();
   if (hit) return JSON.parse(hit.payload);
 
+  const coolingFor = (cooldownUntil.get(provider) ?? 0) - Date.now();
+  if (coolingFor > 0) {
+    throw new Error(`${provider} cooling down for ${Math.ceil(coolingFor / 1000)}s after a recent failure`);
+  }
+
   let res: Response;
   for (let attempt = 0; ; attempt++) {
     await throttle(provider, minIntervalMs);
-    res = await fetch(fetchUrl ?? url, {
-      headers: { "User-Agent": "did-I-read-that (personal tracker)" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    try {
+      res = await fetch(fetchUrl ?? url, {
+        headers: { "User-Agent": "did-I-read-that (personal tracker)" },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      cooldownUntil.set(provider, Date.now() + cooldownMs);
+      throw e;
+    }
     if (res.status !== 429 || attempt >= retryDelaysMs.length) break;
     await res.body?.cancel();
     await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
   }
   if (!res.ok) {
     await res.body?.cancel();
+    if (res.status === 429 || res.status >= 500) {
+      cooldownUntil.set(provider, Date.now() + cooldownMs);
+    }
     throw new Error(`${provider} ${res.status} for ${url}`);
   }
   const json = await res.json();

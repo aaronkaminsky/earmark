@@ -384,6 +384,6 @@ From the worktree root:
 npm run typecheck && npm test && npm run e2e
 ```
 
-All three must pass. The e2e suite runs against the fixture provider, which never goes over the network, so it should be unaffected — but run it, because `cachedFetchJson` is on the path for any real provider call and a mistake here would be invisible to the unit tests.
+All three must pass. `app/providers/index.server.ts` returns `fixtureProvider()` under `FIXTURE_PROVIDERS=1`, and `app/providers/fixture.server.ts` returns literals without ever importing `http.server.ts` — so the e2e suite structurally cannot exercise this change. Run it anyway as a regression check on the rest of the app, not as coverage of this code.
 
 Paste the real output — do not summarise it as "tests pass".

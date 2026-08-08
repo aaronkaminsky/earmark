@@ -136,6 +136,10 @@ No existing assertion is changed or removed.
 - Provider pagination, the `release` table's global unique constraint, and the
   never-marked-checked follow that re-triggers a sweep every ten minutes. All separate ROADMAP
   lines; none of them live in this file.
-- Persisting the cooldown, or surfacing "provider is cooling down" in the UI. The series page
-  already renders a "couldn't reach the metadata provider" message on failure, which now arrives in
-  about a second instead of forty-five.
+- Persisting the cooldown, or surfacing "provider is cooling down" in the UI. A cooling provider
+  today degrades results silently: `checkFollow` counts per-provider failures and only throws when
+  every provider fails, so a partial result from the surviving providers renders with no indication
+  one was skipped, and `/add`'s loader swallows provider errors entirely, so a cooling provider
+  just looks like "no results." The cooldown stops that cost from repeating on later clicks; it
+  does not make the first rate-limited click any cheaper, which still pays the full
+  `[2s, 8s, 30s]` ladder. Both gaps are now ROADMAP backlog lines.

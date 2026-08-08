@@ -45,6 +45,8 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - The provider retry ladder still runs in full on the first failure of a foreground button press (`app/providers/http.server.ts`). A timeout and a per-provider cooldown now bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
 - Neither provider paginates: Open Library `limit=100` still truncates authors with more matches (Steven Brust has 112), and Google Books caps at 40 per request. A prolific author's backlist is silently incomplete.
 - A follow whose check keeps failing is never marked checked, so it stays permanently stale and the dashboard re-triggers a background sweep every 10 minutes. Consider recording the attempt regardless of outcome.
+- A cooling or failing provider now degrades results silently: `checkFollow` counts per-provider failures and only throws when *all* fail, so "Find missing books" can return one provider's results with no indication another was skipped — and `/add`'s loader swallows provider errors entirely, turning a cooling provider into "no results". Needs an identifiable error (a `ProviderCoolingError` or an exported `providerCoolingFor(provider)`) so callers can say "partial results; googlebooks unavailable".
+- The provider cooldown has no recovery probe: a provider that recovers in seconds stays blocked for the full 5 minutes, and the entry is never cleared on success. This is worst in `processBatch`, where each item's degraded outcome is *persisted* and does not self-heal. Consider a half-open probe once the cooldown is half elapsed, or a short first cooldown that escalates on repeat.
 
 ## Non-Functional
 

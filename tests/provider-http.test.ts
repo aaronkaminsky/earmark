@@ -2,6 +2,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
 import { cachedFetchJson } from "../app/providers/http.server";
 
+// http.server.ts holds module-level state (lastCall, cooldownUntil) that
+// vi.unstubAllGlobals() does not reset. Every cooldown test below therefore
+// uses its own provider name, and this file must run in order, unshuffled
+// and unparallelised, or state from one test will leak into another.
 afterEach(() => vi.unstubAllGlobals());
 
 test("fetches once, then serves from cache", async () => {
@@ -163,4 +167,30 @@ test("a timeout cools the provider down", async () => {
   vi.stubGlobal("fetch", after);
   await expect(cachedFetchJson(db, "cool-timeout", "https://x/i2", { minIntervalMs: 0 })).rejects.toThrow(/cooling down/i);
   expect(after).not.toHaveBeenCalled();
+});
+
+test("cooling one provider leaves another provider callable", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
+  await expect(cachedFetchJson(db, "iso-a", "https://x/j1", { minIntervalMs: 0 })).rejects.toThrow("500");
+
+  const other = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: 1 })));
+  vi.stubGlobal("fetch", other);
+  expect(await cachedFetchJson(db, "iso-b", "https://x/j2", { minIntervalMs: 0 })).toEqual({ ok: 1 });
+  expect(other).toHaveBeenCalledTimes(1);
+});
+
+test("a 429 that is retried into a success leaves no cooldown behind", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("slow down", { status: 429 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: 2 })));
+  vi.stubGlobal("fetch", fetchMock);
+  const out = await cachedFetchJson(db, "pin-429", "https://x/k1", { minIntervalMs: 0, retryDelaysMs: [0] });
+  expect(out).toEqual({ ok: 2 });
+
+  const after = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: 3 })));
+  vi.stubGlobal("fetch", after);
+  expect(await cachedFetchJson(db, "pin-429", "https://x/k2", { minIntervalMs: 0 })).toEqual({ ok: 3 });
+  expect(after).toHaveBeenCalledTimes(1);
 });

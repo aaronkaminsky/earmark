@@ -61,10 +61,10 @@ export async function cachedFetchJson(
     await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
   }
   if (!res.ok) {
-    await res.body?.cancel();
     if (res.status === 429 || res.status >= 500) {
       cooldownUntil.set(provider, Date.now() + cooldownMs);
     }
+    await res.body?.cancel().catch(() => {});
     throw new Error(`${provider} ${res.status} for ${url}`);
   }
   const json = await res.json();

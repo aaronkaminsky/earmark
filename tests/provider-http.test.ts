@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { cachedFetchJson } from "../app/providers/http.server";
+import { cachedFetchJson, ProviderUnavailableError, UnavailableProviders } from "../app/providers/http.server";
 
-// http.server.ts holds module-level state (lastCall, cooldownUntil) that
+// http.server.ts holds module-level state (lastCall, cooldownUntil, cooldownStrikes) that
 // vi.unstubAllGlobals() does not reset. Every cooldown test below therefore
 // uses its own provider name, and this file must run in order, unshuffled
 // and unparallelised, or state from one test will leak into another.
@@ -22,7 +22,7 @@ test("fetches once, then serves from cache", async () => {
 test("throws on non-2xx and caches nothing", async () => {
   const db = createTestDb();
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("nope", { status: 500 })));
-  await expect(cachedFetchJson(db, "test", "https://x/2", { minIntervalMs: 0, cooldownMs: 0 })).rejects.toThrow("500");
+  await expect(cachedFetchJson(db, "test", "https://x/2", { minIntervalMs: 0, cooldownLadderMs: [0] })).rejects.toThrow("500");
   expect(db.$client.prepare("SELECT count(*) c FROM provider_cache").get()).toMatchObject({ c: 0 });
 });
 
@@ -41,13 +41,13 @@ test("gives up after retries exhausted and does not retry non-429", async () => 
   const db = createTestDb();
   const always429 = vi.fn().mockResolvedValue(new Response("no", { status: 429 }));
   vi.stubGlobal("fetch", always429);
-  await expect(cachedFetchJson(db, "test", "https://x/4", { minIntervalMs: 0, retryDelaysMs: [0, 0], cooldownMs: 0 }))
+  await expect(cachedFetchJson(db, "test", "https://x/4", { minIntervalMs: 0, retryDelaysMs: [0, 0], cooldownLadderMs: [0] }))
     .rejects.toThrow("429");
   expect(always429).toHaveBeenCalledTimes(3);
 
   const once500 = vi.fn().mockResolvedValue(new Response("no", { status: 500 }));
   vi.stubGlobal("fetch", once500);
-  await expect(cachedFetchJson(db, "test", "https://x/5", { minIntervalMs: 0, retryDelaysMs: [0], cooldownMs: 0 }))
+  await expect(cachedFetchJson(db, "test", "https://x/5", { minIntervalMs: 0, retryDelaysMs: [0], cooldownLadderMs: [0] }))
     .rejects.toThrow("500");
   expect(once500).toHaveBeenCalledTimes(1);
 });
@@ -85,7 +85,7 @@ test("the response body is cancelled on the failing paths", async () => {
   };
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => rateLimited()));
   await expect(
-    cachedFetchJson(db, "cancel-429", "https://x/c2", { minIntervalMs: 0, retryDelaysMs: [0], cooldownMs: 0 }),
+    cachedFetchJson(db, "cancel-429", "https://x/c2", { minIntervalMs: 0, retryDelaysMs: [0], cooldownLadderMs: [0] }),
   ).rejects.toThrow("429");
   // Once per retry, plus once on the final failing exit.
   expect(cancel429).toHaveBeenCalledTimes(2);
@@ -143,7 +143,7 @@ test("the cooldown expires", async () => {
   const db = createTestDb();
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
   await expect(
-    cachedFetchJson(db, "cool-expiry", "https://x/h1", { minIntervalMs: 0, cooldownMs: 0 }),
+    cachedFetchJson(db, "cool-expiry", "https://x/h1", { minIntervalMs: 0, cooldownLadderMs: [0] }),
   ).rejects.toThrow("500");
 
   const after = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: 3 })));
@@ -193,4 +193,77 @@ test("a 429 that is retried into a success leaves no cooldown behind", async () 
   vi.stubGlobal("fetch", after);
   expect(await cachedFetchJson(db, "pin-429", "https://x/k2", { minIntervalMs: 0 })).toEqual({ ok: 3 });
   expect(after).toHaveBeenCalledTimes(1);
+});
+
+test("the cooldown escalates on consecutive failures and caps at the last rung", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
+  const waits: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const err = await cachedFetchJson(db, "ladder", `https://x/l${i}`, {
+      minIntervalMs: 0, cooldownLadderMs: [10, 20, 30],
+    }).catch((e) => e as ProviderUnavailableError);
+    expect(err).toBeInstanceOf(ProviderUnavailableError);
+    waits.push((err as ProviderUnavailableError).retryAfterMs);
+    await new Promise((r) => setTimeout(r, 35)); // let the cooldown lapse before the next attempt
+  }
+  expect(waits).toEqual([10, 20, 30, 30]);
+});
+
+test("a success clears an active cooldown and resets the ladder", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
+  await expect(
+    cachedFetchJson(db, "reset", "https://x/m1", { minIntervalMs: 0, cooldownLadderMs: [0, 120_000] }),
+  ).rejects.toThrow("500");
+
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: 1 }))));
+  expect(await cachedFetchJson(db, "reset", "https://x/m2", { minIntervalMs: 0 })).toEqual({ ok: 1 });
+
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
+  const err = await cachedFetchJson(db, "reset", "https://x/m3", {
+    minIntervalMs: 0, cooldownLadderMs: [30_000, 120_000],
+  }).catch((e) => e as ProviderUnavailableError);
+  // Back to the first rung, not the second: the success wiped the strike.
+  expect((err as ProviderUnavailableError).retryAfterMs).toBe(30_000);
+});
+
+test("the cooldown skip throws ProviderUnavailableError naming the provider", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
+  await expect(
+    cachedFetchJson(db, "typed-skip", "https://x/n1", { minIntervalMs: 0, cooldownLadderMs: [30_000] }),
+  ).rejects.toThrow("500");
+
+  const shouldNotRun = vi.fn();
+  vi.stubGlobal("fetch", shouldNotRun);
+  const err = await cachedFetchJson(db, "typed-skip", "https://x/n2", { minIntervalMs: 0 })
+    .catch((e) => e as ProviderUnavailableError);
+  expect(err).toBeInstanceOf(ProviderUnavailableError);
+  expect((err as ProviderUnavailableError).provider).toBe("typed-skip");
+  expect((err as ProviderUnavailableError).retryAfterMs).toBeGreaterThan(0);
+  expect((err as ProviderUnavailableError).retryAfterMs).toBeLessThanOrEqual(30_000);
+  expect(shouldNotRun).not.toHaveBeenCalled();
+});
+
+test("a 404 throws a plain Error and leaves no cooldown", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("missing", { status: 404 })));
+  const err = await cachedFetchJson(db, "typed-404", "https://x/o1", { minIntervalMs: 0 }).catch((e) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect(err).not.toBeInstanceOf(ProviderUnavailableError);
+});
+
+test("UnavailableProviders dedupes by provider and keeps the longest wait", () => {
+  const collector = new UnavailableProviders();
+  expect(collector.record(new Error("unrelated"))).toBe(false);
+  expect(collector.any).toBe(false);
+  expect(collector.record(new ProviderUnavailableError("googlebooks", 30_000, "down"))).toBe(true);
+  collector.record(new ProviderUnavailableError("googlebooks", 300_000, "down"));
+  collector.record(new ProviderUnavailableError("openlibrary", 30_000, "down"));
+  expect(collector.any).toBe(true);
+  expect(collector.list).toEqual([
+    { provider: "googlebooks", retryAfterMs: 300_000 },
+    { provider: "openlibrary", retryAfterMs: 30_000 },
+  ]);
 });

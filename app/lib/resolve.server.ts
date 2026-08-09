@@ -1,3 +1,5 @@
+import { UnavailableProviders } from "../providers/http.server";
+import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { cleanIsbn, matchKey, normalizeCreatorName, parseSjplSeries, parseSjplTitle } from "./normalize";
 
@@ -9,10 +11,11 @@ export type SjplRecord = {
   [k: string]: unknown;
 };
 
-export type Resolution =
+export type Resolution = { unavailable: UnavailableProvider[] } & (
   | { kind: "auto"; candidate: WorkCandidate; method: "isbn" | "title_author" | "direct" }
   | { kind: "needs_review"; candidates: WorkCandidate[] }
-  | { kind: "unresolved"; error?: string };
+  | { kind: "unresolved"; error?: string }
+);
 
 const movieMarkerRe = /\[(?:videorecording|dvd|blu-?ray(?:\s+disc)?)\]/i;
 
@@ -47,24 +50,36 @@ export async function resolveSjplRecord(
   providers: MetadataProvider[],
 ): Promise<Resolution> {
   let lastError: string | undefined;
+  const unavailable = new UnavailableProviders();
 
   const movie = detectMovie(record);
-  if (movie) return { kind: "auto", candidate: mergeSeriesFromRecord(movie, record.series), method: "direct" };
+  if (movie) {
+    return {
+      kind: "auto", candidate: mergeSeriesFromRecord(movie, record.series), method: "direct",
+      unavailable: [],
+    };
+  }
 
   const isbns = record.isbns.map(cleanIsbn).filter((i): i is string => !!i);
   for (const isbn of isbns) {
     for (const p of providers) {
       try {
         const hit = await p.lookupByIsbn(isbn);
-        if (hit) return { kind: "auto", candidate: mergeSeriesFromRecord(hit, record.series), method: "isbn" };
+        if (hit) {
+          return {
+            kind: "auto", candidate: mergeSeriesFromRecord(hit, record.series), method: "isbn",
+            unavailable: unavailable.list,
+          };
+        }
       } catch (e) {
         lastError = String(e);
+        unavailable.record(e);
       }
     }
   }
 
   const title = record.title ? parseSjplTitle(record.title) : "";
-  if (!title) return { kind: "unresolved", error: "no title" };
+  if (!title) return { kind: "unresolved", error: "no title", unavailable: unavailable.list };
   const author = record.authors[0] ? normalizeCreatorName(record.authors[0]) : undefined;
 
   const candidates: WorkCandidate[] = [];
@@ -73,12 +88,20 @@ export async function resolveSjplRecord(
       candidates.push(...(await p.searchWorks({ title, author })));
     } catch (e) {
       lastError = String(e);
+      unavailable.record(e);
     }
   }
 
   const key = matchKey(title, author);
   const exact = candidates.find((c) => matchKey(c.title, c.authors[0]) === key);
-  if (exact) return { kind: "auto", candidate: mergeSeriesFromRecord(exact, record.series), method: "title_author" };
-  if (candidates.length) return { kind: "needs_review", candidates: candidates.slice(0, 5) };
-  return { kind: "unresolved", error: lastError };
+  if (exact) {
+    return {
+      kind: "auto", candidate: mergeSeriesFromRecord(exact, record.series), method: "title_author",
+      unavailable: unavailable.list,
+    };
+  }
+  if (candidates.length) {
+    return { kind: "needs_review", candidates: candidates.slice(0, 5), unavailable: unavailable.list };
+  }
+  return { kind: "unresolved", error: lastError, unavailable: unavailable.list };
 }

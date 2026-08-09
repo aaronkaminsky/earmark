@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { detectMovie, resolveSjplRecord, type SjplRecord } from "../app/lib/resolve.server";
+import { ProviderUnavailableError } from "../app/providers/http.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
 const dune: WorkCandidate = {
@@ -83,4 +84,38 @@ test("resolveSjplRecord resolves movies directly without providers", async () =>
     [],
   );
   expect(r).toMatchObject({ kind: "auto", method: "direct" });
+});
+
+test("an unavailable provider is reported on an unresolved record", async () => {
+  const p = fake({
+    searchWorks: async () => { throw new ProviderUnavailableError("googlebooks", 30_000, "cooling"); },
+    lookupByIsbn: async () => { throw new ProviderUnavailableError("googlebooks", 30_000, "cooling"); },
+  });
+  const r = await resolveSjplRecord(rec({ title: "Dune", isbns: ["9780441013593"] }), [p]);
+  expect(r.kind).toBe("unresolved");
+  expect(r.unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 30_000 }]);
+});
+
+test("an unavailable provider is reported alongside another provider's near matches", async () => {
+  const down = fake({
+    name: "googlebooks",
+    searchWorks: async () => { throw new ProviderUnavailableError("googlebooks", 30_000, "cooling"); },
+  });
+  const up = fake({ name: "openlibrary", searchWorks: async () => [duneMessiah] });
+  const r = await resolveSjplRecord(rec({ title: "Dune / F. H.", authors: ["Herbert, Frank."] }), [down, up]);
+  expect(r.kind).toBe("needs_review");
+  expect(r.unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 30_000 }]);
+});
+
+test("a clean resolution reports no outage", async () => {
+  const p = fake({ lookupByIsbn: async () => dune });
+  const r = await resolveSjplRecord(rec({ title: "Dune / Frank Herbert.", isbns: ["9780441013593."] }), [p]);
+  expect(r.unavailable).toEqual([]);
+});
+
+test("a plain provider error is a failure but not an outage", async () => {
+  const p = fake({ searchWorks: async () => { throw new Error("boom"); } });
+  const r = await resolveSjplRecord(rec({ title: "Dune", authors: ["Herbert, Frank."] }), [p]);
+  expect(r.kind).toBe("unresolved");
+  expect(r.unavailable).toEqual([]);
 });

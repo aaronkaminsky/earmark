@@ -136,6 +136,7 @@ export default function AddPage() {
         <EmptyState
           icon={Search}
           message={notice ?? "No results. Try a different search."}
+          tone={notice ? "warning" : "muted"}
           className="mt-4"
         />
       ) : null}

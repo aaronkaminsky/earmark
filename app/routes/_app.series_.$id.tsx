@@ -14,13 +14,15 @@ import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
-  addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries, seriesCandidates,
+  AllProvidersFailedError, addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries,
+  seriesCandidates,
 } from "../lib/releases.server";
 import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
 import { getProviders } from "../providers/index.server";
+import { encodeUnavailable, outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
   const params = new URLSearchParams();
@@ -50,6 +52,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     pendingUndo: pendingUndoForTarget(db, seriesId),
     candidates: seriesCandidates(db, seriesId),
     findError: url.searchParams.get("findError") === "1",
+    findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
+    providerNames: getProviders(db).map((p) => p.name),
   };
 }
 
@@ -145,12 +149,20 @@ export async function action({ request, params }: Route.ActionArgs) {
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
     try {
-      await checkSeriesNow(db, seriesId, getProviders(db));
+      const { unavailable } = await checkSeriesNow(db, seriesId, getProviders(db));
+      return backToSeries(
+        seriesId,
+        form,
+        unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : undefined,
+      );
     } catch (e) {
       console.error("find missing books failed:", e);
-      return backToSeries(seriesId, form, { findError: "1" });
+      const unavailable = e instanceof AllProvidersFailedError ? e.unavailable : [];
+      return backToSeries(seriesId, form, {
+        findError: "1",
+        ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),
+      });
     }
-    return backToSeries(seriesId, form);
   }
   if (intent === "add_candidates" || intent === "dismiss_candidates") {
     const seriesId = Number(params.id);
@@ -366,7 +378,11 @@ export default function SeriesPage() {
 
       {p.findError ? (
         <p className="mb-6 text-sm text-red-600 dark:text-red-400">
-          Couldn't reach the metadata provider. Try again in a moment.
+          {outageFailureNotice(p.findUnavailable)}
+        </p>
+      ) : p.findUnavailable.length ? (
+        <p className="mb-6 text-sm text-amber-600 dark:text-amber-400">
+          {outageNotice(p.findUnavailable, p.providerNames)}
         </p>
       ) : null}
 

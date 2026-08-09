@@ -5,6 +5,7 @@ beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
+  process.env.FIXTURE_PROVIDERS = "1";
 });
 
 async function authedRequest(url: string, init?: RequestInit) {
@@ -106,4 +107,52 @@ test("resolve with missing candidateIndex 400s", async () => {
   }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
+});
+
+test("the batch loader summarises an outage and retry_degraded clears it", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+
+  const { batchId } = createBatchFromJsonl(
+    db,
+    '{"title":"Outage Book.","authors":[],"isbns":[],"series":[]}',
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  db.update(importItem)
+    .set({ status: "needs_review", unavailableProviders: JSON.stringify(["googlebooks"]) })
+    .where(eq(importItem.id, item.id)).run();
+
+  const { loader, action } = await import("../app/routes/_app.import_.$batchId");
+  const data = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+  expect(data.outage).toEqual({ providers: ["googlebooks"], requeued: 0, degraded: 1 });
+  expect(data.items[0].unavailableNames).toEqual(["googlebooks"]);
+
+  const form = new FormData();
+  form.set("intent", "retry_degraded");
+  await (action as any)({
+    request: await authedRequest(`http://x/import/${batchId}`, { method: "POST", body: form }),
+    params: { batchId: String(batchId) },
+  });
+  const [after] = db.select().from(importItem).where(eq(importItem.id, item.id)).all();
+  expect(after.unavailableProviders).toBeNull();
+});
+
+test("the batch loader reports no outage when nothing is flagged", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const db = getDb();
+  const { batchId } = createBatchFromJsonl(db, '{"title":"Clean Book.","authors":[],"isbns":[],"series":[]}');
+
+  const { loader } = await import("../app/routes/_app.import_.$batchId");
+  const data = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+  expect(data.outage).toEqual({ providers: [], requeued: 0, degraded: 0 });
 });

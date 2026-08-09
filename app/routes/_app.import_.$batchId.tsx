@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { Form, Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.import_.$batchId";
 import { Badge } from "../components/Badge";
@@ -9,6 +9,7 @@ import { importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, resolveItemWithCandidate, retryItem, skipItem } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
+import { providerLabels } from "../providers/outage";
 import type { WorkCandidate } from "../providers/types";
 import { parseSjplTitle } from "../lib/normalize";
 
@@ -30,9 +31,26 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       } catch {
         candidateList = [];
       }
-      return { ...i, display, candidateList };
+      let unavailableNames: string[];
+      try {
+        unavailableNames = i.unavailableProviders ? (JSON.parse(i.unavailableProviders) as string[]) : [];
+      } catch {
+        unavailableNames = [];
+      }
+      return { ...i, display, candidateList, unavailableNames };
     });
-  return { items, batchId: params.batchId };
+
+  const names = new Set<string>();
+  const outage = { providers: [] as string[], requeued: 0, degraded: 0 };
+  for (const i of items) {
+    if (!i.unavailableNames.length) continue;
+    for (const n of i.unavailableNames) names.add(n);
+    if (i.status === "pending") outage.requeued++;
+    else outage.degraded++;
+  }
+  outage.providers = [...names];
+
+  return { items, batchId: params.batchId, outage };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -58,6 +76,15 @@ export async function action({ request, params }: Route.ActionArgs) {
     skipItem(db, itemId);
   } else if (intent === "retry") {
     retryItem(db, itemId);
+    await processBatch(db, Number(params.batchId), getProviders(db));
+  } else if (intent === "retry_degraded") {
+    db.update(importItem).set({
+      status: "pending", error: null, candidates: null, unavailableProviders: null,
+      updatedAt: new Date().toISOString(),
+    }).where(and(
+      eq(importItem.batchId, Number(params.batchId)),
+      isNotNull(importItem.unavailableProviders),
+    )).run();
     await processBatch(db, Number(params.batchId), getProviders(db));
   } else {
     throw new Response("bad intent", { status: 400 });
@@ -88,11 +115,34 @@ const GROUP_LABELS: Record<string, string> = {
 };
 
 export default function BatchPage() {
-  const { items, batchId } = useLoaderData<typeof loader>();
+  const { items, batchId, outage } = useLoaderData<typeof loader>();
   const groups = ["needs_review", "unresolved", "pending", "auto", "duplicate", "resolved", "skipped"];
   return (
     <div>
       <PageHeader title={`Batch #${batchId}`} />
+      {outage.providers.length ? (
+        <div className="mb-6 rounded-xl bg-white p-3 text-sm shadow-raised dark:bg-gray-900 dark:shadow-raised-dark">
+          <p className="text-amber-600 dark:text-amber-400">
+            {providerLabels(outage.providers)} {outage.providers.length === 1 ? "was" : "were"}{" "}
+            unavailable during the last run.
+          </p>
+          <p className="mt-1 text-gray-500 dark:text-gray-400">
+            {outage.requeued
+              ? `${outage.requeued} item${outage.requeued === 1 ? "" : "s"} will be retried automatically. `
+              : ""}
+            {outage.degraded
+              ? `${outage.degraded} resolved from the remaining sources only.`
+              : ""}
+          </p>
+          <Form method="post" className="mt-2">
+            <input type="hidden" name="intent" value="retry_degraded" />
+            <Button type="submit" variant="secondary" size="sm">
+              Retry {outage.requeued + outage.degraded}{" "}
+              item{outage.requeued + outage.degraded === 1 ? "" : "s"}
+            </Button>
+          </Form>
+        </div>
+      ) : null}
       {groups.map((g) => {
         const rows = items.filter((i) => i.status === g);
         if (!rows.length) return null;
@@ -111,6 +161,11 @@ export default function BatchPage() {
                     <span>
                       {i.workId ? <Link to={`/works/${i.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{i.display}</Link> : i.display}
                       {i.error ? <em className="ml-2 text-red-600 dark:text-red-400"> — {i.error}</em> : null}
+                      {i.unavailableNames.length ? (
+                        <em className="ml-2 text-amber-600 dark:text-amber-400">
+                          {" "}— {providerLabels(i.unavailableNames)} unavailable
+                        </em>
+                      ) : null}
                     </span>
                     {(g === "needs_review" || g === "unresolved") && <ItemActions id={i.id} />}
                   </div>

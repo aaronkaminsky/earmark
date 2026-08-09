@@ -115,10 +115,10 @@ export async function cachedFetchJson(
   }
   if (!res.ok) {
     const providerFault = res.status === 429 || res.status >= 500;
+    const retryAfterMs = providerFault ? coolDown(provider, cooldownLadderMs) : undefined;
     await res.body?.cancel().catch(() => {});
     const message = `${provider} ${res.status} for ${url}`;
-    if (providerFault) {
-      const retryAfterMs = coolDown(provider, cooldownLadderMs);
+    if (retryAfterMs !== undefined) {
       throw new ProviderUnavailableError(provider, retryAfterMs, message);
     }
     throw new Error(message);

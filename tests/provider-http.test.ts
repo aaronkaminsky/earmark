@@ -91,6 +91,40 @@ test("the response body is cancelled on the failing paths", async () => {
   expect(cancel429).toHaveBeenCalledTimes(2);
 });
 
+test("the cooldown is set before the response body is cancelled", async () => {
+  const db = createTestDb();
+  let releaseCancel!: () => void;
+  let cancelEntered!: () => void;
+  const cancelStarted = new Promise<void>((r) => { cancelEntered = r; });
+  const cancel = vi.fn().mockImplementation(() => {
+    cancelEntered();
+    return new Promise<void>((r) => { releaseCancel = r; });
+  });
+  const failing = () => {
+    const res = new Response("boom", { status: 500 });
+    Object.defineProperty(res, "body", { value: { cancel }, configurable: true });
+    return res;
+  };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => failing()));
+
+  const firstCall = cachedFetchJson(db, "ordering", "https://x/order1", { minIntervalMs: 0 });
+  await cancelStarted;
+
+  // The first call's body-cancel is still pending. If the cooldown were only
+  // set after that await resolves, this concurrent call for the same
+  // provider would slip through and hit fetch again.
+  const shouldNotRun = vi.fn();
+  vi.stubGlobal("fetch", shouldNotRun);
+  const err = await cachedFetchJson(db, "ordering", "https://x/order2", { minIntervalMs: 0 })
+    .catch((e) => e as ProviderUnavailableError);
+  expect(err).toBeInstanceOf(ProviderUnavailableError);
+  expect((err as ProviderUnavailableError).message).toMatch(/cooling down/i);
+  expect(shouldNotRun).not.toHaveBeenCalled();
+
+  releaseCancel();
+  await expect(firstCall).rejects.toThrow("500");
+});
+
 test("a 429 that exhausts the ladder cools the provider down", async () => {
   const db = createTestDb();
   const always429 = vi.fn().mockResolvedValue(new Response("no", { status: 429 }));

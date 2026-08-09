@@ -1,5 +1,27 @@
 import bcrypt from "bcryptjs";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
+
+vi.mock("../app/providers/index.server", () => ({
+  getProviders: () => [
+    {
+      name: "googlebooks",
+      async searchWorks() {
+        const { ProviderUnavailableError } = await import("../app/providers/http.server");
+        throw new ProviderUnavailableError("googlebooks", 174_000, "googlebooks cooling down");
+      },
+      async lookupByIsbn() { return null; },
+    },
+    {
+      name: "openlibrary",
+      async searchWorks({ title }: { title?: string }) {
+        return title === "Dune"
+          ? [{ provider: "openlibrary", externalId: "OL1", title: "Dune", authors: ["Frank Herbert"], isbns: [] }]
+          : [];
+      },
+      async lookupByIsbn() { return null; },
+    },
+  ],
+}));
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -61,6 +83,27 @@ test("action rejects a candidate missing required fields with 400", async () => 
   }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
+});
+
+test("the add loader reports an unavailable provider beside the surviving results", async () => {
+  const { loader } = await import("../app/routes/_app.add");
+  const data = await (loader as any)({ request: await authedRequest("http://x/add?q=Dune") });
+  expect(data.candidates.map((c: any) => c.title)).toEqual(["Dune"]);
+  expect(data.unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 174_000 }]);
+  expect(data.providerNames).toEqual(["googlebooks", "openlibrary"]);
+});
+
+test("the add loader reports the outage even when nothing came back", async () => {
+  const { loader } = await import("../app/routes/_app.add");
+  const data = await (loader as any)({ request: await authedRequest("http://x/add?q=Nothing+Matches") });
+  expect(data.candidates).toEqual([]);
+  expect(data.unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 174_000 }]);
+});
+
+test("the add loader returns an empty outage list with no query", async () => {
+  const { loader } = await import("../app/routes/_app.add");
+  const data = await (loader as any)({ request: await authedRequest("http://x/add") });
+  expect(data).toEqual({ candidates: [], unavailable: [], providerNames: [] });
 });
 
 test("action rejects an invalid status with 400", async () => {

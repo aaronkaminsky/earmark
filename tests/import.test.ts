@@ -203,3 +203,49 @@ test("retryItem clears the outage flag", async () => {
   expect(after.status).toBe("pending");
   expect(after.unavailableProviders).toBeNull();
 });
+
+test("an item requeued by an outage that later errors ends unresolved with the flag cleared", async () => {
+  const db = createTestDb();
+  const line = '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":[]}';
+  const { batchId } = createBatchFromJsonl(db, line);
+
+  const first = await processBatch(db, batchId, [outageProvider()]);
+  expect(first.requeued).toBe(1);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(item.status).toBe("pending");
+  expect(item.unavailableProviders).not.toBeNull();
+
+  // Corrupt raw so the next run's JSON.parse throws and lands in the outer catch,
+  // while the item still carries the stale outage flag set by the requeue above.
+  db.update(importItem).set({ raw: "not json" }).where(eq(importItem.id, item.id)).run();
+
+  const second = await processBatch(db, batchId, [provider]);
+  expect(second.unresolved).toBe(1);
+  const [after] = db.select().from(importItem).where(eq(importItem.id, item.id)).all();
+  expect(after.status).toBe("unresolved");
+  expect(after.error).not.toBeNull();
+  expect(after.unavailableProviders).toBeNull();
+});
+
+test("skipItem clears the outage flag on a flagged needs_review item", async () => {
+  const db = createTestDb();
+  const line = '{"title":"Dune / F. H.","authors":["Herbert, Frank."],"isbns":[],"series":[]}';
+  const { batchId } = createBatchFromJsonl(db, line);
+  const nearMatch: MetadataProvider = {
+    name: "openlibrary",
+    async searchWorks() {
+      return [{ provider: "openlibrary", externalId: "OL2", title: "Dune Messiah", authors: ["Frank Herbert"], isbns: [] }];
+    },
+    async lookupByIsbn() { return null; },
+  };
+  const stats = await processBatch(db, batchId, [outageProvider(), nearMatch]);
+  expect(stats.needsReview).toBe(1);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(item.status).toBe("needs_review");
+  expect(item.unavailableProviders).not.toBeNull();
+
+  skipItem(db, item.id);
+  const [after] = db.select().from(importItem).where(eq(importItem.id, item.id)).all();
+  expect(after.status).toBe("skipped");
+  expect(after.unavailableProviders).toBeNull();
+});

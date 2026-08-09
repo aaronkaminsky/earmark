@@ -99,7 +99,12 @@ export async function processBatch(
         stats.unresolved++;
       }
     } catch (e) {
-      db.update(importItem).set({ status: "unresolved", error: String(e), updatedAt: new Date().toISOString() })
+      db.update(importItem).set({
+        status: "unresolved",
+        error: String(e),
+        unavailableProviders: null,
+        updatedAt: new Date().toISOString(),
+      })
         .where(eq(importItem.id, item.id)).run();
       stats.unresolved++;
     }
@@ -127,7 +132,7 @@ export function resolveItemWithCandidate(db: Db, itemId: number, candidate: Work
 }
 
 export function skipItem(db: Db, itemId: number): void {
-  db.update(importItem).set({ status: "skipped" }).where(eq(importItem.id, itemId)).run();
+  db.update(importItem).set({ status: "skipped", unavailableProviders: null }).where(eq(importItem.id, itemId)).run();
 }
 
 export function retryItem(db: Db, itemId: number): void {

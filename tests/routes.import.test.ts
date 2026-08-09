@@ -116,9 +116,12 @@ test("the batch loader summarises an outage and retry_degraded clears it", async
   const { eq } = await import("drizzle-orm");
   const db = getDb();
 
+  // "Jhereg." by Steven Brust is genuinely resolved by the fixture provider (see
+  // app/providers/fixture.server.ts): the author match returns the Dragaera books,
+  // and title+author match "Jhereg" exactly, so processBatch auto-resolves it.
   const { batchId } = createBatchFromJsonl(
     db,
-    '{"title":"Outage Book.","authors":[],"isbns":[],"series":[]}',
+    '{"title":"Jhereg.","authors":["Steven Brust"],"isbns":[],"series":[]}',
   );
   const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
   db.update(importItem)
@@ -141,6 +144,8 @@ test("the batch loader summarises an outage and retry_degraded clears it", async
   });
   const [after] = db.select().from(importItem).where(eq(importItem.id, item.id)).all();
   expect(after.unavailableProviders).toBeNull();
+  expect(after.status).toBe("auto");
+  expect(after.workId).not.toBeNull();
 });
 
 test("the batch loader reports no outage when nothing is flagged", async () => {

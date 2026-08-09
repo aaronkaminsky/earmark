@@ -131,7 +131,7 @@ export default function BatchPage() {
               ? `${outage.requeued} item${outage.requeued === 1 ? "" : "s"} will be retried automatically. `
               : ""}
             {outage.degraded
-              ? `${outage.degraded} resolved from the remaining sources only.`
+              ? `${outage.degraded} item${outage.degraded === 1 ? "" : "s"} resolved from the remaining sources only.`
               : ""}
           </p>
           <Form method="post" className="mt-2">

@@ -1,13 +1,27 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { UnavailableProviders } from "../providers/http.server";
+import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "./follows.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
 
-export type ReleaseCheckStats = { checked: number; found: number; failures: number };
+export type ReleaseCheckStats = {
+  checked: number; found: number; failures: number; degraded: number;
+};
+
+export type CheckResult = { found: number; unavailable: UnavailableProvider[] };
+
+/** Every provider search failed. Carries the ones that failed because they were unavailable. */
+export class AllProvidersFailedError extends Error {
+  constructor(readonly unavailable: UnavailableProvider[]) {
+    super("all provider searches failed");
+    this.name = "AllProvidersFailedError";
+  }
+}
 
 const collectionRe = /\b(omnibus|collection|complete|anthology|box(ed)? set)\b/i;
 const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
@@ -70,12 +84,13 @@ async function checkFollow(
   f: { id: number; targetId: number },
   providers: MetadataProvider[],
   opts: { backlist?: boolean; initialState?: "new" | "seen" } = {},
-): Promise<number> {
+): Promise<CheckResult> {
   const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
-  if (!s) return 0;
+  if (!s) return { found: 0, unavailable: [] };
   const authors = seriesAuthors(db, s.id);
   const knownTitles = seriesWorkTitles(db, s.id);
   const candidates: WorkCandidate[] = [];
+  const unavailable = new UnavailableProviders();
   let attempts = 0;
   let failures = 0;
   for (const p of providers) {
@@ -83,12 +98,13 @@ async function checkFollow(
       attempts++;
       try {
         candidates.push(...(await p.searchWorks({ author, backlist: opts.backlist })));
-      } catch {
+      } catch (e) {
         failures++;
+        unavailable.record(e);
       }
     }
   }
-  if (attempts > 0 && failures === attempts) throw new Error("all provider searches failed");
+  if (attempts > 0 && failures === attempts) throw new AllProvidersFailedError(unavailable.list);
   let found = 0;
   const seen = new Set<string>();
   const seenTitles = new Set<string>();
@@ -116,7 +132,7 @@ async function checkFollow(
     if (res.changes > 0) found++;
   }
   db.update(follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(follow.id, f.id)).run();
-  return found;
+  return { found, unavailable: unavailable.list };
 }
 
 export async function runReleaseCheck(
@@ -125,15 +141,17 @@ export async function runReleaseCheck(
   opts: { onlyStale?: boolean } = {},
 ): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
-  const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0 };
+  const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0, degraded: 0 };
   try {
     const active = opts.onlyStale
       ? staleActiveFollows(db)
       : activeSeriesFollows(db);
     for (const f of active) {
       try {
-        stats.found += await checkFollow(db, f, providers);
+        const result = await checkFollow(db, f, providers);
+        stats.found += result.found;
         stats.checked++;
+        if (result.unavailable.length) stats.degraded++;
       } catch {
         stats.failures++;
       }
@@ -210,7 +228,7 @@ export async function checkSeriesNow(
   db: Db,
   seriesId: number,
   providers: MetadataProvider[],
-): Promise<number> {
+): Promise<CheckResult> {
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Error("series not found");
   let f = getSeriesFollow(db, seriesId);

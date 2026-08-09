@@ -152,8 +152,9 @@ export async function runReleaseCheck(
         stats.found += result.found;
         stats.checked++;
         if (result.unavailable.length) stats.degraded++;
-      } catch {
+      } catch (e) {
         stats.failures++;
+        if (e instanceof AllProvidersFailedError && e.unavailable.length) stats.degraded++;
       }
     }
   } catch (e) {

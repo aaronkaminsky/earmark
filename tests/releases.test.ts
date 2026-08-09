@@ -557,3 +557,15 @@ test("runReleaseCheck counts a follow that came back short-handed as degraded", 
   const stats = await runReleaseCheck(db, [unavailableProvider("googlebooks"), stub([twelveMonths])]);
   expect(stats).toEqual({ checked: 1, found: 1, failures: 0, degraded: 1 });
 });
+
+test("runReleaseCheck counts a total outage as both a failure and degraded, not silently", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const stats = await runReleaseCheck(db, [
+    unavailableProvider("googlebooks"),
+    unavailableProvider("openlibrary"),
+  ]);
+  expect(stats).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
+  const [run] = db.select().from(jobRun).all();
+  expect(JSON.parse(run.summary!)).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
+});

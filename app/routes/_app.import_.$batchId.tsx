@@ -128,7 +128,7 @@ export default function BatchPage() {
           </p>
           <p className="mt-1 text-gray-500 dark:text-gray-400">
             {outage.requeued
-              ? `${outage.requeued} item${outage.requeued === 1 ? "" : "s"} will be retried automatically. `
+              ? `${outage.requeued} item${outage.requeued === 1 ? "" : "s"} left to retry on the next run. `
               : ""}
             {outage.degraded
               ? `${outage.degraded} item${outage.degraded === 1 ? "" : "s"} resolved from the remaining sources only.`
@@ -167,7 +167,8 @@ export default function BatchPage() {
                         </em>
                       ) : null}
                     </span>
-                    {(g === "needs_review" || g === "unresolved") && <ItemActions id={i.id} />}
+                    {(g === "needs_review" || g === "unresolved" ||
+                      (g === "pending" && i.unavailableNames.length > 0)) && <ItemActions id={i.id} />}
                   </div>
                   {g === "needs_review" && i.candidateList.length ? (
                     <div className="mt-2 flex flex-wrap gap-2">

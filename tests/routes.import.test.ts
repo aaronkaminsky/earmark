@@ -161,3 +161,33 @@ test("the batch loader reports no outage when nothing is flagged", async () => {
   });
   expect(data.outage).toEqual({ providers: [], requeued: 0, degraded: 0 });
 });
+
+test("the batch loader gives a flagged pending item non-empty unavailableNames and leaves a plain pending item's empty", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const { batchId } = createBatchFromJsonl(
+    db,
+    '{"title":"Flagged.","authors":[],"isbns":[],"series":[]}\n{"title":"Plain.","authors":[],"isbns":[],"series":[]}',
+  );
+  const items = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  const flagged = items.find((i) => i.raw.includes("Flagged"))!;
+  db.update(importItem)
+    .set({ unavailableProviders: JSON.stringify(["googlebooks"]) })
+    .where(eq(importItem.id, flagged.id)).run();
+
+  const { loader } = await import("../app/routes/_app.import_.$batchId");
+  const data = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+
+  const flaggedItem = data.items.find((i: any) => i.raw.includes("Flagged"));
+  const plainItem = data.items.find((i: any) => i.raw.includes("Plain"));
+  expect(flaggedItem.status).toBe("pending");
+  expect(flaggedItem.unavailableNames).toEqual(["googlebooks"]);
+  expect(plainItem.status).toBe("pending");
+  expect(plainItem.unavailableNames).toEqual([]);
+});

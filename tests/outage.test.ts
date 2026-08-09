@@ -24,6 +24,12 @@ test("retryHint scales from seconds to minutes", () => {
   expect(retryHint([{ provider: "a", retryAfterMs: 174_000 }])).toBe("in about 3 minutes");
 });
 
+test("retryHint at the 90-second boundary rounds to the minute value it actually displays", () => {
+  // 90_000ms is exactly 1.5 minutes; the branch decision and the displayed minute count
+  // both come from the same Math.round(ms / 60_000), so they can't disagree with each other.
+  expect(retryHint([{ provider: "a", retryAfterMs: 90_000 }])).toBe("in about 2 minutes");
+});
+
 test("retryHint reports the longest wait across providers", () => {
   expect(retryHint([
     { provider: "a", retryAfterMs: 30_000 },
@@ -63,6 +69,15 @@ test("encodeUnavailable and parseUnavailable round-trip", () => {
     { provider: "googlebooks", retryAfterMs: 174_000 },
     { provider: "openlibrary", retryAfterMs: 30_000 },
   ]);
+});
+
+test("encodeUnavailable drops a name parseUnavailable would reject, instead of emitting an entry that vanishes on the round trip", () => {
+  const encoded = encodeUnavailable([
+    { provider: "Google Books", retryAfterMs: 30_000 },
+    { provider: "openlibrary", retryAfterMs: 30_000 },
+  ]);
+  expect(encoded).toBe("openlibrary:30");
+  expect(parseUnavailable(encoded)).toEqual([{ provider: "openlibrary", retryAfterMs: 30_000 }]);
 });
 
 test("parseUnavailable drops anything malformed", () => {

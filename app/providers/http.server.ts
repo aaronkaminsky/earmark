@@ -115,16 +115,17 @@ export async function cachedFetchJson(
   }
   if (!res.ok) {
     const providerFault = res.status === 429 || res.status >= 500;
-    const retryAfterMs = providerFault ? coolDown(provider, cooldownLadderMs) : 0;
     await res.body?.cancel().catch(() => {});
     const message = `${provider} ${res.status} for ${url}`;
-    throw providerFault
-      ? new ProviderUnavailableError(provider, retryAfterMs, message)
-      : new Error(message);
+    if (providerFault) {
+      const retryAfterMs = coolDown(provider, cooldownLadderMs);
+      throw new ProviderUnavailableError(provider, retryAfterMs, message);
+    }
+    throw new Error(message);
   }
+  const json = await res.json();
   cooldownUntil.delete(provider);
   cooldownStrikes.delete(provider);
-  const json = await res.json();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   db.insert(providerCache)
     .values({ provider, key: url, payload: JSON.stringify(json), expiresAt })

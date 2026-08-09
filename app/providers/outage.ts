@@ -18,8 +18,9 @@ export function providerLabels(names: string[], joiner = "and"): string {
 export function retryHint(unavailable: UnavailableProvider[]): string {
   const ms = unavailable.reduce((max, u) => Math.max(max, u.retryAfterMs), 0);
   if (ms <= 0) return "shortly";
-  if (ms < 90_000) return `in about ${Math.max(5, Math.round(ms / 1000))} seconds`;
-  return `in about ${Math.round(ms / 60_000)} minutes`;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 2) return `in about ${Math.max(5, Math.round(ms / 1000))} seconds`;
+  return `in about ${minutes} minutes`;
 }
 
 /** Partial results: which source is missing, and what you are looking at instead. */
@@ -41,7 +42,10 @@ export function outageFailureNotice(unavailable: UnavailableProvider[]): string 
 const PROVIDER_NAME_RE = /^[a-z0-9_-]{1,20}$/;
 
 export function encodeUnavailable(unavailable: UnavailableProvider[]): string {
-  return unavailable.map((u) => `${u.provider}:${Math.ceil(u.retryAfterMs / 1000)}`).join(",");
+  return unavailable
+    .filter((u) => PROVIDER_NAME_RE.test(u.provider))
+    .map((u) => `${u.provider}:${Math.ceil(u.retryAfterMs / 1000)}`)
+    .join(",");
 }
 
 /** Parses a `findUnavailable` query parameter. Anything hand-edited or malformed is dropped. */

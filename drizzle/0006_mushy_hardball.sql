@@ -1,0 +1,1 @@
+ALTER TABLE `import_item` ADD `unavailable_providers` text;

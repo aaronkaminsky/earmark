@@ -138,6 +138,7 @@ export const importItem = sqliteTable("import_item", {
   method: text("method"),
   candidates: text("candidates"),
   error: text("error"),
+  unavailableProviders: text("unavailable_providers"),
   ...timestamps,
 }, (t) => [index("item_batch").on(t.batchId), index("item_status").on(t.status)]);
 

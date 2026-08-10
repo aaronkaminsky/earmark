@@ -5,16 +5,20 @@ export function EmptyState({
   icon: Icon,
   message,
   className,
+  tone = "muted",
 }: {
   icon: LucideIcon;
   message: string;
   className?: string;
+  tone?: "muted" | "warning";
 }) {
   return (
     <div
       className={cn(
-        "flex flex-col items-center gap-2 rounded-xl border border-dashed border-gray-300 py-12",
-        "text-center text-gray-500 dark:border-gray-700 dark:text-gray-400",
+        "flex flex-col items-center gap-2 rounded-xl border border-dashed border-gray-300 py-12 text-center",
+        tone === "warning" ? "text-amber-600" : "text-gray-500",
+        "dark:border-gray-700",
+        tone === "warning" ? "dark:text-amber-400" : "dark:text-gray-400",
         className,
       )}
     >

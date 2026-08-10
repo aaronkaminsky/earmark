@@ -5,6 +5,7 @@ beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
+  process.env.FIXTURE_PROVIDERS = "1";
 });
 
 async function authedRequest(url: string, init?: RequestInit) {
@@ -106,4 +107,87 @@ test("resolve with missing candidateIndex 400s", async () => {
   }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
+});
+
+test("the batch loader summarises an outage and retry_degraded clears it", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+
+  // "Jhereg." by Steven Brust is genuinely resolved by the fixture provider (see
+  // app/providers/fixture.server.ts): the author match returns the Dragaera books,
+  // and title+author match "Jhereg" exactly, so processBatch auto-resolves it.
+  const { batchId } = createBatchFromJsonl(
+    db,
+    '{"title":"Jhereg.","authors":["Steven Brust"],"isbns":[],"series":[]}',
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  db.update(importItem)
+    .set({ status: "needs_review", unavailableProviders: JSON.stringify(["googlebooks"]) })
+    .where(eq(importItem.id, item.id)).run();
+
+  const { loader, action } = await import("../app/routes/_app.import_.$batchId");
+  const data = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+  expect(data.outage).toEqual({ providers: ["googlebooks"], requeued: 0, degraded: 1 });
+  expect(data.items[0].unavailableNames).toEqual(["googlebooks"]);
+
+  const form = new FormData();
+  form.set("intent", "retry_degraded");
+  await (action as any)({
+    request: await authedRequest(`http://x/import/${batchId}`, { method: "POST", body: form }),
+    params: { batchId: String(batchId) },
+  });
+  const [after] = db.select().from(importItem).where(eq(importItem.id, item.id)).all();
+  expect(after.unavailableProviders).toBeNull();
+  expect(after.status).toBe("auto");
+  expect(after.workId).not.toBeNull();
+});
+
+test("the batch loader reports no outage when nothing is flagged", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const db = getDb();
+  const { batchId } = createBatchFromJsonl(db, '{"title":"Clean Book.","authors":[],"isbns":[],"series":[]}');
+
+  const { loader } = await import("../app/routes/_app.import_.$batchId");
+  const data = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+  expect(data.outage).toEqual({ providers: [], requeued: 0, degraded: 0 });
+});
+
+test("the batch loader gives a flagged pending item non-empty unavailableNames and leaves a plain pending item's empty", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const { batchId } = createBatchFromJsonl(
+    db,
+    '{"title":"Flagged.","authors":[],"isbns":[],"series":[]}\n{"title":"Plain.","authors":[],"isbns":[],"series":[]}',
+  );
+  const items = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  const flagged = items.find((i) => i.raw.includes("Flagged"))!;
+  db.update(importItem)
+    .set({ unavailableProviders: JSON.stringify(["googlebooks"]) })
+    .where(eq(importItem.id, flagged.id)).run();
+
+  const { loader } = await import("../app/routes/_app.import_.$batchId");
+  const data = await (loader as any)({
+    request: await authedRequest(`http://x/import/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+
+  const flaggedItem = data.items.find((i: any) => i.raw.includes("Flagged"));
+  const plainItem = data.items.find((i: any) => i.raw.includes("Plain"));
+  expect(flaggedItem.status).toBe("pending");
+  expect(flaggedItem.unavailableNames).toEqual(["googlebooks"]);
+  expect(plainItem.status).toBe("pending");
+  expect(plainItem.unavailableNames).toEqual([]);
 });

@@ -5,10 +5,11 @@ import { follow, jobRun, libraryEntry, release, series, seriesWork, work } from 
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
-  addReleaseToLibrary, addReleasesToSeries, checkSeriesNow, dismissReleases, isReleaseCheckStale,
-  lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount, releaseIdsForSeries,
-  runReleaseCheck, seriesCandidates,
+  addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
+  isReleaseCheckStale, lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
+  releaseIdsForSeries, runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
+import { ProviderUnavailableError } from "../app/providers/http.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
 function stub(results: WorkCandidate[]): MetadataProvider {
@@ -19,6 +20,14 @@ function throwingProvider(): MetadataProvider {
   return {
     name: "throwing",
     async searchWorks() { throw new Error("boom"); },
+    async lookupByIsbn() { return null; },
+  };
+}
+
+function unavailableProvider(name: string, retryAfterMs = 30_000): MetadataProvider {
+  return {
+    name,
+    async searchWorks() { throw new ProviderUnavailableError(name, retryAfterMs, `${name} cooling down`); },
     async lookupByIsbn() { return null; },
   };
 }
@@ -45,7 +54,7 @@ test("runReleaseCheck inserts a release for an unknown series entry", async () =
   const db = createTestDb();
   seedDresden(db);
   const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
-  expect(stats).toEqual({ checked: 1, found: 1, failures: 0 });
+  expect(stats).toEqual({ checked: 1, found: 1, failures: 0, degraded: 0 });
   const rows = db.select().from(release).all();
   expect(rows).toHaveLength(1);
   expect(rows[0].title).toBe("Twelve Months");
@@ -93,7 +102,7 @@ test("paused and dropped follows are skipped", async () => {
   const sid = seedDresden(db);
   setSeriesFollowStatus(db, sid, "paused");
   const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
-  expect(stats).toEqual({ checked: 0, found: 0, failures: 0 });
+  expect(stats).toEqual({ checked: 0, found: 0, failures: 0, degraded: 0 });
 });
 
 test("a provider failure on one follow doesn't fail the run", async () => {
@@ -122,7 +131,7 @@ test("a provider failure on one follow doesn't fail the run", async () => {
   expect(stats.failures).toBe(1);
   const [run] = db.select().from(jobRun).all();
   expect(run.status).toBe("done");
-  expect(JSON.parse(run.summary!)).toEqual({ checked: 1, found: 1, failures: 1 });
+  expect(JSON.parse(run.summary!)).toEqual({ checked: 1, found: 1, failures: 1, degraded: 0 });
 });
 
 test("runReleaseCheck searches every tracked series author, not just the most frequent one", async () => {
@@ -358,7 +367,7 @@ test("checkSeriesNow follows an unfollowed series and returns what it found", as
   const s = db.select().from(series).all().find((x) => x.name === "Dragaera")!;
   expect(getSeriesFollow(db, s.id)).toBeNull();
 
-  const found = await checkSeriesNow(db, s.id, [stub([
+  const { found } = await checkSeriesNow(db, s.id, [stub([
     { provider: "stub", externalId: "B2", title: "Issola", authors: ["Steven Brust"], isbns: [], firstPublicationYear: 2001 },
   ])]);
 
@@ -371,7 +380,7 @@ test("checkSeriesNow follows an unfollowed series and returns what it found", as
 test("checkSeriesNow keeps a surviving provider's candidates when another provider throws", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
-  const found = await checkSeriesNow(db, sid, [throwingProvider(), stub([twelveMonths])]);
+  const { found } = await checkSeriesNow(db, sid, [throwingProvider(), stub([twelveMonths])]);
   expect(found).toBe(1);
   expect(db.select().from(release).all().map((r) => r.title)).toEqual(["Twelve Months"]);
 });
@@ -424,7 +433,7 @@ test("checkSeriesNow searches a paused follow without reactivating it", async ()
   const db = createTestDb();
   const sid = seedDresden(db);
   setSeriesFollowStatus(db, sid, "paused");
-  const found = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  const { found } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
   expect(found).toBe(1);
   expect(getSeriesFollow(db, sid)?.status).toBe("paused");
   expect(db.select().from(follow).all()).toHaveLength(1);
@@ -434,7 +443,7 @@ test("checkSeriesNow searches a dropped follow without reactivating it", async (
   const db = createTestDb();
   const sid = seedDresden(db);
   setSeriesFollowStatus(db, sid, "dropped");
-  const found = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  const { found } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
   expect(found).toBe(1);
   expect(getSeriesFollow(db, sid)?.status).toBe("dropped");
   expect(db.select().from(follow).all()).toHaveLength(1);
@@ -507,4 +516,56 @@ test("releaseIdsForSeries scopes ids to that series' follow", async () => {
   const ids = seriesCandidates(db, sid).map((c) => c.id);
   expect(releaseIdsForSeries(db, sid)).toEqual(ids);
   expect(releaseIdsForSeries(db, 999999)).toEqual([]);
+});
+
+test("checkSeriesNow names the unavailable provider alongside a surviving provider's results", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const { found, unavailable } = await checkSeriesNow(db, sid, [
+    unavailableProvider("googlebooks", 174_000),
+    stub([twelveMonths]),
+  ]);
+  expect(found).toBe(1);
+  expect(unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 174_000 }]);
+});
+
+test("checkSeriesNow reports no outage when every provider answered", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const { unavailable } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(unavailable).toEqual([]);
+});
+
+test("the all-failed error carries every unavailable provider", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const err = await checkSeriesNow(db, sid, [
+    unavailableProvider("googlebooks", 30_000),
+    unavailableProvider("openlibrary", 300_000),
+  ]).catch((e) => e);
+  expect(err).toBeInstanceOf(AllProvidersFailedError);
+  expect(err.unavailable).toEqual([
+    { provider: "googlebooks", retryAfterMs: 30_000 },
+    { provider: "openlibrary", retryAfterMs: 300_000 },
+  ]);
+  expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("runReleaseCheck counts a follow that came back short-handed as degraded", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const stats = await runReleaseCheck(db, [unavailableProvider("googlebooks"), stub([twelveMonths])]);
+  expect(stats).toEqual({ checked: 1, found: 1, failures: 0, degraded: 1 });
+});
+
+test("runReleaseCheck counts a total outage as both a failure and degraded, not silently", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const stats = await runReleaseCheck(db, [
+    unavailableProvider("googlebooks"),
+    unavailableProvider("openlibrary"),
+  ]);
+  expect(stats).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
+  const [run] = db.select().from(jobRun).all();
+  expect(JSON.parse(run.summary!)).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
 });

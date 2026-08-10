@@ -12,6 +12,8 @@ import { requireAuth } from "../lib/auth.server";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
 import { matchKey } from "../lib/normalize";
 import { getProviders } from "../providers/index.server";
+import { UnavailableProviders } from "../providers/http.server";
+import { outageNotice, type UnavailableProvider } from "../providers/outage";
 import type { WorkCandidate } from "../providers/types";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
@@ -20,20 +22,27 @@ export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim();
-  if (!q) return { candidates: [] as WorkCandidate[] };
+  if (!q) {
+    return { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[] };
+  }
   const db = getDb();
   const author = url.searchParams.get("author")?.trim() || undefined;
   const seen = new Set<string>();
   const candidates: WorkCandidate[] = [];
-  for (const p of getProviders(db)) {
+  const providers = getProviders(db);
+  const unavailable = new UnavailableProviders();
+  for (const p of providers) {
     try {
       for (const c of await p.searchWorks({ title: q, author })) {
         const key = matchKey(c.title, c.authors[0]);
         if (!seen.has(key)) { seen.add(key); candidates.push(c); }
       }
-    } catch { /* provider down: show what we have */ }
+    } catch (e) {
+      // A provider being down must not read as "nothing found"; report it instead.
+      unavailable.record(e);
+    }
   }
-  return { candidates };
+  return { candidates, unavailable: unavailable.list, providerNames: providers.map((p) => p.name) };
 }
 
 function isValidCandidate(v: unknown): v is WorkCandidate {
@@ -79,8 +88,9 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function AddPage() {
-  const { candidates } = useLoaderData<typeof loader>();
+  const { candidates, unavailable, providerNames } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
+  const notice = unavailable.length ? outageNotice(unavailable, providerNames) : null;
   return (
     <div>
       <PageHeader title="Add" />
@@ -96,6 +106,9 @@ export default function AddPage() {
         </Link>
         .
       </p>
+      {notice && candidates.length ? (
+        <p className="mb-4 text-sm text-amber-600 dark:text-amber-400">{notice}</p>
+      ) : null}
       <ul className="space-y-2">
         {candidates.map((c, i) => (
           <li
@@ -120,7 +133,12 @@ export default function AddPage() {
         ))}
       </ul>
       {sp.get("q") && candidates.length === 0 ? (
-        <EmptyState icon={Search} message="No results. Try a different search." className="mt-4" />
+        <EmptyState
+          icon={Search}
+          message={notice ?? "No results. Try a different search."}
+          tone={notice ? "warning" : "muted"}
+          className="mt-4"
+        />
       ) : null}
     </div>
   );

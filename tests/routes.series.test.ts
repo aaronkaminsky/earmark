@@ -637,3 +637,26 @@ test("add_candidates rejects a non-integer release id", async () => {
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
 });
+
+test("the series loader parses findUnavailable and reports the configured providers", async () => {
+  const { loader } = await import("../app/routes/_app.series_.$id");
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Outage Parse Series", mediaType: "book" }).returning().all();
+  const result = await (loader as any)({
+    request: await authedRequest(`http://x/series/${s.id}?findUnavailable=googlebooks:174`),
+    params: { id: String(s.id) },
+  });
+  expect(result.findUnavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 174_000 }]);
+  expect(result.providerNames.length).toBeGreaterThan(0);
+});
+
+test("the series loader drops a malformed findUnavailable", async () => {
+  const { loader } = await import("../app/routes/_app.series_.$id");
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Outage Junk Series", mediaType: "book" }).returning().all();
+  const result = await (loader as any)({
+    request: await authedRequest(`http://x/series/${s.id}?findUnavailable=%3Cscript%3E:5`),
+    params: { id: String(s.id) },
+  });
+  expect(result.findUnavailable).toEqual([]);
+});

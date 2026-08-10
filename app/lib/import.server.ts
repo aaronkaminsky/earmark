@@ -43,6 +43,7 @@ function attachWork(
       workId,
       status: finalStatus === "auto" && isDuplicate ? "duplicate" : finalStatus,
       method,
+      unavailableProviders: null,
       updatedAt: new Date().toISOString(),
     }).where(eq(importItem.id, itemId)).run();
     return isDuplicate;
@@ -53,10 +54,13 @@ export async function processBatch(
   db: Db,
   batchId: number,
   providers: MetadataProvider[],
-): Promise<{ auto: number; duplicate: number; needsReview: number; unresolved: number }> {
+): Promise<{
+  auto: number; duplicate: number; needsReview: number;
+  unresolved: number; requeued: number; degraded: number;
+}> {
   const [run] = db.insert(jobRun).values({ type: "import" }).returning().all();
   db.update(importBatch).set({ status: "processing" }).where(eq(importBatch.id, batchId)).run();
-  const stats = { auto: 0, duplicate: 0, needsReview: 0, unresolved: 0 };
+  const stats = { auto: 0, duplicate: 0, needsReview: 0, unresolved: 0, requeued: 0, degraded: 0 };
 
   const pending = db.select().from(importItem)
     .where(and(eq(importItem.batchId, batchId), eq(importItem.status, "pending"))).all();
@@ -65,20 +69,42 @@ export async function processBatch(
     try {
       const record = JSON.parse(item.raw) as SjplRecord;
       const resolution = await resolveSjplRecord(record, providers);
+      const outage = resolution.unavailable.length
+        ? JSON.stringify(resolution.unavailable.map((u) => u.provider))
+        : null;
       if (resolution.kind === "auto") {
         const dup = attachWork(db, item.id, resolution.candidate, "auto", resolution.method);
         dup ? stats.duplicate++ : stats.auto++;
       } else if (resolution.kind === "needs_review") {
-        db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify(resolution.candidates) })
-          .where(eq(importItem.id, item.id)).run();
+        db.update(importItem).set({
+          status: "needs_review",
+          candidates: JSON.stringify(resolution.candidates),
+          unavailableProviders: outage,
+        }).where(eq(importItem.id, item.id)).run();
         stats.needsReview++;
+        if (outage) stats.degraded++;
+      } else if (outage) {
+        // Not a real miss — a provider was down. Leave it pending so a later run retries it.
+        db.update(importItem).set({
+          unavailableProviders: outage,
+          updatedAt: new Date().toISOString(),
+        }).where(eq(importItem.id, item.id)).run();
+        stats.requeued++;
       } else {
-        db.update(importItem).set({ status: "unresolved", error: resolution.error ?? null })
-          .where(eq(importItem.id, item.id)).run();
+        db.update(importItem).set({
+          status: "unresolved",
+          error: resolution.error ?? null,
+          unavailableProviders: null,
+        }).where(eq(importItem.id, item.id)).run();
         stats.unresolved++;
       }
     } catch (e) {
-      db.update(importItem).set({ status: "unresolved", error: String(e), updatedAt: new Date().toISOString() })
+      db.update(importItem).set({
+        status: "unresolved",
+        error: String(e),
+        unavailableProviders: null,
+        updatedAt: new Date().toISOString(),
+      })
         .where(eq(importItem.id, item.id)).run();
       stats.unresolved++;
     }
@@ -106,9 +132,11 @@ export function resolveItemWithCandidate(db: Db, itemId: number, candidate: Work
 }
 
 export function skipItem(db: Db, itemId: number): void {
-  db.update(importItem).set({ status: "skipped" }).where(eq(importItem.id, itemId)).run();
+  db.update(importItem).set({ status: "skipped", unavailableProviders: null }).where(eq(importItem.id, itemId)).run();
 }
 
 export function retryItem(db: Db, itemId: number): void {
-  db.update(importItem).set({ status: "pending", error: null }).where(eq(importItem.id, itemId)).run();
+  db.update(importItem)
+    .set({ status: "pending", error: null, unavailableProviders: null })
+    .where(eq(importItem.id, itemId)).run();
 }

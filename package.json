@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "0.117.1",
     "@react-router/fs-routes": "8.0.0",
     "@react-router/node": "8.0.0",
     "@react-router/serve": "8.0.0",

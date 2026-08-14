@@ -1,3 +1,5 @@
+import { isVisionModel, type VisionModel } from "./vision-pricing";
+
 export function databasePath(): string {
   return process.env.DATABASE_PATH ?? "data/app.db";
 }
@@ -19,4 +21,25 @@ export function passwordHash(): string {
 
 export function googleBooksApiKey(): string | undefined {
   return process.env.GOOGLE_BOOKS_API_KEY || undefined;
+}
+
+export function anthropicApiKey(): string | undefined {
+  return process.env.ANTHROPIC_API_KEY || undefined;
+}
+
+/**
+ * Falls back rather than throwing on an unrecognised value: a typo in an optional
+ * env var must not stop the whole app from starting.
+ */
+export function defaultVisionModel(): VisionModel {
+  const v = process.env.VISION_MODEL;
+  return v && isVisionModel(v) ? v : "claude-opus-5";
+}
+
+export function fixtureVision(): boolean {
+  return process.env.FIXTURE_VISION === "1";
+}
+
+export function scansDir(): string {
+  return process.env.SCANS_DIR || "data/scans";
 }

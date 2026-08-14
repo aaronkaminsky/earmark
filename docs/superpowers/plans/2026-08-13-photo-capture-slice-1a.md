@@ -1151,20 +1151,13 @@ Replace the body of the per-item `try` (currently `:70-100`) with:
           source: "sjpl", libraryStatus: "read",
         }, resolution.method);
         dup ? stats.duplicate++ : stats.auto++;
-      } else if (resolution.kind === "auto") {
-        // Photo batches never attach: a confident match is written as a single
-        // pre-selected candidate, and the user confirms it with a status.
+      } else if (resolution.kind === "auto" || resolution.kind === "needs_review") {
+        // Reaching `auto` here means a photo batch, which never attaches: a confident
+        // match becomes a single pre-selected candidate the user confirms with a status.
+        const candidates = resolution.kind === "auto" ? [resolution.candidate] : resolution.candidates;
         db.update(importItem).set({
           status: "needs_review",
-          candidates: JSON.stringify([resolution.candidate]),
-          unavailableProviders: outage,
-        }).where(eq(importItem.id, item.id)).run();
-        stats.needsReview++;
-        if (outage) stats.degraded++;
-      } else if (resolution.kind === "needs_review") {
-        db.update(importItem).set({
-          status: "needs_review",
-          candidates: JSON.stringify(resolution.candidates),
+          candidates: JSON.stringify(candidates),
           unavailableProviders: outage,
         }).where(eq(importItem.id, item.id)).run();
         stats.needsReview++;

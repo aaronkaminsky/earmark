@@ -45,3 +45,12 @@ test("seriesMergeUndo round-trips all fields", () => {
   expect(row.repointedFollowId).toBe(7);
   expect(row.deletedFollowStatus).toBeNull();
 });
+
+test("import_batch carries optional scan image metadata", () => {
+  const db = createTestDb();
+  const cols = db.$client.prepare("PRAGMA table_info(import_batch)").all() as { name: string }[];
+  const names = cols.map((c) => c.name);
+  expect(names).toContain("image_path");
+  expect(names).toContain("image_width");
+  expect(names).toContain("image_height");
+});

@@ -124,6 +124,9 @@ export const importBatch = sqliteTable("import_batch", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   source: text("source").notNull(),
   status: text("status", { enum: ["created", "processing", "done"] }).notNull().default("created"),
+  imagePath: text("image_path"),
+  imageWidth: integer("image_width"),
+  imageHeight: integer("image_height"),
   ...timestamps,
 });
 

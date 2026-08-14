@@ -1,3 +1,4 @@
+import type { ExtractedBook } from "../providers/vision.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
@@ -99,6 +100,42 @@ export async function resolveSjplRecord(
       kind: "auto", candidate: mergeSeriesFromRecord(exact, record.series), method: "title_author",
       unavailable: unavailable.list,
     };
+  }
+  if (candidates.length) {
+    return { kind: "needs_review", candidates: candidates.slice(0, 5), unavailable: unavailable.list };
+  }
+  return { kind: "unresolved", error: lastError, unavailable: unavailable.list };
+}
+
+/**
+ * Resolve one book read off a photograph. Much simpler than the SJPL path: a spine
+ * carries no ISBN, no `[videorecording]` marker, and none of SJPL's title grammar —
+ * only a title and, if it was legible, an author.
+ */
+export async function resolvePhotoRecord(
+  book: ExtractedBook,
+  providers: MetadataProvider[],
+): Promise<Resolution> {
+  const unavailable = new UnavailableProviders();
+  const title = book.title.trim();
+  if (!title) return { kind: "unresolved", error: "no title", unavailable: [] };
+  const author = book.authors[0] ? normalizeCreatorName(book.authors[0]) : undefined;
+
+  let lastError: string | undefined;
+  const candidates: WorkCandidate[] = [];
+  for (const p of providers) {
+    try {
+      candidates.push(...(await p.searchWorks({ title, author })));
+    } catch (e) {
+      lastError = String(e);
+      unavailable.record(e);
+    }
+  }
+
+  const key = matchKey(title, author);
+  const exact = candidates.find((c) => matchKey(c.title, c.authors[0]) === key);
+  if (exact) {
+    return { kind: "auto", candidate: exact, method: "title_author", unavailable: unavailable.list };
   }
   if (candidates.length) {
     return { kind: "needs_review", candidates: candidates.slice(0, 5), unavailable: unavailable.list };

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { detectMovie, resolveSjplRecord, type SjplRecord } from "../app/lib/resolve.server";
+import { detectMovie, resolvePhotoRecord, resolveSjplRecord, type SjplRecord } from "../app/lib/resolve.server";
 import { ProviderUnavailableError } from "../app/providers/http.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
@@ -118,4 +118,45 @@ test("a plain provider error is a failure but not an outage", async () => {
   const r = await resolveSjplRecord(rec({ title: "Dune", authors: ["Herbert, Frank."] }), [p]);
   expect(r.kind).toBe("unresolved");
   expect(r.unavailable).toEqual([]);
+});
+
+test("resolvePhotoRecord auto-matches an exact title and author", async () => {
+  const p = fake({ searchWorks: async () => [duneMessiah, dune] });
+  const r = await resolvePhotoRecord({ title: "Dune", authors: ["Frank Herbert"] }, [p]);
+  expect(r).toMatchObject({ kind: "auto", method: "title_author", candidate: { externalId: "W1" } });
+  expect(r.unavailable).toEqual([]);
+});
+
+test("resolvePhotoRecord sends near matches to review", async () => {
+  const p = fake({ searchWorks: async () => [duneMessiah] });
+  const r = await resolvePhotoRecord({ title: "Dune", authors: ["Frank Herbert"] }, [p]);
+  expect(r.kind).toBe("needs_review");
+});
+
+test("resolvePhotoRecord is unresolved when nothing comes back", async () => {
+  const p = fake({ searchWorks: async () => [] });
+  const r = await resolvePhotoRecord({ title: "A Book Nobody Stocks", authors: [] }, [p]);
+  expect(r.kind).toBe("unresolved");
+});
+
+test("resolvePhotoRecord searches on title alone when no author was legible", async () => {
+  const seen: unknown[] = [];
+  const p = fake({ searchWorks: async (q) => { seen.push(q); return [dune]; } });
+  await resolvePhotoRecord({ title: "Dune", authors: [] }, [p]);
+  expect(seen).toEqual([{ title: "Dune", author: undefined }]);
+});
+
+test("resolvePhotoRecord rejects a book with no usable title", async () => {
+  const r = await resolvePhotoRecord({ title: "   ", authors: [] }, [fake({})]);
+  expect(r).toMatchObject({ kind: "unresolved", error: "no title" });
+});
+
+test("resolvePhotoRecord reports an unavailable provider", async () => {
+  const down = fake({
+    name: "googlebooks",
+    searchWorks: async () => { throw new ProviderUnavailableError("googlebooks", 30_000, "cooling"); },
+  });
+  const r = await resolvePhotoRecord({ title: "Dune", authors: ["Frank Herbert"] }, [down]);
+  expect(r.kind).toBe("unresolved");
+  expect(r.unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 30_000 }]);
 });

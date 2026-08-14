@@ -1,0 +1,160 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { createTestDb } from "../app/db/client.server";
+import { consumptionEvent, importBatch, importItem, jobRun, libraryEntry } from "../app/db/schema";
+import { processBatch } from "../app/lib/import.server";
+import {
+  addScannedBooks, createBatchFromPhoto, recordVisionUsage, scanBatch, totalVisionSpend,
+} from "../app/lib/scan.server";
+import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
+
+beforeEach(() => {
+  process.env.SCANS_DIR = mkdtempSync(join(tmpdir(), "scans-"));
+});
+afterEach(() => {
+  delete process.env.SCANS_DIR;
+});
+
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const image = { bytes: jpeg, width: 2576, height: 1932 };
+
+const dune: WorkCandidate = {
+  provider: "fake", externalId: "S-DUNE", title: "Dune", authors: ["Frank Herbert"], isbns: [],
+};
+const provider: MetadataProvider = {
+  name: "fake",
+  async searchWorks({ title }) { return title === "Dune" ? [dune] : []; },
+  async lookupByIsbn() { return null; },
+};
+
+test("createBatchFromPhoto stores the image and one item per book", () => {
+  const db = createTestDb();
+  const { batchId, bookCount } = createBatchFromPhoto(db, [
+    { title: "Dune", authors: ["Frank Herbert"] },
+    { title: "Jhereg", authors: ["Steven Brust"] },
+  ], image);
+
+  expect(bookCount).toBe(2);
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
+  expect(batch.source).toBe("photo");
+  expect(batch.imageWidth).toBe(2576);
+  expect(batch.imageHeight).toBe(1932);
+  // Filename derives from the batch id, never from anything the user supplied.
+  expect(batch.imagePath).toBe(join(process.env.SCANS_DIR!, `${batchId}.jpg`));
+  expect(readFileSync(batch.imagePath!)).toEqual(jpeg);
+
+  const items = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(items).toHaveLength(2);
+  expect(JSON.parse(items[0].raw)).toEqual({ title: "Dune", authors: ["Frank Herbert"] });
+});
+
+test("createBatchFromPhoto refuses an empty extraction", () => {
+  const db = createTestDb();
+  expect(() => createBatchFromPhoto(db, [], image)).toThrow(/no books/);
+  expect(db.select().from(importBatch).all()).toHaveLength(0);
+});
+
+test("recordVisionUsage stores the price snapshot alongside the tokens", () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 4784, outputTokens: 1102 }, 14);
+  const [run] = db.select().from(jobRun).all();
+  expect(run.type).toBe("vision_scan");
+  expect(run.status).toBe("done");
+  expect(JSON.parse(run.summary!)).toEqual({
+    model: "claude-opus-5",
+    inputTokens: 4784,
+    outputTokens: 1102,
+    inputPricePerMTok: 5,
+    outputPricePerMTok: 25,
+    books: 14,
+  });
+});
+
+test("totalVisionSpend sums using each run's own recorded prices", () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  const total = totalVisionSpend(db);
+  expect(total.scans).toBe(2);
+  expect(total.usd).toBeCloseTo(6, 10); // $5 at Opus rates + $1 at Haiku rates
+  expect(total.since).not.toBeNull();
+});
+
+test("totalVisionSpend ignores an unparseable summary rather than throwing", () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  db.insert(jobRun).values({ type: "vision_scan", status: "done", summary: "{not json" }).run();
+  const total = totalVisionSpend(db);
+  expect(total.scans).toBe(1);
+  expect(total.usd).toBeCloseTo(5, 10);
+});
+
+test("totalVisionSpend is zero on a fresh database", () => {
+  const db = createTestDb();
+  expect(totalVisionSpend(db)).toEqual({ usd: 0, scans: 0, since: null });
+});
+
+test("scanBatch returns the batch with its items and parsed extraction", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);
+  await processBatch(db, batchId, [provider]);
+
+  const out = scanBatch(db, batchId)!;
+  expect(out.batch.imageWidth).toBe(2576);
+  expect(out.items).toHaveLength(1);
+  expect(out.items[0].book).toEqual({ title: "Dune", authors: ["Frank Herbert"] });
+  expect(out.items[0].candidates).toEqual([dune]);
+});
+
+test("scanBatch returns null for an unknown batch", () => {
+  const db = createTestDb();
+  expect(scanBatch(db, 999999)).toBeNull();
+});
+
+test("addScannedBooks applies the per-book status and records a vision event", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);
+  await processBatch(db, batchId, [provider]);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+
+  const added = addScannedBooks(db, batchId, [
+    { itemId: item.id, candidateIndex: 0, status: "want_to_read" },
+  ]);
+
+  expect(added).toBe(1);
+  const [entry] = db.select().from(libraryEntry).all();
+  expect(entry.status).toBe("want_to_read");
+  const [ev] = db.select().from(consumptionEvent).all();
+  expect(ev.source).toBe("vision");
+});
+
+test("addScannedBooks rejects an item from another batch and writes nothing", async () => {
+  const db = createTestDb();
+  const mine = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);
+  const theirs = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);
+  await processBatch(db, theirs.batchId, [provider]);
+  const [foreign] = db.select().from(importItem).where(eq(importItem.batchId, theirs.batchId)).all();
+
+  expect(() => addScannedBooks(db, mine.batchId, [
+    { itemId: foreign.id, candidateIndex: 0, status: "read" },
+  ])).toThrow(/batch/);
+  expect(db.select().from(libraryEntry).all()).toHaveLength(0);
+});
+
+test("addScannedBooks rejects a bad status and a bad candidate index", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);
+  await processBatch(db, batchId, [provider]);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+
+  expect(() => addScannedBooks(db, batchId, [
+    { itemId: item.id, candidateIndex: 0, status: "on_the_shelf" },
+  ])).toThrow(/status/);
+  expect(() => addScannedBooks(db, batchId, [
+    { itemId: item.id, candidateIndex: 7, status: "read" },
+  ])).toThrow(/candidate/);
+  expect(db.select().from(libraryEntry).all()).toHaveLength(0);
+});

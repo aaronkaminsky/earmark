@@ -163,6 +163,10 @@ export async function extractBooks(
     throw new VisionError("bad_response", "response was not valid JSON", { cause: e });
   }
 
+  if (typeof payload !== "object" || payload === null) {
+    throw new VisionError("bad_response", "response JSON was not an object");
+  }
+
   return {
     books: cleanBooks((payload as { books?: unknown }).books),
     usage: {

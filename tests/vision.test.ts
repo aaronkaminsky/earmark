@@ -90,6 +90,17 @@ test("extractBooks reports a malformed payload as bad_response", async () => {
   expect(err.kind).toBe("bad_response");
 });
 
+test("extractBooks reports valid JSON that is not an object as bad_response", async () => {
+  create.mockResolvedValue({
+    stop_reason: "end_turn",
+    content: [{ type: "text", text: "null" }],
+    usage: { input_tokens: 1, output_tokens: 1 },
+  });
+  const { extractBooks } = await import("../app/providers/vision.server");
+  const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string };
+  expect(err.kind).toBe("bad_response");
+});
+
 test("extractBooks drops entries with no usable title and coerces authors", async () => {
   create.mockResolvedValue(ok([
     { title: "Jhereg", authors: ["Steven Brust"] },

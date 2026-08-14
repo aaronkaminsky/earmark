@@ -10,6 +10,7 @@ import {
   addScannedBooks, createBatchFromPhoto, recordVisionUsage, scanBatch, totalVisionSpend,
 } from "../app/lib/scan.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
+import { PRICES } from "../app/lib/vision-pricing";
 
 beforeEach(() => {
   process.env.SCANS_DIR = mkdtempSync(join(tmpdir(), "scans-"));
@@ -77,10 +78,24 @@ test("totalVisionSpend sums using each run's own recorded prices", () => {
   const db = createTestDb();
   recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
   recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
-  const total = totalVisionSpend(db);
-  expect(total.scans).toBe(2);
-  expect(total.usd).toBeCloseTo(6, 10); // $5 at Opus rates + $1 at Haiku rates
-  expect(total.since).not.toBeNull();
+
+  // Mutate the live price table after recording, so a buggy implementation that priced
+  // from PRICES instead of the row's own snapshot would be caught: it would blend in
+  // these new rates instead of returning the total at the recorded rates.
+  const originalOpus = PRICES["claude-opus-5"];
+  const originalHaiku = PRICES["claude-haiku-4-5"];
+  try {
+    PRICES["claude-opus-5"] = { input: 999, output: 999 };
+    PRICES["claude-haiku-4-5"] = { input: 999, output: 999 };
+
+    const total = totalVisionSpend(db);
+    expect(total.scans).toBe(2);
+    expect(total.usd).toBeCloseTo(6, 10); // $5 at Opus rates + $1 at Haiku rates, unaffected by the mutation
+    expect(total.since).not.toBeNull();
+  } finally {
+    PRICES["claude-opus-5"] = originalOpus;
+    PRICES["claude-haiku-4-5"] = originalHaiku;
+  }
 });
 
 test("totalVisionSpend ignores an unparseable summary rather than throwing", () => {
@@ -89,6 +104,16 @@ test("totalVisionSpend ignores an unparseable summary rather than throwing", () 
   db.insert(jobRun).values({ type: "vision_scan", status: "done", summary: "{not json" }).run();
   const total = totalVisionSpend(db);
   expect(total.scans).toBe(1);
+  expect(total.usd).toBeCloseTo(5, 10);
+});
+
+test("totalVisionSpend ignores a structurally incomplete summary rather than emitting NaN", () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  db.insert(jobRun).values({ type: "vision_scan", status: "done", summary: "{}" }).run();
+  const total = totalVisionSpend(db);
+  expect(total.scans).toBe(1);
+  expect(Number.isFinite(total.usd)).toBe(true);
   expect(total.usd).toBeCloseTo(5, 10);
 });
 
@@ -157,4 +182,23 @@ test("addScannedBooks rejects a bad status and a bad candidate index", async () 
     { itemId: item.id, candidateIndex: 7, status: "read" },
   ])).toThrow(/candidate/);
   expect(db.select().from(libraryEntry).all()).toHaveLength(0);
+});
+
+test("addScannedBooks rolls back an earlier valid choice when a later one is rejected", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(db, [
+    { title: "Dune", authors: ["Frank Herbert"] },
+    { title: "Jhereg", authors: ["Steven Brust"] },
+  ], image);
+  await processBatch(db, batchId, [provider]);
+  const items = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  const [good, bad] = items;
+
+  expect(() => addScannedBooks(db, batchId, [
+    { itemId: good.id, candidateIndex: 0, status: "want_to_read" },
+    { itemId: bad.id, candidateIndex: 7, status: "read" },
+  ])).toThrow(/candidate/);
+
+  expect(db.select().from(libraryEntry).all()).toHaveLength(0);
+  expect(db.select().from(consumptionEvent).all()).toHaveLength(0);
 });

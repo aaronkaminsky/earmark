@@ -81,6 +81,8 @@ export function totalVisionSpend(db: Db): { usd: number; scans: number; since: s
      ORDER BY started_at, id`,
   ).all() as { summary: string; started_at: string }[];
 
+  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
   let usd = 0;
   let scans = 0;
   let since: string | null = null;
@@ -90,6 +92,9 @@ export function totalVisionSpend(db: Db): { usd: number; scans: number; since: s
       s = JSON.parse(row.summary) as VisionRunSummary;
     } catch {
       continue; // an unparseable summary is not worth failing the whole page over
+    }
+    if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
+      continue; // a structurally incomplete summary is skipped like an unparseable one
     }
     usd += actualCost(
       { inputTokens: s.inputTokens, outputTokens: s.outputTokens },

@@ -255,12 +255,21 @@ The first is a page state, not an error — it renders instead of the capture co
 
 ## Increments
 
-**Slice 1 — the loop.** Extraction module, pricing module, config, migration, `resolvePhotoRecord`,
-`processBatch` dispatch, `attachWork` parameterisation, both routes, the model picker, the estimate,
-the running total, and all six error states. Works for one cover or forty spines: a cover photograph
-is simply a batch of one. This is the large slice; if the implementation plan runs long it splits at
-the pipeline/UI seam, with cost tracking staying in the first half — scanning blind is precisely what
-this feature should not do.
+**Slice 1a — the scanning pipeline.** Extraction module, pricing module, config, migration,
+`resolvePhotoRecord`, `processBatch` source dispatch, `attachWork` parameterisation, and
+`scan.server.ts` including cost recording and the spend total. All six failure conditions are
+*classified* here — `extractBooks` rejects with a discriminated `VisionError`; the copy for each
+lives with the UI in 1b.
+
+This slice ships **no user-visible change**. That is the cost of splitting here, and it is worth
+paying: it puts the whole uncertain part — a new paid external dependency, structured-output
+parsing, refusal handling, price arithmetic — behind unit tests before any interface is built on
+top of it. It is mergeable and reviewable on its own; it simply has no route yet.
+
+**Slice 1b — the capture and review UI.** `/scan` and `/scan/:batchId`, the browser-side canvas
+resize, the model picker, the estimate range, the running total, per-book status selection, bulk
+add, the six error messages, the e2e spec, and the README note about photographs being sent to the
+Anthropic API. Works for one cover or forty spines: a cover photograph is simply a batch of one.
 
 **Slice 2 — per-book crops.** Bounding boxes requested in the extraction schema, validated against
 image bounds, and rendered as CSS-positioned crops beside each review row. Separate because boxes are

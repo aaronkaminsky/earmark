@@ -46,6 +46,40 @@ export function mergeSeriesFromRecord(candidate: WorkCandidate, series: string[]
   };
 }
 
+/**
+ * Searches every provider for `title`/`author`, folding failures into `unavailable`
+ * (an instance the caller owns, so an outage recorded here lands in the same list as
+ * any outage the caller recorded itself before calling in — e.g. an SJPL ISBN loop).
+ * Returns every candidate found plus, if one matches on `matchKey`, the exact hit.
+ * Callers decide what an exact match means for them; this only finds it.
+ */
+async function searchProviders(
+  title: string,
+  author: string | undefined,
+  providers: MetadataProvider[],
+  unavailable: UnavailableProviders,
+): Promise<{
+  candidates: WorkCandidate[];
+  exact: WorkCandidate | undefined;
+  lastError: string | undefined;
+}> {
+  let lastError: string | undefined;
+  const candidates: WorkCandidate[] = [];
+  for (const p of providers) {
+    try {
+      candidates.push(...(await p.searchWorks({ title, author })));
+    } catch (e) {
+      lastError = String(e);
+      unavailable.record(e);
+    }
+  }
+
+  const key = matchKey(title, author);
+  const exact = candidates.find((c) => matchKey(c.title, c.authors[0]) === key);
+
+  return { candidates, exact, lastError };
+}
+
 export async function resolveSjplRecord(
   record: SjplRecord,
   providers: MetadataProvider[],
@@ -83,26 +117,16 @@ export async function resolveSjplRecord(
   if (!title) return { kind: "unresolved", error: "no title", unavailable: unavailable.list };
   const author = record.authors[0] ? normalizeCreatorName(record.authors[0]) : undefined;
 
-  const candidates: WorkCandidate[] = [];
-  for (const p of providers) {
-    try {
-      candidates.push(...(await p.searchWorks({ title, author })));
-    } catch (e) {
-      lastError = String(e);
-      unavailable.record(e);
-    }
-  }
-
-  const key = matchKey(title, author);
-  const exact = candidates.find((c) => matchKey(c.title, c.authors[0]) === key);
-  if (exact) {
+  const found = await searchProviders(title, author, providers, unavailable);
+  if (found.lastError !== undefined) lastError = found.lastError;
+  if (found.exact) {
     return {
-      kind: "auto", candidate: mergeSeriesFromRecord(exact, record.series), method: "title_author",
+      kind: "auto", candidate: mergeSeriesFromRecord(found.exact, record.series), method: "title_author",
       unavailable: unavailable.list,
     };
   }
-  if (candidates.length) {
-    return { kind: "needs_review", candidates: candidates.slice(0, 5), unavailable: unavailable.list };
+  if (found.candidates.length) {
+    return { kind: "needs_review", candidates: found.candidates.slice(0, 5), unavailable: unavailable.list };
   }
   return { kind: "unresolved", error: lastError, unavailable: unavailable.list };
 }
@@ -121,24 +145,12 @@ export async function resolvePhotoRecord(
   if (!title) return { kind: "unresolved", error: "no title", unavailable: [] };
   const author = book.authors[0] ? normalizeCreatorName(book.authors[0]) : undefined;
 
-  let lastError: string | undefined;
-  const candidates: WorkCandidate[] = [];
-  for (const p of providers) {
-    try {
-      candidates.push(...(await p.searchWorks({ title, author })));
-    } catch (e) {
-      lastError = String(e);
-      unavailable.record(e);
-    }
+  const found = await searchProviders(title, author, providers, unavailable);
+  if (found.exact) {
+    return { kind: "auto", candidate: found.exact, method: "title_author", unavailable: unavailable.list };
   }
-
-  const key = matchKey(title, author);
-  const exact = candidates.find((c) => matchKey(c.title, c.authors[0]) === key);
-  if (exact) {
-    return { kind: "auto", candidate: exact, method: "title_author", unavailable: unavailable.list };
+  if (found.candidates.length) {
+    return { kind: "needs_review", candidates: found.candidates.slice(0, 5), unavailable: unavailable.list };
   }
-  if (candidates.length) {
-    return { kind: "needs_review", candidates: candidates.slice(0, 5), unavailable: unavailable.list };
-  }
-  return { kind: "unresolved", error: lastError, unavailable: unavailable.list };
+  return { kind: "unresolved", error: found.lastError, unavailable: unavailable.list };
 }

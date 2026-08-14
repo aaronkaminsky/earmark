@@ -31,6 +31,20 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ## Backlog
 
+### Add books by photograph
+
+Designed in `docs/superpowers/specs/2026-08-13-photo-book-capture-design.md`. A photo becomes an
+import batch: extracted books resolve against the existing providers and are reviewed before
+anything enters the library. Introduces a paid dependency (the Anthropic API) — photos are sent
+there, and a scan costs single-digit cents.
+
+- **Slice 1 — the scanning loop.** `/scan` capture page (file input with `capture="environment"`, so no TLS needed on the LAN), browser-side resize to 2576px, vision extraction with structured output, `resolvePhotoRecord`, batch review at `/scan/:batchId` with per-book status, bulk add. Includes the model picker (env default + per-scan override), the cost estimate and running total, and the six API-configuration error states. Works for one cover or forty spines.
+- **Slice 2 — per-book crops.** Request a bounding box per spine, validate it against the image bounds, and render a CSS crop beside each review row. Split out because boxes are the least reliable part of the extraction and shouldn't gate the feature.
+- **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
+- **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library) and deliberately not part of the vision work.
+
+### Other
+
 - Add a way to add or edit a book's cover image
 - Import and Export are lower priority — move them to the right side of their toolbar, or under an admin/overflow menu
 - Allow suggested follows to be collapsed or temporarily hidden when not wanted

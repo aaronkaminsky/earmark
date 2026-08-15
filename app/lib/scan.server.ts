@@ -6,17 +6,9 @@ import { importBatch, importItem, jobRun } from "../db/schema";
 import type { ExtractedBook, VisionUsage } from "../providers/vision.server";
 import type { WorkCandidate } from "../providers/types";
 import { scansDir } from "./config.server";
+import { isLibraryStatus } from "./library-status";
 import { resolveItemWithCandidate, type LibraryStatus } from "./import.server";
 import { actualCost, PRICES } from "./vision-pricing";
-
-const LIBRARY_STATUSES = [
-  "want_to_read", "in_progress", "read", "abandoned", "excluded",
-] as const satisfies readonly LibraryStatus[];
-
-/** Same shape as FOLLOW_STATUSES's guard in _app.series_.$id.tsx. */
-function isLibraryStatus(v: string): v is LibraryStatus {
-  return (LIBRARY_STATUSES as readonly string[]).includes(v);
-}
 
 /**
  * What a scan cost. The per-MTok prices are stored alongside the token counts on

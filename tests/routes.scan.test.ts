@@ -1,5 +1,20 @@
 import bcrypt from "bcryptjs";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { Extraction } from "../app/providers/vision.server";
+
+/** vi.mock factories are hoisted above imports, so the holder must be too. */
+const vision = vi.hoisted(() => ({ impl: null as null | (() => Promise<Extraction>) }));
+
+vi.mock("../app/providers/vision.server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../app/providers/vision.server")>();
+  return {
+    ...actual,
+    extractBooks: (
+      image: Parameters<typeof actual.extractBooks>[0],
+      opts: Parameters<typeof actual.extractBooks>[1],
+    ) => (vision.impl ? vision.impl() : actual.extractBooks(image, opts)),
+  };
+});
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -9,6 +24,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  vision.impl = null;
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.FIXTURE_VISION;
   delete process.env.VISION_MODEL;
@@ -83,4 +99,191 @@ test("loader requires a session", async () => {
   }
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(302);
+});
+
+function scanForm(over: Record<string, string> = {}) {
+  const form = new FormData();
+  form.set("image", new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], "s.jpg", { type: "image/jpeg" }));
+  form.set("width", "2576");
+  form.set("height", "1932");
+  form.set("model", "claude-sonnet-5");
+  form.set("status", "read");
+  for (const [k, v] of Object.entries(over)) form.set(k, v);
+  return form;
+}
+
+test("action rejects a model outside the allowlist", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { action } = await import("../app/routes/_app.scan");
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", {
+      method: "POST", body: scanForm({ model: "gpt-4o" }),
+    }),
+  });
+  expect(res).toMatchObject({ error: expect.stringContaining("model") });
+});
+
+test("action rejects an oversized photo", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { action } = await import("../app/routes/_app.scan");
+  const form = scanForm();
+  form.set(
+    "image",
+    new File([Buffer.alloc(9 * 1024 * 1024)], "big.jpg", { type: "image/jpeg" }),
+  );
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", { method: "POST", body: form }),
+  });
+  expect(res).toMatchObject({ error: expect.stringContaining("too large") });
+});
+
+test("action rejects an oversized body before parsing it", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { createSessionCookie } = await import("../app/lib/auth.server");
+  const { action } = await import("../app/routes/_app.scan");
+  const cookie = (await createSessionCookie("pw"))!;
+
+  // `content-length` is a forbidden header name, so a real Request will not carry a
+  // hand-set one — the guard is exercised through the minimal shape the action uses.
+  let parsed = false;
+  const request = {
+    headers: new Headers({ Cookie: cookie, "content-length": String(9 * 1024 * 1024) }),
+    formData: async () => {
+      parsed = true;
+      return scanForm();
+    },
+  };
+
+  const res: any = await (action as any)({ request });
+  expect(res).toMatchObject({ error: expect.stringContaining("too large") });
+  expect(parsed).toBe(false);
+});
+
+test("action rejects a non-image upload", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { action } = await import("../app/routes/_app.scan");
+  const form = scanForm();
+  form.set("image", new File([Buffer.from("nope")], "s.txt", { type: "text/plain" }));
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", { method: "POST", body: form }),
+  });
+  expect(res).toMatchObject({ error: expect.stringContaining("image") });
+});
+
+test("action rejects missing dimensions", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { action } = await import("../app/routes/_app.scan");
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", {
+      method: "POST", body: scanForm({ width: "0" }),
+    }),
+  });
+  expect(res).toMatchObject({ error: expect.stringContaining("dimensions") });
+});
+
+test("action stages a batch and redirects carrying the status", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { action } = await import("../app/routes/_app.scan");
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch } = await import("../app/db/schema");
+  const { scanCost } = await import("../app/lib/scan.server");
+
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", {
+      method: "POST", body: scanForm({ status: "want_to_read" }),
+    }),
+  });
+
+  expect(res.status).toBe(302);
+  const location = res.headers.get("Location") as string;
+  expect(location).toMatch(/^\/scan\/\d+\?status=want_to_read$/);
+
+  const batchId = Number(location.split("/")[2].split("?")[0]);
+  const [batch] = getDb().select().from(importBatch).all();
+  expect(batch.source).toBe("photo");
+  expect(batch.imageWidth).toBe(2576);
+  expect(batch.imageHeight).toBe(1932);
+  // the run was recorded against the batch, so the review page can price it
+  expect(scanCost(getDb(), batchId)).toBeGreaterThan(0);
+});
+
+test("action falls back to read for a status outside the allowlist", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { action } = await import("../app/routes/_app.scan");
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", {
+      method: "POST", body: scanForm({ status: "devoured" }),
+    }),
+  });
+  expect(res.headers.get("Location")).toMatch(/\?status=read$/);
+});
+
+test("zero books creates no batch but still records the spend", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch } = await import("../app/db/schema");
+  const { totalVisionSpend } = await import("../app/lib/scan.server");
+  const { action } = await import("../app/routes/_app.scan");
+
+  vision.impl = async () => ({
+    books: [],
+    usage: { model: "claude-sonnet-5", inputTokens: 4784, outputTokens: 100 },
+  });
+
+  const before = getDb().select().from(importBatch).all().length;
+  const spendBefore = totalVisionSpend(getDb()).usd;
+
+  const res: any = await (action as any)({
+    request: await authedRequest("http://x/scan", { method: "POST", body: scanForm() }),
+  });
+
+  expect(res).toMatchObject({ empty: true });
+  expect(getDb().select().from(importBatch).all()).toHaveLength(before);
+  expect(totalVisionSpend(getDb()).usd).toBeGreaterThan(spendBefore);
+});
+
+test("each vision failure renders its own copy", async () => {
+  const { VisionError } = await import("../app/providers/vision.server");
+  const { action } = await import("../app/routes/_app.scan");
+  process.env.FIXTURE_VISION = "1";
+
+  const seen = new Set<string>();
+  const kinds = [
+    "not_configured", "key_rejected", "billing", "rate_limited", "overloaded",
+    "unreachable", "refused", "truncated", "bad_response",
+  ] as const;
+
+  for (const kind of kinds) {
+    vision.impl = async () => {
+      throw new VisionError(kind, "boom");
+    };
+    const res: any = await (action as any)({
+      request: await authedRequest("http://x/scan", { method: "POST", body: scanForm() }),
+    });
+    expect(res.error, kind).toEqual(expect.any(String));
+    expect(res.error.length, kind).toBeGreaterThan(10);
+    seen.add(res.error);
+  }
+  // nine kinds, nine distinct messages — no copy shared between two conditions
+  expect(seen.size).toBe(kinds.length);
+});
+
+test("a charged failure still records its usage", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { getDb } = await import("../app/db/client.server");
+  const { totalVisionSpend } = await import("../app/lib/scan.server");
+  const { VisionError } = await import("../app/providers/vision.server");
+  const { action } = await import("../app/routes/_app.scan");
+
+  vision.impl = async () => {
+    throw new VisionError("truncated", "cut off", {
+      usage: { model: "claude-opus-5", inputTokens: 4784, outputTokens: 4096 },
+    });
+  };
+
+  const before = totalVisionSpend(getDb()).usd;
+  await (action as any)({
+    request: await authedRequest("http://x/scan", { method: "POST", body: scanForm() }),
+  });
+  expect(totalVisionSpend(getDb()).usd).toBeGreaterThan(before);
 });

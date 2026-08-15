@@ -71,12 +71,29 @@ test("extractBooks sends the server-side fallback only for claude-opus-5", async
   expect(sonnetParams).not.toHaveProperty("betas");
 });
 
+test("extractBooks omits effort for claude-haiku-4-5 but sends it for claude-sonnet-5", async () => {
+  create.mockResolvedValue(ok([], undefined, "claude-haiku-4-5"));
+  const { extractBooks } = await import("../app/providers/vision.server");
+
+  await extractBooks(image, { model: "claude-haiku-4-5" });
+  const haikuParams = create.mock.calls[0][0];
+  expect(haikuParams.output_config).toHaveProperty("format");
+  expect(haikuParams.output_config).not.toHaveProperty("effort");
+
+  create.mockResolvedValue(ok([], undefined, "claude-sonnet-5"));
+  await extractBooks(image, { model: "claude-sonnet-5" });
+  const sonnetParams = create.mock.calls[1][0];
+  expect(sonnetParams.output_config).toHaveProperty("format");
+  expect(sonnetParams.output_config).toHaveProperty("effort", "low");
+});
+
 test("extractBooks rejects with not_configured before calling the API", async () => {
   delete process.env.ANTHROPIC_API_KEY;
   const { extractBooks, VisionError } = await import("../app/providers/vision.server");
   const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as InstanceType<typeof VisionError>;
   expect(err.kind).toBe("not_configured");
   expect(create).not.toHaveBeenCalled();
+  expect(err.usage).toBeUndefined();
 });
 
 test("extractBooks maps each API failure to its own kind", async () => {
@@ -105,9 +122,14 @@ test("extractBooks reports a truncated response with actionable guidance", async
     model: "claude-opus-5",
   });
   const { extractBooks } = await import("../app/providers/vision.server");
-  const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string; message: string };
+  const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as {
+    kind: string;
+    message: string;
+    usage?: { model?: string; inputTokens: number; outputTokens: number };
+  };
   expect(err.kind).toBe("truncated");
   expect(err.message).toMatch(/narrower section/);
+  expect(err.usage).toEqual({ model: "claude-opus-5", inputTokens: 4784, outputTokens: 4096 });
 });
 
 test("extractBooks reports a response with no text block as bad_response", async () => {
@@ -123,14 +145,20 @@ test("extractBooks reports a response with no text block as bad_response", async
 });
 
 test("extractBooks reports a refusal rather than an empty result", async () => {
-  create.mockResolvedValue({ stop_reason: "refusal", content: [], usage: { input_tokens: 0, output_tokens: 0 } });
+  create.mockResolvedValue({
+    stop_reason: "refusal", content: [], usage: { input_tokens: 0, output_tokens: 0 },
+    model: "claude-opus-5",
+  });
   const { extractBooks } = await import("../app/providers/vision.server");
   const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string };
   expect(err.kind).toBe("refused");
 });
 
 test("extractBooks reports a malformed payload as bad_response", async () => {
-  create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: "not json" }], usage: { input_tokens: 1, output_tokens: 1 } });
+  create.mockResolvedValue({
+    stop_reason: "end_turn", content: [{ type: "text", text: "not json" }], usage: { input_tokens: 1, output_tokens: 1 },
+    model: "claude-opus-5",
+  });
   const { extractBooks } = await import("../app/providers/vision.server");
   const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string };
   expect(err.kind).toBe("bad_response");
@@ -141,6 +169,7 @@ test("extractBooks reports valid JSON that is not an object as bad_response", as
     stop_reason: "end_turn",
     content: [{ type: "text", text: "null" }],
     usage: { input_tokens: 1, output_tokens: 1 },
+    model: "claude-opus-5",
   });
   const { extractBooks } = await import("../app/providers/vision.server");
   const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string };

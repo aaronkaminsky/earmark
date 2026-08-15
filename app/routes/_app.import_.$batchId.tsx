@@ -65,7 +65,13 @@ export async function action({ request, params }: Route.ActionArgs) {
   const intent = String(form.get("intent"));
   const itemId = Number(form.get("itemId"));
   if (intent === "resolve") {
-    const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
+    // Same guard as the loader: a POST runs the action first, so the loader's photo-batch
+    // 404 never executes on the way in. Scope the item lookup to the batch named in the
+    // URL too, or an item from any batch could be resolved through any batch's URL.
+    const [batch] = db.select().from(importBatch).where(eq(importBatch.id, Number(params.batchId))).all();
+    if (batch?.source === "photo") throw new Response("not found", { status: 404 });
+    const [item] = db.select().from(importItem)
+      .where(and(eq(importItem.id, itemId), eq(importItem.batchId, Number(params.batchId)))).all();
     if (!item) throw new Response("item not found", { status: 404 });
     const candidates = JSON.parse(item.candidates ?? "[]") as WorkCandidate[];
     const rawCandidateIndex = form.get("candidateIndex");

@@ -166,13 +166,21 @@ export async function extractBooks(
     ? { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const }
     : {};
 
+  // output_config.effort errors on claude-haiku-4-5 — it's supported on the Opus/Sonnet
+  // 5 tier, not Haiku. `format` is still required for all three models: structured
+  // outputs are supported on Haiku 4.5 too, and the JSON schema is what makes the
+  // response parseable.
+  const effortParams = opts.model === "claude-opus-5" || opts.model === "claude-sonnet-5"
+    ? { effort: "low" as const }
+    : {};
+
   let res;
   try {
     res = await client.beta.messages.create({
       model: opts.model,
       max_tokens: 4096,
       ...fallbackParams,
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
+      output_config: { ...effortParams, format: { type: "json_schema", schema: SCHEMA } },
       system: SYSTEM,
       messages: [{
         role: "user",

@@ -167,6 +167,73 @@ test("the /import loader excludes photo batches but keeps SJPL ones", async () =
   expect(ids).not.toContain(photoBatch.id);
 });
 
+test("resolving against a photo batch 404s and writes no library_entry row", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch, importItem, libraryEntry } = await import("../app/db/schema");
+  const [photoBatch] = getDb().insert(importBatch).values({ source: "photo" }).returning().all();
+  const candidate = {
+    provider: "sjpl", externalId: "1", title: "Some Book", authors: ["Someone"], isbns: [],
+  };
+  const [item] = getDb().insert(importItem).values({
+    batchId: photoBatch.id, raw: "{}", status: "needs_review", candidates: JSON.stringify([candidate]),
+  }).returning().all();
+  const before = getDb().select().from(libraryEntry).all().length;
+
+  const { action } = await import("../app/routes/_app.import_.$batchId");
+  const form = new FormData();
+  form.set("intent", "resolve");
+  form.set("itemId", String(item.id));
+  form.set("candidateIndex", "0");
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/import/${photoBatch.id}`, { method: "POST", body: form }),
+      params: { batchId: String(photoBatch.id) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+  expect(getDb().select().from(libraryEntry).all()).toHaveLength(before);
+});
+
+test("resolving an item through a different batch's URL 404s and writes no library_entry row", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem, libraryEntry } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const { batchId: ownerBatchId } = createBatchFromJsonl(db, '{"title":"Owner Book.","authors":[],"isbns":[],"series":[]}');
+  const { batchId: otherBatchId } = createBatchFromJsonl(db, '{"title":"Other Book.","authors":[],"isbns":[],"series":[]}');
+  const candidate = {
+    provider: "sjpl", externalId: "1", title: "Owner Book", authors: ["Someone"], isbns: [],
+  };
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, ownerBatchId)).all();
+  db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify([candidate]) })
+    .where(eq(importItem.id, item.id)).run();
+  const before = db.select().from(libraryEntry).all().length;
+
+  const { action } = await import("../app/routes/_app.import_.$batchId");
+  const form = new FormData();
+  form.set("intent", "resolve");
+  form.set("itemId", String(item.id));
+  form.set("candidateIndex", "0");
+  let caught: any;
+  try {
+    await (action as any)({
+      // itemId belongs to ownerBatchId, but the URL/params name otherBatchId
+      request: await authedRequest(`http://x/import/${otherBatchId}`, { method: "POST", body: form }),
+      params: { batchId: String(otherBatchId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+  expect(db.select().from(libraryEntry).all()).toHaveLength(before);
+});
+
 test("loading /import/:batchId for a photo batch 404s", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { importBatch } = await import("../app/db/schema");

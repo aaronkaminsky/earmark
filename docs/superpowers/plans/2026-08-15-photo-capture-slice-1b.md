@@ -2132,8 +2132,7 @@ test("retry refuses an item from another batch", async () => {
   db.update(importItem).set({ status: "unresolved" }).where(eq(importItem.id, foreign.id)).run();
 
   const form = new FormData();
-  form.set("intent", "retry");
-  form.set("itemId", String(foreign.id));
+  form.set("retryItemId", String(foreign.id));
 
   let caught: any;
   try {
@@ -2149,6 +2148,30 @@ test("retry refuses an item from another batch", async () => {
 
   const [after] = db.select().from(importItem).where(eq(importItem.id, foreign.id)).all();
   expect(after.status).toBe("unresolved");
+});
+
+test("retry requeues an item in this batch and reprocesses it", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { batchId, items } = await fixture();
+  const { action } = await import("../app/routes/_app.scan_.$batchId");
+  const db = getDb();
+
+  db.update(importItem).set({ unavailableProviders: JSON.stringify(["openlibrary"]) })
+    .where(eq(importItem.id, items[3].id)).run();
+
+  const form = new FormData();
+  form.set("retryItemId", String(items[3].id));
+
+  const res: any = await (action as any)({
+    request: await authedRequest(`http://x/scan/${batchId}`, { method: "POST", body: form }),
+    params: { batchId: String(batchId) },
+  });
+
+  expect(res).toBeNull();
+  // processBatch ran again: the item is no longer sitting on its stale outage record
+  const [after] = db.select().from(importItem).where(eq(importItem.id, items[3].id)).all();
+  expect(after.status).not.toBe("pending");
 });
 
 test("an unknown intent 400s", async () => {
@@ -2224,6 +2247,21 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (!scanBatch(db, batchId)) throw new Response("not found", { status: 404 });
 
   const form = await request.formData();
+
+  // Retry is a submit button inside the same form as Add — a button carries one
+  // name/value pair, so the item id travels as the value under its own name rather
+  // than as a second field. Its presence is the intent.
+  const retryRaw = form.get("retryItemId");
+  if (retryRaw !== null) {
+    const itemId = Number(retryRaw);
+    const [item] = db.select().from(importItem)
+      .where(and(eq(importItem.id, itemId), eq(importItem.batchId, batchId))).all();
+    if (!item) throw new Response("item not found", { status: 404 });
+    retryItem(db, item.id);
+    await processBatch(db, batchId, getProviders(db));
+    return null;
+  }
+
   const intent = String(form.get("intent"));
 
   if (intent === "add") {
@@ -2251,16 +2289,6 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
   }
 
-  if (intent === "retry") {
-    const itemId = Number(form.get("itemId"));
-    const [item] = db.select().from(importItem)
-      .where(and(eq(importItem.id, itemId), eq(importItem.batchId, batchId))).all();
-    if (!item) throw new Response("item not found", { status: 404 });
-    retryItem(db, item.id);
-    await processBatch(db, batchId, getProviders(db));
-    return null;
-  }
-
   throw new Response("bad intent", { status: 400 });
 }
 ```
@@ -2268,7 +2296,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 - [ ] **Step 4: Run the tests**
 
 Run: `npm run typecheck && npx vitest run tests/routes.scan-batch.test.ts`
-Expected: 16 tests PASS.
+Expected: 17 tests PASS.
 
 - [ ] **Step 5: Commit**
 
@@ -2337,8 +2365,6 @@ export default function ScanBatchPage() {
       ) : null}
 
       <Form method="post">
-        <input type="hidden" name="intent" value="add" />
-
         {groups.map((group) => {
           if (!group.items.length) return null;
           return (
@@ -2403,9 +2429,21 @@ export default function ScanBatchPage() {
                                 Search for it
                               </Link>
                               {item.unavailable.length ? (
-                                <span className="text-xs text-amber-600 dark:text-amber-400">
-                                  {providerLabels(item.unavailable)} unavailable during the run
-                                </span>
+                                <>
+                                  <span className="text-xs text-amber-600 dark:text-amber-400">
+                                    {providerLabels(item.unavailable)} unavailable during the run
+                                  </span>
+                                  {/* Only offered here: retrying a clean miss misses identically. */}
+                                  <Button
+                                    type="submit"
+                                    name="retryItemId"
+                                    value={item.id}
+                                    variant="secondary"
+                                    size="sm"
+                                  >
+                                    Retry
+                                  </Button>
+                                </>
                               ) : null}
                             </div>
                           ) : null}
@@ -2450,7 +2488,7 @@ export default function ScanBatchPage() {
               {cost !== null ? `This scan cost ${formatUsd(cost)}. ` : ""}
               {formatUsd(spend.usd)} across {spend.scans} scan{spend.scans === 1 ? "" : "s"}.
             </span>
-            <Button type="submit">Add books</Button>
+            <Button type="submit" name="intent" value="add">Add books</Button>
           </div>
         ) : null}
       </Form>
@@ -2467,7 +2505,7 @@ export default function ScanBatchPage() {
 
 Note the hidden `candidate.<id>` for single-candidate rows: `addScannedBooks` needs an index for every checked row, and a row with one candidate has no radio to supply it.
 
-The retry intent is wired in the action and reachable by a form post; no button renders for it in this slice, because a photo batch only requeues when a provider is down mid-scan and the "Search for it" link already covers the common case. Leave the action branch — it is tested, and Slice 2's crops page will want it.
+Both submit buttons live in the one form and discriminate by name: *Add books* posts `intent=add`, a *Retry* button posts `retryItemId=<id>`. That is why there is no hidden `intent` input — a hidden field would win over the Retry button's own name and every retry would submit as an add.
 
 - [ ] **Step 2: Typecheck and build**
 

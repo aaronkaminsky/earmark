@@ -98,6 +98,33 @@ test("totalVisionSpend sums using each run's own recorded prices", () => {
   }
 });
 
+test("recordVisionUsage stores an off-allowlist served model honestly, with no price snapshot", () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { servedBy: "claude-opus-4-1", inputTokens: 500, outputTokens: 90 }, 3);
+  const [run] = db.select().from(jobRun).all();
+  expect(JSON.parse(run.summary!)).toEqual({
+    model: "claude-opus-4-1",
+    inputTokens: 500,
+    outputTokens: 90,
+    books: 3,
+  });
+});
+
+test("totalVisionSpend skips a run served by an off-allowlist model without corrupting the total", () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  // A server-side fallback that landed on a model outside PRICES: recordVisionUsage stores
+  // it with model set from servedBy and no price fields, so this exercises the same
+  // structural-incompleteness guard as the "{}" case above, via the real recording path.
+  recordVisionUsage(db, { servedBy: "claude-opus-4-1", inputTokens: 1_000_000, outputTokens: 1_000_000 }, 1);
+  recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+
+  const total = totalVisionSpend(db);
+  expect(total.scans).toBe(2); // the off-allowlist run is skipped, not counted
+  expect(Number.isFinite(total.usd)).toBe(true);
+  expect(total.usd).toBeCloseTo(6, 10); // $5 at Opus rates + $1 at Haiku rates only
+});
+
 test("totalVisionSpend ignores an unparseable summary rather than throwing", () => {
   const db = createTestDb();
   recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);

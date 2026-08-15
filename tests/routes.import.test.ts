@@ -148,6 +148,45 @@ test("the batch loader summarises an outage and retry_degraded clears it", async
   expect(after.workId).not.toBeNull();
 });
 
+test("the /import loader excludes photo batches but keeps SJPL ones", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const db = getDb();
+  const { batchId: sjplBatchId } = createBatchFromJsonl(
+    db,
+    '{"title":"Sjpl Book.","authors":[],"isbns":[],"series":[]}',
+  );
+  const [photoBatch] = db.insert(importBatch).values({ source: "photo" }).returning().all();
+
+  const { loader } = await import("../app/routes/_app.import");
+  const data = await (loader as any)({ request: await authedRequest("http://x/import") });
+
+  const ids = data.batches.map((b: any) => b.id);
+  expect(ids).toContain(sjplBatchId);
+  expect(ids).not.toContain(photoBatch.id);
+});
+
+test("loading /import/:batchId for a photo batch 404s", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch } = await import("../app/db/schema");
+  const db = getDb();
+  const [photoBatch] = db.insert(importBatch).values({ source: "photo" }).returning().all();
+
+  const { loader } = await import("../app/routes/_app.import_.$batchId");
+  let caught: any;
+  try {
+    await (loader as any)({
+      request: await authedRequest(`http://x/import/${photoBatch.id}`),
+      params: { batchId: String(photoBatch.id) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+});
+
 test("the batch loader reports no outage when nothing is flagged", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { createBatchFromJsonl } = await import("../app/lib/import.server");

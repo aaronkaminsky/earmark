@@ -5,7 +5,7 @@ import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { PageHeader } from "../components/PageHeader";
 import { getDb } from "../db/client.server";
-import { importItem } from "../db/schema";
+import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, resolveItemWithCandidate, retryItem, skipItem } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
@@ -16,6 +16,11 @@ import { parseSjplTitle } from "../lib/normalize";
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
+  // Photo batches belong to Slice 1b's /scan review path, not this SJPL one: its
+  // resolve intent defaults to source "sjpl" / status "read", which would misrecord
+  // an owned-but-unread book as read from library history.
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, Number(params.batchId))).all();
+  if (batch?.source === "photo") throw new Response("not found", { status: 404 });
   const items = db.select().from(importItem)
     .where(eq(importItem.batchId, Number(params.batchId))).all()
     .map((i) => {

@@ -1,10 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropicApiKey, fixtureVision } from "../lib/config.server";
-import type { VisionModel } from "../lib/vision-pricing";
+import { isVisionModel, type VisionModel } from "../lib/vision-pricing";
 
 export type ExtractedBook = { title: string; authors: string[] };
 export type ImageMediaType = "image/jpeg" | "image/png" | "image/gif" | "image/webp";
-export type VisionUsage = { model: VisionModel; inputTokens: number; outputTokens: number };
+/**
+ * `model` is whichever model actually served the response — usually the one
+ * requested, but a server-side fallback (Opus 5 only, see extractBooks) can serve
+ * from a different model. When that served model isn't one of ours to price,
+ * `model` is undefined and `servedBy` carries its name for the record.
+ */
+export type VisionUsage =
+  | { model: VisionModel; servedBy?: undefined; inputTokens: number; outputTokens: number }
+  | { model?: undefined; servedBy: string; inputTokens: number; outputTokens: number };
 export type Extraction = { books: ExtractedBook[]; usage: VisionUsage };
 
 export type VisionErrorKind =
@@ -15,6 +23,7 @@ export type VisionErrorKind =
   | "overloaded"
   | "unreachable"
   | "refused"
+  | "truncated"
   | "bad_response";
 
 /**
@@ -23,10 +32,16 @@ export type VisionErrorKind =
  * whereas this means there is no result at all.
  */
 export class VisionError extends Error {
-  constructor(readonly kind: VisionErrorKind, message: string, opts?: { cause: unknown }) {
-    super(message, opts);
+  constructor(
+    readonly kind: VisionErrorKind,
+    message: string,
+    opts?: { cause?: unknown; usage?: VisionUsage },
+  ) {
+    super(message, opts?.cause !== undefined ? { cause: opts.cause } : undefined);
     this.name = "VisionError";
+    this.usage = opts?.usage;
   }
+  readonly usage?: VisionUsage;
 }
 
 /** Guards cost and the review list against a pathological response. */
@@ -108,6 +123,22 @@ const FIXTURE_BOOKS: ExtractedBook[] = [
   { title: "A Book Nobody Stocks", authors: ["Nobody At All"] },
 ];
 
+/**
+ * Attributes usage to whichever model actually served the response — usually the
+ * one requested, but a server-side fallback (Opus 5 only) can serve from a
+ * different model. A served model outside our allowlist has no price to attach.
+ */
+function usageFrom(res: {
+  model: string;
+  usage: { input_tokens: number; output_tokens: number };
+}): VisionUsage {
+  const inputTokens = res.usage.input_tokens;
+  const outputTokens = res.usage.output_tokens;
+  return isVisionModel(res.model)
+    ? { model: res.model, inputTokens, outputTokens }
+    : { servedBy: res.model, inputTokens, outputTokens };
+}
+
 export async function extractBooks(
   image: { data: string; mediaType: ImageMediaType },
   opts: { model: VisionModel },
@@ -126,13 +157,21 @@ export async function extractBooks(
 
   const client = new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 1 });
 
+  // Server-side refusal fallback is specified around Opus-tier models, and the
+  // requested model must have the fallback in its allowed_fallback_models. There is
+  // no documented fallback routing for claude-sonnet-5 or claude-haiku-4-5, so these
+  // params are sent only for Opus 5 rather than risk a 400 that would misread as a
+  // generic bad_response.
+  const fallbackParams = opts.model === "claude-opus-5"
+    ? { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const }
+    : {};
+
   let res;
   try {
     res = await client.beta.messages.create({
       model: opts.model,
       max_tokens: 4096,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      ...fallbackParams,
       output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
       system: SYSTEM,
       messages: [{
@@ -147,32 +186,38 @@ export async function extractBooks(
     throw classify(e);
   }
 
+  const usage = usageFrom(res);
+
   if (res.stop_reason === "refusal") {
-    throw new VisionError("refused", "the request was declined");
+    throw new VisionError("refused", "the request was declined", { usage });
+  }
+
+  if (res.stop_reason === "max_tokens") {
+    throw new VisionError(
+      "truncated",
+      "the response was cut off before it finished; photograph a narrower section of shelf and try again",
+      { usage },
+    );
   }
 
   const text = res.content.find((b) => b.type === "text");
   if (!text || text.type !== "text") {
-    throw new VisionError("bad_response", "no text block in the response");
+    throw new VisionError("bad_response", "no text block in the response", { usage });
   }
 
   let payload: unknown;
   try {
     payload = JSON.parse(text.text);
   } catch (e) {
-    throw new VisionError("bad_response", "response was not valid JSON", { cause: e });
+    throw new VisionError("bad_response", "response was not valid JSON", { cause: e, usage });
   }
 
   if (typeof payload !== "object" || payload === null) {
-    throw new VisionError("bad_response", "response JSON was not an object");
+    throw new VisionError("bad_response", "response JSON was not an object", { usage });
   }
 
   return {
     books: cleanBooks((payload as { books?: unknown }).books),
-    usage: {
-      model: opts.model,
-      inputTokens: res.usage.input_tokens,
-      outputTokens: res.usage.output_tokens,
-    },
+    usage,
   };
 }

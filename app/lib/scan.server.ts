@@ -22,13 +22,19 @@ function isLibraryStatus(v: string): v is LibraryStatus {
  * What a scan cost. The per-MTok prices are stored alongside the token counts on
  * purpose: recomputing history against a later price-table edit would silently
  * rewrite what was actually spent.
+ *
+ * The prices are absent when the response was served by a model outside our
+ * allowlist (a fallback landing somewhere we don't have a price for): `model` still
+ * names the served model honestly, but there is no rate to attach, and
+ * totalVisionSpend's existing structural guard skips such a run rather than pricing
+ * it at another model's rate.
  */
 export type VisionRunSummary = {
   model: string;
   inputTokens: number;
   outputTokens: number;
-  inputPricePerMTok: number;
-  outputPricePerMTok: number;
+  inputPricePerMTok?: number;
+  outputPricePerMTok?: number;
   books: number;
 };
 
@@ -57,13 +63,13 @@ export function createBatchFromPhoto(
 }
 
 export function recordVisionUsage(db: Db, usage: VisionUsage, books: number): void {
-  const prices = PRICES[usage.model];
+  const prices = usage.model ? PRICES[usage.model] : undefined;
   const summary: VisionRunSummary = {
-    model: usage.model,
+    model: usage.model ?? usage.servedBy,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
-    inputPricePerMTok: prices.input,
-    outputPricePerMTok: prices.output,
+    inputPricePerMTok: prices?.input,
+    outputPricePerMTok: prices?.output,
     books,
   };
   db.insert(jobRun).values({

@@ -24,16 +24,23 @@ afterEach(() => {
 
 const image = { data: "AAAA", mediaType: "image/jpeg" } as const;
 
-function ok(books: unknown, usage = { input_tokens: 4784, output_tokens: 900 }) {
+function ok(
+  books: unknown,
+  usage = { input_tokens: 4784, output_tokens: 900 },
+  model = "claude-opus-5",
+) {
   return {
     stop_reason: "end_turn",
     content: [{ type: "text", text: JSON.stringify({ books }) }],
     usage,
+    model,
   };
 }
 
 test("extractBooks sends the image and returns the parsed books with usage", async () => {
-  create.mockResolvedValue(ok([{ title: "Dune", authors: ["Frank Herbert"] }]));
+  create.mockResolvedValue(
+    ok([{ title: "Dune", authors: ["Frank Herbert"] }], undefined, "claude-sonnet-5"),
+  );
   const { extractBooks } = await import("../app/providers/vision.server");
 
   const out = await extractBooks(image, { model: "claude-sonnet-5" });
@@ -45,9 +52,23 @@ test("extractBooks sends the image and returns the parsed books with usage", asy
   expect(params.model).toBe("claude-sonnet-5");
   expect(params.output_config.format.type).toBe("json_schema");
   expect(params.output_config.effort).toBe("low");
-  expect(params.fallbacks).toBe("default");
   const imageBlock = params.messages[0].content.find((b: any) => b.type === "image");
   expect(imageBlock.source).toMatchObject({ type: "base64", media_type: "image/jpeg", data: "AAAA" });
+});
+
+test("extractBooks sends the server-side fallback only for claude-opus-5", async () => {
+  create.mockResolvedValue(ok([]));
+  const { extractBooks } = await import("../app/providers/vision.server");
+
+  await extractBooks(image, { model: "claude-opus-5" });
+  const opusParams = create.mock.calls[0][0];
+  expect(opusParams.fallbacks).toBe("default");
+  expect(opusParams.betas).toEqual(["server-side-fallback-2026-07-01"]);
+
+  await extractBooks(image, { model: "claude-sonnet-5" });
+  const sonnetParams = create.mock.calls[1][0];
+  expect(sonnetParams).not.toHaveProperty("fallbacks");
+  expect(sonnetParams).not.toHaveProperty("betas");
 });
 
 test("extractBooks rejects with not_configured before calling the API", async () => {
@@ -74,6 +95,31 @@ test("extractBooks maps each API failure to its own kind", async () => {
     const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string };
     expect(err.kind, `status=${thrown.status} type=${thrown.type}`).toBe(kind);
   }
+});
+
+test("extractBooks reports a truncated response with actionable guidance", async () => {
+  create.mockResolvedValue({
+    stop_reason: "max_tokens",
+    content: [{ type: "text", text: "{\"books\":[" }],
+    usage: { input_tokens: 4784, output_tokens: 4096 },
+    model: "claude-opus-5",
+  });
+  const { extractBooks } = await import("../app/providers/vision.server");
+  const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string; message: string };
+  expect(err.kind).toBe("truncated");
+  expect(err.message).toMatch(/narrower section/);
+});
+
+test("extractBooks reports a response with no text block as bad_response", async () => {
+  create.mockResolvedValue({
+    stop_reason: "end_turn",
+    content: [{ type: "tool_use", id: "x", name: "n", input: {} }],
+    usage: { input_tokens: 1, output_tokens: 1 },
+    model: "claude-opus-5",
+  });
+  const { extractBooks } = await import("../app/providers/vision.server");
+  const err = (await extractBooks(image, { model: "claude-opus-5" }).catch((e) => e)) as { kind: string };
+  expect(err.kind).toBe("bad_response");
 });
 
 test("extractBooks reports a refusal rather than an empty result", async () => {

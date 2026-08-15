@@ -2,13 +2,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { importBatch, importItem, jobRun } from "../db/schema";
+import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
 import type { ExtractedBook, VisionUsage } from "../providers/vision.server";
 import type { WorkCandidate } from "../providers/types";
 import { scansDir } from "./config.server";
 import { isLibraryStatus } from "./library-status";
 import { resolveItemWithCandidate, type LibraryStatus } from "./import.server";
 import { actualCost, PRICES } from "./vision-pricing";
+import { findExistingWork } from "./catalog.server";
 
 /**
  * What a scan cost. The per-MTok prices are stored alongside the token counts on
@@ -104,11 +105,23 @@ export function totalVisionSpend(db: Db): { usd: number; scans: number; since: s
   return { usd, scans, since };
 }
 
+export type ScanCandidate = WorkCandidate & {
+  /**
+   * The library entry this candidate resolves to, if any. A work alone is not
+   * enough: a work can exist because a series release created it, which says
+   * nothing about whether it is on your shelf.
+   */
+  existing: { workId: number; status: string } | null;
+};
+
 export type ScanItem = {
   id: number;
   status: string;
+  /** The work this item became once added; null until then. */
+  workId: number | null;
   book: ExtractedBook;
-  candidates: WorkCandidate[];
+  candidates: ScanCandidate[];
+  unavailable: string[];
 };
 
 export function scanBatch(db: Db, batchId: number): {
@@ -126,13 +139,32 @@ export function scanBatch(db: Db, batchId: number): {
       } catch {
         book = { title: i.raw.slice(0, 80), authors: [] };
       }
-      let candidates: WorkCandidate[];
+      let parsed: WorkCandidate[];
       try {
-        candidates = i.candidates ? (JSON.parse(i.candidates) as WorkCandidate[]) : [];
+        parsed = i.candidates ? (JSON.parse(i.candidates) as WorkCandidate[]) : [];
       } catch {
-        candidates = [];
+        parsed = [];
       }
-      return { id: i.id, status: i.status, book, candidates };
+      let unavailable: string[];
+      try {
+        unavailable = i.unavailableProviders
+          ? (JSON.parse(i.unavailableProviders) as string[])
+          : [];
+      } catch {
+        unavailable = [];
+      }
+      const candidates = parsed.map((c) => {
+        const workId = findExistingWork(db, c);
+        let existing: { workId: number; status: string } | null = null;
+        if (workId) {
+          const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+          if (entry) {
+            existing = { workId, status: entry.status };
+          }
+        }
+        return { ...c, existing };
+      });
+      return { id: i.id, status: i.status, workId: i.workId, book, candidates, unavailable };
     });
   return { batch, items };
 }

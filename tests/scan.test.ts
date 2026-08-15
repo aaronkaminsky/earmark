@@ -158,7 +158,7 @@ test("scanBatch returns the batch with its items and parsed extraction", async (
   expect(out.batch.imageWidth).toBe(2576);
   expect(out.items).toHaveLength(1);
   expect(out.items[0].book).toEqual({ title: "Dune", authors: ["Frank Herbert"] });
-  expect(out.items[0].candidates).toEqual([dune]);
+  expect(out.items[0].candidates).toEqual([{ ...dune, existing: null }]);
 });
 
 test("scanBatch returns null for an unknown batch", () => {
@@ -228,4 +228,97 @@ test("addScannedBooks rolls back an earlier valid choice when a later one is rej
 
   expect(db.select().from(libraryEntry).all()).toHaveLength(0);
   expect(db.select().from(consumptionEvent).all()).toHaveLength(0);
+});
+
+test("scanBatch flags a candidate already in the library", async () => {
+  const { ingestCandidate, upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const db = createTestDb();
+
+  const owned: WorkCandidate = {
+    provider: "openlibrary", externalId: "OL7W", title: "Piranesi",
+    authors: ["Susanna Clarke"], isbns: [],
+  };
+  const { workId } = ingestCandidate(db, owned);
+  upsertLibraryEntry(db, workId, { status: "read" });
+
+  const { batchId } = createBatchFromPhoto(
+    db,
+    [{ title: "Piranesi", authors: ["Susanna Clarke"] }, { title: "Unowned", authors: [] }],
+    { bytes: jpeg, width: 100, height: 100 },
+  );
+  const [a, b] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify([owned]) })
+    .where(eq(importItem.id, a.id)).run();
+  db.update(importItem).set({
+    status: "needs_review",
+    candidates: JSON.stringify([{ ...owned, externalId: "OL8W", title: "Unowned" }]),
+  }).where(eq(importItem.id, b.id)).run();
+
+  const found = scanBatch(db, batchId)!;
+  expect(found.items[0].candidates[0].existing).toEqual({ workId, status: "read" });
+  expect(found.items[1].candidates[0].existing).toBeNull();
+});
+
+test("scanBatch reports a work with no library entry as not owned", async () => {
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const db = createTestDb();
+
+  const candidate: WorkCandidate = {
+    provider: "openlibrary", externalId: "OL9W", title: "Known But Unowned",
+    authors: ["Someone"], isbns: [],
+  };
+  ingestCandidate(db, candidate); // a work exists; no library entry does
+
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Known But Unowned", authors: ["Someone"] }],
+    { bytes: jpeg, width: 100, height: 100 },
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify([candidate]) })
+    .where(eq(importItem.id, item.id)).run();
+
+  expect(scanBatch(db, batchId)!.items[0].candidates[0].existing).toBeNull();
+});
+
+test("scanBatch reports the work an added item became", async () => {
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const db = createTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "openlibrary", externalId: "OL-ADDED", title: "Added Already",
+    authors: [], isbns: [],
+  });
+
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Added Already", authors: [] }], { bytes: jpeg, width: 100, height: 100 },
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(scanBatch(db, batchId)!.items[0].workId).toBeNull();
+
+  db.update(importItem).set({ status: "resolved", workId })
+    .where(eq(importItem.id, item.id)).run();
+  expect(scanBatch(db, batchId)!.items[0].workId).toBe(workId);
+});
+
+test("scanBatch carries the unavailable providers of a requeued item", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Anything", authors: [] }], { bytes: jpeg, width: 100, height: 100 },
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  db.update(importItem).set({ unavailableProviders: JSON.stringify(["openlibrary"]) })
+    .where(eq(importItem.id, item.id)).run();
+
+  expect(scanBatch(db, batchId)!.items[0].unavailable).toEqual(["openlibrary"]);
+});
+
+test("scanBatch tolerates unparseable unavailable providers", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Anything", authors: [] }], { bytes: jpeg, width: 100, height: 100 },
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  db.update(importItem).set({ unavailableProviders: "{not json" })
+    .where(eq(importItem.id, item.id)).run();
+
+  expect(scanBatch(db, batchId)!.items[0].unavailable).toEqual([]);
 });

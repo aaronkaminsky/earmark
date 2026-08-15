@@ -29,6 +29,11 @@ export type VisionRunSummary = {
   inputPricePerMTok?: number;
   outputPricePerMTok?: number;
   books: number;
+  /**
+   * Absent when the scan produced no books — there is no batch to name, but the
+   * scan was still charged for and still belongs in the total.
+   */
+  batchId?: number;
 };
 
 export function createBatchFromPhoto(
@@ -55,7 +60,12 @@ export function createBatchFromPhoto(
   return { batchId: batch.id, bookCount: books.length };
 }
 
-export function recordVisionUsage(db: Db, usage: VisionUsage, books: number): void {
+export function recordVisionUsage(
+  db: Db,
+  usage: VisionUsage,
+  books: number,
+  batchId?: number,
+): void {
   const prices = usage.model ? PRICES[usage.model] : undefined;
   const summary: VisionRunSummary = {
     model: usage.model ?? usage.servedBy,
@@ -64,6 +74,7 @@ export function recordVisionUsage(db: Db, usage: VisionUsage, books: number): vo
     inputPricePerMTok: prices?.input,
     outputPricePerMTok: prices?.output,
     books,
+    ...(batchId === undefined ? {} : { batchId }),
   };
   db.insert(jobRun).values({
     type: "vision_scan",
@@ -103,6 +114,40 @@ export function totalVisionSpend(db: Db): { usd: number; scans: number; since: s
     since ??= row.started_at;
   }
   return { usd, scans, since };
+}
+
+/**
+ * What one scan cost, from its own stored price snapshot. Null when no run names
+ * this batch (a batch from before this was recorded) or when the served model had
+ * no price to snapshot — the same structural guard totalVisionSpend applies. Null
+ * means "cannot say", and the caller must not render it as zero.
+ */
+export function scanCost(db: Db, batchId: number): number | null {
+  const rows = db.$client.prepare(
+    `SELECT summary FROM job_run
+     WHERE type = 'vision_scan' AND status = 'done' AND summary IS NOT NULL
+     ORDER BY started_at DESC, id DESC`,
+  ).all() as { summary: string }[];
+
+  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+  for (const row of rows) {
+    let s: VisionRunSummary;
+    try {
+      s = JSON.parse(row.summary) as VisionRunSummary;
+    } catch {
+      continue;
+    }
+    if (s.batchId !== batchId) continue;
+    if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
+      return null;
+    }
+    return actualCost(
+      { inputTokens: s.inputTokens, outputTokens: s.outputTokens },
+      { input: s.inputPricePerMTok, output: s.outputPricePerMTok },
+    );
+  }
+  return null;
 }
 
 export type ScanCandidate = WorkCandidate & {

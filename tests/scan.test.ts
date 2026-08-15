@@ -7,7 +7,7 @@ import { createTestDb } from "../app/db/client.server";
 import { consumptionEvent, importBatch, importItem, jobRun, libraryEntry } from "../app/db/schema";
 import { processBatch } from "../app/lib/import.server";
 import {
-  addScannedBooks, createBatchFromPhoto, recordVisionUsage, scanBatch, totalVisionSpend,
+  addScannedBooks, createBatchFromPhoto, recordVisionUsage, scanBatch, scanCost, totalVisionSpend,
 } from "../app/lib/scan.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 import { PRICES } from "../app/lib/vision-pricing";
@@ -321,4 +321,51 @@ test("scanBatch tolerates unparseable unavailable providers", async () => {
     .where(eq(importItem.id, item.id)).run();
 
   expect(scanBatch(db, batchId)!.items[0].unavailable).toEqual([]);
+});
+
+test("scanCost prices the run recorded against a batch", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Anything", authors: [] }], { bytes: jpeg, width: 100, height: 100 },
+  );
+  recordVisionUsage(
+    db,
+    { model: "claude-sonnet-5", inputTokens: 4784, outputTokens: 900 },
+    1,
+    batchId,
+  );
+
+  const prices = PRICES["claude-sonnet-5"];
+  const expected = (4784 / 1e6) * prices.input + (900 / 1e6) * prices.output;
+  expect(scanCost(db, batchId)).toBeCloseTo(expected, 10);
+  expect(totalVisionSpend(db).usd).toBeCloseTo(expected, 10);
+});
+
+test("scanCost is null for a batch with no recorded run", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Anything", authors: [] }], { bytes: jpeg, width: 100, height: 100 },
+  );
+  expect(scanCost(db, batchId)).toBeNull();
+});
+
+test("a scan recorded without a batch still counts toward the total", async () => {
+  const db = createTestDb();
+  recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1600, outputTokens: 400 }, 0);
+  expect(totalVisionSpend(db).scans).toBe(1);
+  expect(scanCost(db, 999)).toBeNull();
+});
+
+test("scanCost ignores a run whose served model has no price", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(
+    db, [{ title: "Anything", authors: [] }], { bytes: jpeg, width: 100, height: 100 },
+  );
+  recordVisionUsage(
+    db,
+    { servedBy: "claude-something-unpriced", inputTokens: 1000, outputTokens: 100 },
+    1,
+    batchId,
+  );
+  expect(scanCost(db, batchId)).toBeNull();
 });

@@ -5,7 +5,7 @@ import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { PageHeader } from "../components/PageHeader";
 import { getDb } from "../db/client.server";
-import { importItem } from "../db/schema";
+import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, resolveItemWithCandidate, retryItem, skipItem } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
@@ -16,6 +16,11 @@ import { parseSjplTitle } from "../lib/normalize";
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
+  // Photo batches belong to Slice 1b's /scan review path, not this SJPL one: its
+  // resolve intent defaults to source "sjpl" / status "read", which would misrecord
+  // an owned-but-unread book as read from library history.
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, Number(params.batchId))).all();
+  if (batch?.source === "photo") throw new Response("not found", { status: 404 });
   const items = db.select().from(importItem)
     .where(eq(importItem.batchId, Number(params.batchId))).all()
     .map((i) => {
@@ -60,7 +65,13 @@ export async function action({ request, params }: Route.ActionArgs) {
   const intent = String(form.get("intent"));
   const itemId = Number(form.get("itemId"));
   if (intent === "resolve") {
-    const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
+    // Same guard as the loader: a POST runs the action first, so the loader's photo-batch
+    // 404 never executes on the way in. Scope the item lookup to the batch named in the
+    // URL too, or an item from any batch could be resolved through any batch's URL.
+    const [batch] = db.select().from(importBatch).where(eq(importBatch.id, Number(params.batchId))).all();
+    if (batch?.source === "photo") throw new Response("not found", { status: 404 });
+    const [item] = db.select().from(importItem)
+      .where(and(eq(importItem.id, itemId), eq(importItem.batchId, Number(params.batchId)))).all();
     if (!item) throw new Response("item not found", { status: 404 });
     const candidates = JSON.parse(item.candidates ?? "[]") as WorkCandidate[];
     const rawCandidateIndex = form.get("candidateIndex");

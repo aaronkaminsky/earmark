@@ -121,6 +121,76 @@ test("resolveItemWithCandidate merges series parsed from the item's raw record",
   expect(sw).toMatchObject({ seriesId: s.id, position: 1 });
 });
 
+/** Stages a photo batch the way Task 7's createBatchFromPhoto will. */
+function stagePhotoBatch(db: ReturnType<typeof createTestDb>, books: { title: string; authors: string[] }[]) {
+  const [batch] = db.insert(importBatch).values({ source: "photo" }).returning().all();
+  for (const b of books) {
+    db.insert(importItem).values({ batchId: batch.id, raw: JSON.stringify(b) }).run();
+  }
+  return batch.id;
+}
+
+test("a photo batch resolves without putting anything in the library", async () => {
+  const db = createTestDb();
+  const batchId = stagePhotoBatch(db, [{ title: "Dune", authors: ["Frank Herbert"] }]);
+  const exact: WorkCandidate = {
+    provider: "fake", externalId: "P-DUNE", title: "Dune", authors: ["Frank Herbert"], isbns: [],
+  };
+  const p: MetadataProvider = {
+    name: "fake", async searchWorks() { return [exact]; }, async lookupByIsbn() { return null; },
+  };
+
+  const stats = await processBatch(db, batchId, [p]);
+
+  // An exact match is recorded as a single pre-selected candidate, never as `auto`.
+  expect(stats.auto).toBe(0);
+  expect(stats.needsReview).toBe(1);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(item.status).toBe("needs_review");
+  expect(JSON.parse(item.candidates!)).toEqual([exact]);
+  expect(item.workId).toBeNull();
+  expect(db.select().from(libraryEntry).all()).toHaveLength(0);
+  expect(db.select().from(consumptionEvent).all()).toHaveLength(0);
+});
+
+test("a photo batch still reports an unresolvable book", async () => {
+  const db = createTestDb();
+  const batchId = stagePhotoBatch(db, [{ title: "A Book Nobody Stocks", authors: [] }]);
+  const p: MetadataProvider = {
+    name: "fake", async searchWorks() { return []; }, async lookupByIsbn() { return null; },
+  };
+  const stats = await processBatch(db, batchId, [p]);
+  expect(stats.unresolved).toBe(1);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(item.status).toBe("unresolved");
+});
+
+test("an SJPL batch still attaches exact matches, unchanged", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromJsonl(db, jsonl);
+  const stats = await processBatch(db, batchId, [provider]);
+  expect(stats.auto).toBe(2);
+  expect(db.select().from(libraryEntry).all()).toHaveLength(2);
+  const [ev] = db.select().from(consumptionEvent).all();
+  expect(ev.source).toBe("sjpl");
+});
+
+test("resolveItemWithCandidate honours an explicit source and library status", async () => {
+  const db = createTestDb();
+  const batchId = stagePhotoBatch(db, [{ title: "Jhereg", authors: ["Steven Brust"] }]);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  const candidate: WorkCandidate = {
+    provider: "fake", externalId: "P-JHEREG", title: "Jhereg", authors: ["Steven Brust"], isbns: [],
+  };
+
+  resolveItemWithCandidate(db, item.id, candidate, { source: "vision", libraryStatus: "want_to_read" });
+
+  const [entry] = db.select().from(libraryEntry).all();
+  expect(entry.status).toBe("want_to_read");
+  const [ev] = db.select().from(consumptionEvent).all();
+  expect(ev.source).toBe("vision");
+});
+
 function outageProvider(name = "googlebooks"): MetadataProvider {
   return {
     name,

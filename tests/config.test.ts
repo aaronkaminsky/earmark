@@ -6,6 +6,10 @@ afterEach(() => {
   delete process.env.NODE_ENV;
   delete process.env.GOOGLE_BOOKS_API_KEY;
   delete process.env.APP_PASSWORD_HASH;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.VISION_MODEL;
+  delete process.env.FIXTURE_VISION;
+  delete process.env.SCANS_DIR;
 });
 
 test("databasePath defaults to data/app.db", async () => {
@@ -49,4 +53,47 @@ test("googleBooksApiKey reads env and defaults to undefined", async () => {
   expect(googleBooksApiKey()).toBeUndefined();
   process.env.GOOGLE_BOOKS_API_KEY = "k123";
   expect(googleBooksApiKey()).toBe("k123");
+});
+
+test("anthropicApiKey reads env and defaults to undefined", async () => {
+  const { anthropicApiKey } = await import("../app/lib/config.server");
+  expect(anthropicApiKey()).toBeUndefined();
+  process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+  expect(anthropicApiKey()).toBe("sk-ant-test");
+});
+
+test("anthropicApiKey treats an empty string as unset", async () => {
+  process.env.ANTHROPIC_API_KEY = "";
+  const { anthropicApiKey } = await import("../app/lib/config.server");
+  expect(anthropicApiKey()).toBeUndefined();
+});
+
+test("defaultVisionModel defaults to Opus 5 and honours a valid override", async () => {
+  const { defaultVisionModel } = await import("../app/lib/config.server");
+  expect(defaultVisionModel()).toBe("claude-opus-5");
+  process.env.VISION_MODEL = "claude-sonnet-5";
+  expect(defaultVisionModel()).toBe("claude-sonnet-5");
+});
+
+test("defaultVisionModel falls back rather than throwing on an unknown model", async () => {
+  // Starting the whole app must not fail because of a typo in an optional env var.
+  process.env.VISION_MODEL = "claude-3-opus-20240229";
+  const { defaultVisionModel } = await import("../app/lib/config.server");
+  expect(defaultVisionModel()).toBe("claude-opus-5");
+});
+
+test("fixtureVision is true only for exactly \"1\"", async () => {
+  const { fixtureVision } = await import("../app/lib/config.server");
+  expect(fixtureVision()).toBe(false);
+  process.env.FIXTURE_VISION = "true";
+  expect(fixtureVision()).toBe(false);
+  process.env.FIXTURE_VISION = "1";
+  expect(fixtureVision()).toBe(true);
+});
+
+test("scansDir defaults beside the database and honours env", async () => {
+  const { scansDir } = await import("../app/lib/config.server");
+  expect(scansDir()).toBe("data/scans");
+  process.env.SCANS_DIR = "/tmp/scans";
+  expect(scansDir()).toBe("/tmp/scans");
 });

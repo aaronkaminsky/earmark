@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { Form, Link, redirect, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.import";
 import { Badge } from "../components/Badge";
@@ -14,7 +14,10 @@ import { getProviders } from "../providers/index.server";
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  const batches = db.select().from(importBatch).all().map((b) => {
+  // Photo batches go through the vision review path (Slice 1b's /scan), not this
+  // SJPL-import list: resolving an item here defaults to source "sjpl" / status
+  // "read", which would misrecord an owned-but-unread book as read from library history.
+  const batches = db.select().from(importBatch).where(ne(importBatch.source, "photo")).all().map((b) => {
     const items = db.select().from(importItem).where(eq(importItem.batchId, b.id)).all();
     const counts: Record<string, number> = {};
     for (const i of items) counts[i.status] = (counts[i.status] ?? 0) + 1;

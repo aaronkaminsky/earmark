@@ -3,7 +3,8 @@ import type { Db } from "../db/client.server";
 import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
-import { mergeSeriesFromRecord, resolveSjplRecord, type SjplRecord } from "./resolve.server";
+import { mergeSeriesFromRecord, resolvePhotoRecord, resolveSjplRecord, type SjplRecord } from "./resolve.server";
+import type { ExtractedBook } from "../providers/vision.server";
 
 export function createBatchFromJsonl(db: Db, jsonl: string): { batchId: number; itemCount: number } {
   const lines = jsonl.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -18,18 +19,28 @@ export function createBatchFromJsonl(db: Db, jsonl: string): { batchId: number; 
   return { batchId: batch.id, itemCount: lines.length };
 }
 
+/** Derived from the schema so a change to library_entry.status fails the build here. */
+export type LibraryStatus = NonNullable<Parameters<typeof upsertLibraryEntry>[2]["status"]>;
+
+/**
+ * Where the row came from and how it should land in the library. SJPL keeps the
+ * values it has always used; scanned books carry the user's per-book choice.
+ */
+type AttachOpts = { source: "sjpl" | "vision"; libraryStatus: LibraryStatus };
+
 function attachWork(
   db: Db,
   itemId: number,
   candidate: WorkCandidate,
   finalStatus: "auto" | "resolved",
+  opts: AttachOpts,
   method?: string,
 ) {
   return db.transaction(() => {
     const { workId } = ingestCandidate(db, candidate);
     const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
     const isDuplicate = !!entry;
-    if (!entry) upsertLibraryEntry(db, workId, { status: "read" });
+    if (!entry) upsertLibraryEntry(db, workId, { status: opts.libraryStatus });
     const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
     let sourceOrdinal: number | undefined;
     try {
@@ -38,7 +49,7 @@ function attachWork(
     } catch {
       // raw isn't JSON; no ordinal
     }
-    addConsumptionEvent(db, workId, { source: "sjpl", rawData: item.raw, sourceOrdinal });
+    addConsumptionEvent(db, workId, { source: opts.source, rawData: item.raw, sourceOrdinal });
     db.update(importItem).set({
       workId,
       status: finalStatus === "auto" && isDuplicate ? "duplicate" : finalStatus,
@@ -62,23 +73,32 @@ export async function processBatch(
   db.update(importBatch).set({ status: "processing" }).where(eq(importBatch.id, batchId)).run();
   const stats = { auto: 0, duplicate: 0, needsReview: 0, unresolved: 0, requeued: 0, degraded: 0 };
 
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
+  const isPhoto = batch?.source === "photo";
+
   const pending = db.select().from(importItem)
     .where(and(eq(importItem.batchId, batchId), eq(importItem.status, "pending"))).all();
 
   for (const item of pending) {
     try {
-      const record = JSON.parse(item.raw) as SjplRecord;
-      const resolution = await resolveSjplRecord(record, providers);
+      const resolution = isPhoto
+        ? await resolvePhotoRecord(JSON.parse(item.raw) as ExtractedBook, providers)
+        : await resolveSjplRecord(JSON.parse(item.raw) as SjplRecord, providers);
       const outage = resolution.unavailable.length
         ? JSON.stringify(resolution.unavailable.map((u) => u.provider))
         : null;
-      if (resolution.kind === "auto") {
-        const dup = attachWork(db, item.id, resolution.candidate, "auto", resolution.method);
+      if (resolution.kind === "auto" && !isPhoto) {
+        const dup = attachWork(db, item.id, resolution.candidate, "auto", {
+          source: "sjpl", libraryStatus: "read",
+        }, resolution.method);
         dup ? stats.duplicate++ : stats.auto++;
-      } else if (resolution.kind === "needs_review") {
+      } else if (resolution.kind === "auto" || resolution.kind === "needs_review") {
+        // Reaching `auto` here means a photo batch, which never attaches: a confident
+        // match becomes a single pre-selected candidate the user confirms with a status.
+        const candidates = resolution.kind === "auto" ? [resolution.candidate] : resolution.candidates;
         db.update(importItem).set({
           status: "needs_review",
-          candidates: JSON.stringify(resolution.candidates),
+          candidates: JSON.stringify(candidates),
           unavailableProviders: outage,
         }).where(eq(importItem.id, item.id)).run();
         stats.needsReview++;
@@ -117,7 +137,12 @@ export async function processBatch(
   return stats;
 }
 
-export function resolveItemWithCandidate(db: Db, itemId: number, candidate: WorkCandidate): void {
+export function resolveItemWithCandidate(
+  db: Db,
+  itemId: number,
+  candidate: WorkCandidate,
+  opts: { source?: "sjpl" | "vision"; libraryStatus?: LibraryStatus } = {},
+): void {
   const [item] = db.select().from(importItem).where(eq(importItem.id, itemId)).all();
   let merged = candidate;
   if (item) {
@@ -128,7 +153,10 @@ export function resolveItemWithCandidate(db: Db, itemId: number, candidate: Work
       // raw record isn't parseable JSON; fall back to the candidate as given
     }
   }
-  attachWork(db, itemId, merged, "resolved");
+  attachWork(db, itemId, merged, "resolved", {
+    source: opts.source ?? "sjpl",
+    libraryStatus: opts.libraryStatus ?? "read",
+  });
 }
 
 export function skipItem(db: Db, itemId: number): void {

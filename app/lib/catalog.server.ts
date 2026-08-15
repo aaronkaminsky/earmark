@@ -33,12 +33,24 @@ function findByIsbns(db: Db, isbns: string[]): number | null {
   return row?.workId ?? null;
 }
 
-export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; created: boolean } {
+/**
+ * The identity chain `ingestCandidate` uses, without the insert: external id, then
+ * isbn, then title+author. Exported so a caller can ask "do we already have this?"
+ * — the scan review list has to answer that for every candidate before anything is
+ * added, and must not create works as a side effect of asking.
+ */
+export function findExistingWork(db: Db, c: WorkCandidate): number | null {
   const isbns = c.isbns.map((i) => cleanIsbn(i)).filter((i): i is string => !!i);
-  const existing =
+  return (
     findByExternalId(db, c.provider, c.externalId) ??
     findByIsbns(db, isbns) ??
-    findWorkByMatchKey(db, matchKey(c.title, c.authors[0]));
+    findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))
+  );
+}
+
+export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; created: boolean } {
+  const isbns = c.isbns.map((i) => cleanIsbn(i)).filter((i): i is string => !!i);
+  const existing = findExistingWork(db, c);
   if (existing) {
     db.insert(externalId)
       .values({ entityType: "work", entityId: existing, provider: c.provider, value: c.externalId })

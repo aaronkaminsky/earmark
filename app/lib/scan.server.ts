@@ -84,6 +84,35 @@ export function recordVisionUsage(
   }).run();
 }
 
+/**
+ * Decodes one stored job_run summary string against the same structural guard
+ * totalVisionSpend and scanCost both need: unparseable JSON yields null (caller
+ * cannot even read the batchId), and a parseable-but-incomplete summary yields
+ * `priced: false` (caller still gets the batchId, just no cost).
+ */
+function decodeVisionRunSummary(
+  raw: string,
+): { batchId?: number; priced: false } | { batchId?: number; priced: true; cost: number } | null {
+  let s: VisionRunSummary;
+  try {
+    s = JSON.parse(raw) as VisionRunSummary;
+  } catch {
+    return null; // an unparseable summary is not worth failing over
+  }
+  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
+    return { batchId: s.batchId, priced: false }; // structurally incomplete
+  }
+  return {
+    batchId: s.batchId,
+    priced: true,
+    cost: actualCost(
+      { inputTokens: s.inputTokens, outputTokens: s.outputTokens },
+      { input: s.inputPricePerMTok, output: s.outputPricePerMTok },
+    ),
+  };
+}
+
 export function totalVisionSpend(db: Db): { usd: number; scans: number; since: string | null } {
   const rows = db.$client.prepare(
     `SELECT summary, started_at FROM job_run
@@ -91,25 +120,13 @@ export function totalVisionSpend(db: Db): { usd: number; scans: number; since: s
      ORDER BY started_at, id`,
   ).all() as { summary: string; started_at: string }[];
 
-  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
   let usd = 0;
   let scans = 0;
   let since: string | null = null;
   for (const row of rows) {
-    let s: VisionRunSummary;
-    try {
-      s = JSON.parse(row.summary) as VisionRunSummary;
-    } catch {
-      continue; // an unparseable summary is not worth failing the whole page over
-    }
-    if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
-      continue; // a structurally incomplete summary is skipped like an unparseable one
-    }
-    usd += actualCost(
-      { inputTokens: s.inputTokens, outputTokens: s.outputTokens },
-      { input: s.inputPricePerMTok, output: s.outputPricePerMTok },
-    );
+    const decoded = decodeVisionRunSummary(row.summary);
+    if (!decoded || !decoded.priced) continue; // unparseable or structurally incomplete: skip
+    usd += decoded.cost;
     scans++;
     since ??= row.started_at;
   }
@@ -129,23 +146,11 @@ export function scanCost(db: Db, batchId: number): number | null {
      ORDER BY started_at DESC, id DESC`,
   ).all() as { summary: string }[];
 
-  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
   for (const row of rows) {
-    let s: VisionRunSummary;
-    try {
-      s = JSON.parse(row.summary) as VisionRunSummary;
-    } catch {
-      continue;
-    }
-    if (s.batchId !== batchId) continue;
-    if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
-      return null;
-    }
-    return actualCost(
-      { inputTokens: s.inputTokens, outputTokens: s.outputTokens },
-      { input: s.inputPricePerMTok, output: s.outputPricePerMTok },
-    );
+    const decoded = decodeVisionRunSummary(row.summary);
+    if (!decoded) continue; // unparseable
+    if (decoded.batchId !== batchId) continue;
+    return decoded.priced ? decoded.cost : null;
   }
   return null;
 }

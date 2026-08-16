@@ -1,11 +1,18 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import bcrypt from "bcryptjs";
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
   process.env.FIXTURE_PROVIDERS = "1";
+});
+
+beforeEach(() => {
+  process.env.SCANS_DIR = mkdtempSync(join(tmpdir(), "scans-"));
 });
 
 async function authedRequest(url: string, init?: RequestInit) {
@@ -371,7 +378,6 @@ test("every intent 404s on a photo batch, not just resolve", async () => {
   const { action } = await import("../app/routes/_app.import_.$batchId");
   const db = getDb();
 
-  process.env.SCANS_DIR = process.env.SCANS_DIR ?? ".";
   const { batchId } = createBatchFromPhoto(
     db,
     [{ title: "Anything", authors: [] }],

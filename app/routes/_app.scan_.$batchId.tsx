@@ -262,7 +262,7 @@ export default function ScanBatchPage() {
                           )}
                         </div>
                         {addable ? (
-                          <Select name={`status.${item.id}`} defaultValue={status}>
+                          <Select name={`status.${item.id}`} defaultValue={status} aria-label={`Status for ${top?.title ?? item.book.title}`}>
                             {SCAN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                           </Select>
                         ) : null}

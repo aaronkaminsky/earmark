@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.117.1",
-    "@react-router/fs-routes": "8.0.0",
-    "@react-router/node": "8.0.0",
-    "@react-router/serve": "8.0.0",
+    "@react-router/fs-routes": "8.3.0",
+    "@react-router/node": "8.3.0",
+    "@react-router/serve": "8.3.0",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.11.1",
     "clsx": "^2.1.1",
@@ -23,7 +23,7 @@
     "lucide-react": "^1.25.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router": "8.0.0"
+    "react-router": "8.3.0"
   },
   "overridesComment": "remove the esbuild override once drizzle-kit ships without @esbuild-kit/core-utils (see drizzle-kit 1.0.0 stable, which replaces it with jiti)",
   "overrides": {
@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
-    "@react-router/dev": "8.0.0",
+    "@react-router/dev": "8.3.0",
     "@tailwindcss/vite": "^4.2.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/better-sqlite3": "^7.6.13",

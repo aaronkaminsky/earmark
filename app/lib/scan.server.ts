@@ -227,10 +227,16 @@ export function addScannedBooks(
   return db.transaction(() => {
     let added = 0;
     for (const choice of choices) {
-      if (!isLibraryStatus(choice.status)) throw new Error(`bad status: ${choice.status}`);
       const [item] = db.select().from(importItem)
         .where(and(eq(importItem.id, choice.itemId), eq(importItem.batchId, batchId))).all();
       if (!item) throw new Error("item does not belong to this batch");
+      // A replayed submission — a double-tap of Add, or a duplicate include.<id> key
+      // crafted into one POST — finds the item already settled here. Skip it rather
+      // than re-resolving or throwing, so the replay is a no-op, not a second
+      // consumption event: the second read of this same item, inside the same
+      // transaction, sees the first choice's write.
+      if (item.status === "resolved" || item.status === "auto" || item.status === "duplicate") continue;
+      if (!isLibraryStatus(choice.status)) throw new Error(`bad status: ${choice.status}`);
       const candidates = JSON.parse(item.candidates ?? "[]") as WorkCandidate[];
       const candidate = candidates[choice.candidateIndex];
       if (!candidate) throw new Error(`bad candidate index: ${choice.candidateIndex}`);

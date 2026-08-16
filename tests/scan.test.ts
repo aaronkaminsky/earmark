@@ -183,6 +183,22 @@ test("addScannedBooks applies the per-book status and records a vision event", a
   expect(ev.source).toBe("vision");
 });
 
+test("addScannedBooks is a no-op on a replayed submission — no duplicate history", async () => {
+  const db = createTestDb();
+  const { batchId } = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);
+  await processBatch(db, batchId, [provider]);
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  const choices = [{ itemId: item.id, candidateIndex: 0, status: "want_to_read" }];
+
+  const first = addScannedBooks(db, batchId, choices);
+  const second = addScannedBooks(db, batchId, choices);
+
+  expect(first).toBe(1);
+  expect(second).toBe(0);
+  expect(db.select().from(libraryEntry).all()).toHaveLength(1);
+  expect(db.select().from(consumptionEvent).all()).toHaveLength(1);
+});
+
 test("addScannedBooks rejects an item from another batch and writes nothing", async () => {
   const db = createTestDb();
   const mine = createBatchFromPhoto(db, [{ title: "Dune", authors: ["Frank Herbert"] }], image);

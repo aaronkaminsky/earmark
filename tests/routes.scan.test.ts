@@ -16,6 +16,19 @@ vi.mock("../app/providers/vision.server", async (importOriginal) => {
   };
 });
 
+/** Same hoisting reason as above — lets one test make staging fail after billing. */
+const scanServer = vi.hoisted(() => ({ stageImpl: null as null | (() => never) }));
+
+vi.mock("../app/lib/scan.server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../app/lib/scan.server")>();
+  return {
+    ...actual,
+    createBatchFromPhoto: (
+      ...args: Parameters<typeof actual.createBatchFromPhoto>
+    ) => (scanServer.stageImpl ? scanServer.stageImpl() : actual.createBatchFromPhoto(...args)),
+  };
+});
+
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
   process.env.SESSION_SECRET = "test-secret";
@@ -25,6 +38,7 @@ beforeAll(() => {
 
 afterEach(() => {
   vision.impl = null;
+  scanServer.stageImpl = null;
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.FIXTURE_VISION;
   delete process.env.VISION_MODEL;
@@ -285,5 +299,30 @@ test("a charged failure still records its usage", async () => {
   await (action as any)({
     request: await authedRequest("http://x/scan", { method: "POST", body: scanForm() }),
   });
+  expect(totalVisionSpend(getDb()).usd).toBeGreaterThan(before);
+});
+
+test("a staging failure after billing still records the spend", async () => {
+  process.env.FIXTURE_VISION = "1";
+  const { getDb } = await import("../app/db/client.server");
+  const { totalVisionSpend } = await import("../app/lib/scan.server");
+  const { action } = await import("../app/routes/_app.scan");
+
+  scanServer.stageImpl = () => {
+    throw new Error("disk full");
+  };
+
+  const before = totalVisionSpend(getDb()).usd;
+
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest("http://x/scan", { method: "POST", body: scanForm() }),
+    });
+  } catch (e) {
+    caught = e;
+  }
+
+  expect(caught).toBeInstanceOf(Error);
   expect(totalVisionSpend(getDb()).usd).toBeGreaterThan(before);
 });

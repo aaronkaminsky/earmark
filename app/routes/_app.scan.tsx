@@ -127,7 +127,16 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   // Batch first, so the usage record can name it and the review page can price the scan.
-  const { batchId } = createBatchFromPhoto(db, books, { bytes, width, height });
+  let batchId: number;
+  try {
+    ({ batchId } = createBatchFromPhoto(db, books, { bytes, width, height }));
+  } catch (e) {
+    // The API call above already happened and was already billed. Staging can still
+    // fail (read-only volume, disk full, a misconfigured SCANS_DIR) — record the
+    // spend with no batch to name rather than letting it go unrecorded.
+    recordVisionUsage(db, usage, books.length);
+    throw e;
+  }
   recordVisionUsage(db, usage, books.length, batchId);
   await processBatch(db, batchId, getProviders(db));
 

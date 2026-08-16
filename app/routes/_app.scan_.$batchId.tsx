@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { Form, Link, useActionData, useLoaderData } from "react-router";
+import { Form, Link, useActionData, useLoaderData, useNavigation } from "react-router";
 import type { Route } from "./+types/_app.scan_.$batchId";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -7,7 +7,7 @@ import { CoverThumb } from "../components/CoverThumb";
 import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
-import { importItem } from "../db/schema";
+import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, retryItem } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
@@ -79,7 +79,10 @@ export async function action({ request, params }: Route.ActionArgs) {
   const db = getDb();
   // Guard above the intent chain, not inside one branch: this route only ever
   // operates on photo batches, and that should not depend on a check in another file.
-  if (!scanBatch(db, batchId)) throw new Response("not found", { status: 404 });
+  // A direct lookup rather than scanBatch: the action only needs the batch's source,
+  // not every candidate on every item annotated against the whole work catalog.
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
+  if (!batch || batch.source !== "photo") throw new Response("not found", { status: 404 });
 
   const form = await request.formData();
 
@@ -130,6 +133,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 export default function ScanBatchPage() {
   const { batchId, status, groups, cost, spend } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
+  const busy = useNavigation().state !== "idle";
 
   const selectable = groups
     .filter((g) => g.key === "pick" || g.key === "ready" || g.key === "owned")
@@ -281,7 +285,9 @@ export default function ScanBatchPage() {
               {cost !== null ? `This scan cost ${formatUsd(cost)}. ` : ""}
               {formatUsd(spend.usd)} across {spend.scans} scan{spend.scans === 1 ? "" : "s"}.
             </span>
-            <Button type="submit" name="intent" value="add">Add books</Button>
+            <Button type="submit" name="intent" value="add" disabled={busy}>
+              {busy ? "Adding…" : "Add books"}
+            </Button>
           </div>
         ) : null}
       </Form>

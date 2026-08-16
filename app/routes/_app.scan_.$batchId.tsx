@@ -215,15 +215,23 @@ export default function ScanBatchPage() {
                           ) : null}
                           {group.key === "no_match" ? (
                             <div className="mt-1 flex flex-wrap items-center gap-2">
+                              {/*
+                                A new tab, so the review list keeps its place and its ticked
+                                boxes: the checkboxes and status pickers are uncontrolled, so
+                                navigating away and back would reset every one of them.
+                              */}
                               <Link
                                 to={`/add?q=${encodeURIComponent(item.book.title)}${
                                   item.book.authors[0]
                                     ? `&author=${encodeURIComponent(item.book.authors[0])}`
                                     : ""
                                 }`}
+                                target="_blank"
+                                rel="noopener"
+                                aria-label={`Search for ${item.book.title} (opens in a new tab)`}
                                 className="text-xs underline hover:text-orange-600 dark:hover:text-orange-400"
                               >
-                                Search for it
+                                Search for it ↗
                               </Link>
                               {item.unavailable.length ? (
                                 <>

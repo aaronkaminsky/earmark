@@ -297,3 +297,104 @@ test("the batch loader gives a flagged pending item non-empty unavailableNames a
   expect(plainItem.status).toBe("pending");
   expect(plainItem.unavailableNames).toEqual([]);
 });
+
+test("skip refuses an item from another batch", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const { action } = await import("../app/routes/_app.import_.$batchId");
+  const db = getDb();
+
+  const a = createBatchFromJsonl(db, '{"title":"A / X.","authors":[],"isbns":[],"series":[]}');
+  const b = createBatchFromJsonl(db, '{"title":"B / Y.","authors":[],"isbns":[],"series":[]}');
+  const [itemInB] = db.select().from(importItem).where(eq(importItem.batchId, b.batchId)).all();
+
+  const form = new FormData();
+  form.set("intent", "skip");
+  form.set("itemId", String(itemInB.id));
+
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/import/${a.batchId}`, { method: "POST", body: form }),
+      params: { batchId: String(a.batchId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+
+  const [after] = db.select().from(importItem).where(eq(importItem.id, itemInB.id)).all();
+  expect(after.status).toBe("pending");
+});
+
+test("retry refuses an item from another batch", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromJsonl } = await import("../app/lib/import.server");
+  const { eq } = await import("drizzle-orm");
+  const { action } = await import("../app/routes/_app.import_.$batchId");
+  const db = getDb();
+
+  const a = createBatchFromJsonl(db, '{"title":"C / X.","authors":[],"isbns":[],"series":[]}');
+  const b = createBatchFromJsonl(db, '{"title":"D / Y.","authors":[],"isbns":[],"series":[]}');
+  const [itemInB] = db.select().from(importItem).where(eq(importItem.batchId, b.batchId)).all();
+  db.update(importItem).set({ status: "unresolved" }).where(eq(importItem.id, itemInB.id)).run();
+
+  const form = new FormData();
+  form.set("intent", "retry");
+  form.set("itemId", String(itemInB.id));
+
+  let caught: any;
+  try {
+    await (action as any)({
+      request: await authedRequest(`http://x/import/${a.batchId}`, { method: "POST", body: form }),
+      params: { batchId: String(a.batchId) },
+    });
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
+
+  const [after] = db.select().from(importItem).where(eq(importItem.id, itemInB.id)).all();
+  expect(after.status).toBe("unresolved");
+});
+
+test("every intent 404s on a photo batch, not just resolve", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromPhoto } = await import("../app/lib/scan.server");
+  const { eq } = await import("drizzle-orm");
+  const { action } = await import("../app/routes/_app.import_.$batchId");
+  const db = getDb();
+
+  process.env.SCANS_DIR = process.env.SCANS_DIR ?? ".";
+  const { batchId } = createBatchFromPhoto(
+    db,
+    [{ title: "Anything", authors: [] }],
+    { bytes: Buffer.from([0xff, 0xd8]), width: 10, height: 10 },
+  );
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+
+  for (const intent of ["skip", "retry", "retry_degraded", "resolve"]) {
+    const form = new FormData();
+    form.set("intent", intent);
+    form.set("itemId", String(item.id));
+    form.set("candidateIndex", "0");
+
+    let caught: any;
+    try {
+      await (action as any)({
+        request: await authedRequest(`http://x/import/${batchId}`, { method: "POST", body: form }),
+        params: { batchId: String(batchId) },
+      });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught, intent).toBeInstanceOf(Response);
+    expect(caught.status, intent).toBe(404);
+  }
+});

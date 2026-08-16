@@ -2,21 +2,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { importBatch, importItem, jobRun } from "../db/schema";
+import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
 import type { ExtractedBook, VisionUsage } from "../providers/vision.server";
 import type { WorkCandidate } from "../providers/types";
 import { scansDir } from "./config.server";
+import { isLibraryStatus } from "./library-status";
 import { resolveItemWithCandidate, type LibraryStatus } from "./import.server";
 import { actualCost, PRICES } from "./vision-pricing";
-
-const LIBRARY_STATUSES = [
-  "want_to_read", "in_progress", "read", "abandoned", "excluded",
-] as const satisfies readonly LibraryStatus[];
-
-/** Same shape as FOLLOW_STATUSES's guard in _app.series_.$id.tsx. */
-function isLibraryStatus(v: string): v is LibraryStatus {
-  return (LIBRARY_STATUSES as readonly string[]).includes(v);
-}
+import { findExistingWork } from "./catalog.server";
 
 /**
  * What a scan cost. The per-MTok prices are stored alongside the token counts on
@@ -36,6 +29,11 @@ export type VisionRunSummary = {
   inputPricePerMTok?: number;
   outputPricePerMTok?: number;
   books: number;
+  /**
+   * Absent when the scan produced no books — there is no batch to name, but the
+   * scan was still charged for and still belongs in the total.
+   */
+  batchId?: number;
 };
 
 export function createBatchFromPhoto(
@@ -62,7 +60,12 @@ export function createBatchFromPhoto(
   return { batchId: batch.id, bookCount: books.length };
 }
 
-export function recordVisionUsage(db: Db, usage: VisionUsage, books: number): void {
+export function recordVisionUsage(
+  db: Db,
+  usage: VisionUsage,
+  books: number,
+  batchId?: number,
+): void {
   const prices = usage.model ? PRICES[usage.model] : undefined;
   const summary: VisionRunSummary = {
     model: usage.model ?? usage.servedBy,
@@ -71,6 +74,7 @@ export function recordVisionUsage(db: Db, usage: VisionUsage, books: number): vo
     inputPricePerMTok: prices?.input,
     outputPricePerMTok: prices?.output,
     books,
+    ...(batchId === undefined ? {} : { batchId }),
   };
   db.insert(jobRun).values({
     type: "vision_scan",
@@ -80,6 +84,35 @@ export function recordVisionUsage(db: Db, usage: VisionUsage, books: number): vo
   }).run();
 }
 
+/**
+ * Decodes one stored job_run summary string against the same structural guard
+ * totalVisionSpend and scanCost both need: unparseable JSON yields null (caller
+ * cannot even read the batchId), and a parseable-but-incomplete summary yields
+ * `priced: false` (caller still gets the batchId, just no cost).
+ */
+function decodeVisionRunSummary(
+  raw: string,
+): { batchId?: number; priced: false } | { batchId?: number; priced: true; cost: number } | null {
+  let s: VisionRunSummary;
+  try {
+    s = JSON.parse(raw) as VisionRunSummary;
+  } catch {
+    return null; // an unparseable summary is not worth failing over
+  }
+  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
+    return { batchId: s.batchId, priced: false }; // structurally incomplete
+  }
+  return {
+    batchId: s.batchId,
+    priced: true,
+    cost: actualCost(
+      { inputTokens: s.inputTokens, outputTokens: s.outputTokens },
+      { input: s.inputPricePerMTok, output: s.outputPricePerMTok },
+    ),
+  };
+}
+
 export function totalVisionSpend(db: Db): { usd: number; scans: number; since: string | null } {
   const rows = db.$client.prepare(
     `SELECT summary, started_at FROM job_run
@@ -87,36 +120,58 @@ export function totalVisionSpend(db: Db): { usd: number; scans: number; since: s
      ORDER BY started_at, id`,
   ).all() as { summary: string; started_at: string }[];
 
-  const n = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
   let usd = 0;
   let scans = 0;
   let since: string | null = null;
   for (const row of rows) {
-    let s: VisionRunSummary;
-    try {
-      s = JSON.parse(row.summary) as VisionRunSummary;
-    } catch {
-      continue; // an unparseable summary is not worth failing the whole page over
-    }
-    if (!n(s.inputTokens) || !n(s.outputTokens) || !n(s.inputPricePerMTok) || !n(s.outputPricePerMTok)) {
-      continue; // a structurally incomplete summary is skipped like an unparseable one
-    }
-    usd += actualCost(
-      { inputTokens: s.inputTokens, outputTokens: s.outputTokens },
-      { input: s.inputPricePerMTok, output: s.outputPricePerMTok },
-    );
+    const decoded = decodeVisionRunSummary(row.summary);
+    if (!decoded || !decoded.priced) continue; // unparseable or structurally incomplete: skip
+    usd += decoded.cost;
     scans++;
     since ??= row.started_at;
   }
   return { usd, scans, since };
 }
 
+/**
+ * What one scan cost, from its own stored price snapshot. Null when no run names
+ * this batch (a batch from before this was recorded) or when the served model had
+ * no price to snapshot — the same structural guard totalVisionSpend applies. Null
+ * means "cannot say", and the caller must not render it as zero.
+ */
+export function scanCost(db: Db, batchId: number): number | null {
+  const rows = db.$client.prepare(
+    `SELECT summary FROM job_run
+     WHERE type = 'vision_scan' AND status = 'done' AND summary IS NOT NULL
+     ORDER BY started_at DESC, id DESC`,
+  ).all() as { summary: string }[];
+
+  for (const row of rows) {
+    const decoded = decodeVisionRunSummary(row.summary);
+    if (!decoded) continue; // unparseable
+    if (decoded.batchId !== batchId) continue;
+    return decoded.priced ? decoded.cost : null;
+  }
+  return null;
+}
+
+export type ScanCandidate = WorkCandidate & {
+  /**
+   * The library entry this candidate resolves to, if any. A work alone is not
+   * enough: a work can exist because a series release created it, which says
+   * nothing about whether it is on your shelf.
+   */
+  existing: { workId: number; status: string } | null;
+};
+
 export type ScanItem = {
   id: number;
   status: string;
+  /** The work this item became once added; null until then. */
+  workId: number | null;
   book: ExtractedBook;
-  candidates: WorkCandidate[];
+  candidates: ScanCandidate[];
+  unavailable: string[];
 };
 
 export function scanBatch(db: Db, batchId: number): {
@@ -134,13 +189,32 @@ export function scanBatch(db: Db, batchId: number): {
       } catch {
         book = { title: i.raw.slice(0, 80), authors: [] };
       }
-      let candidates: WorkCandidate[];
+      let parsed: WorkCandidate[];
       try {
-        candidates = i.candidates ? (JSON.parse(i.candidates) as WorkCandidate[]) : [];
+        parsed = i.candidates ? (JSON.parse(i.candidates) as WorkCandidate[]) : [];
       } catch {
-        candidates = [];
+        parsed = [];
       }
-      return { id: i.id, status: i.status, book, candidates };
+      let unavailable: string[];
+      try {
+        unavailable = i.unavailableProviders
+          ? (JSON.parse(i.unavailableProviders) as string[])
+          : [];
+      } catch {
+        unavailable = [];
+      }
+      const candidates = parsed.map((c) => {
+        const workId = findExistingWork(db, c);
+        let existing: { workId: number; status: string } | null = null;
+        if (workId) {
+          const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+          if (entry) {
+            existing = { workId, status: entry.status };
+          }
+        }
+        return { ...c, existing };
+      });
+      return { id: i.id, status: i.status, workId: i.workId, book, candidates, unavailable };
     });
   return { batch, items };
 }
@@ -153,10 +227,16 @@ export function addScannedBooks(
   return db.transaction(() => {
     let added = 0;
     for (const choice of choices) {
-      if (!isLibraryStatus(choice.status)) throw new Error(`bad status: ${choice.status}`);
       const [item] = db.select().from(importItem)
         .where(and(eq(importItem.id, choice.itemId), eq(importItem.batchId, batchId))).all();
       if (!item) throw new Error("item does not belong to this batch");
+      // A replayed submission — a double-tap of Add, or a duplicate include.<id> key
+      // crafted into one POST — finds the item already settled here. Skip it rather
+      // than re-resolving or throwing, so the replay is a no-op, not a second
+      // consumption event: the second read of this same item, inside the same
+      // transaction, sees the first choice's write.
+      if (item.status === "resolved" || item.status === "auto" || item.status === "duplicate") continue;
+      if (!isLibraryStatus(choice.status)) throw new Error(`bad status: ${choice.status}`);
       const candidates = JSON.parse(item.candidates ?? "[]") as WorkCandidate[];
       const candidate = candidates[choice.candidateIndex];
       if (!candidate) throw new Error(`bad candidate index: ${choice.candidateIndex}`);

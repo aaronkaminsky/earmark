@@ -104,6 +104,10 @@ export default function AddPage() {
         <Link to="/series/new" className="underline hover:text-orange-600 dark:hover:text-orange-400">
           Create a series
         </Link>
+        . Adding a whole shelf at once?{" "}
+        <Link to="/scan" className="underline hover:text-orange-600 dark:hover:text-orange-400">
+          Scan a photo
+        </Link>
         .
       </p>
       {notice && candidates.length ? (

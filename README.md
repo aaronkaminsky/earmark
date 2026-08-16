@@ -50,6 +50,24 @@ npx tsx scripts/backfill-release-language.ts
 
 This is a one-off script and is safe to re-run.
 
+### Scanning a shelf by photograph
+
+`/add` → "Scan a photo" opens `/scan`, where a photograph of a bookshelf is turned into
+reviewable library rows.
+
+**Photographs are sent to the Anthropic API.** That is inherent to the feature. A scan costs
+single-digit cents and the running total is shown on the scan page.
+
+| Variable | Meaning |
+|---|---|
+| `ANTHROPIC_API_KEY` | Required for scanning. Without it `/scan` says so instead of offering the camera. |
+| `VISION_MODEL` | Optional. One of `claude-opus-5` (default), `claude-sonnet-5`, `claude-haiku-4-5`; also selectable per scan. |
+| `SCANS_DIR` | Optional. Where scanned photographs are stored; defaults to `data/scans`. |
+| `FIXTURE_VISION` | Set to `1` to run the whole flow against fixture data with no API key and no network. |
+
+`/scan` is the one page in this app that requires JavaScript: the photo is resized in your
+browser before it is sent.
+
 ## Importing your borrowing history
 
 If you have an SJPL Classic Catalog "Full Display" export of your reading

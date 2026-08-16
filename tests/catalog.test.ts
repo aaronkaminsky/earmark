@@ -279,3 +279,29 @@ test("mergeWorks rejects unknown ids and self-merge is a no-op", () => {
   expect(() => mergeWorks(db, workId, workId)).not.toThrow();
   expect(db.select().from(work).all()).toHaveLength(1);
 });
+
+test("findExistingWork matches an ingested candidate without creating one", async () => {
+  const { createTestDb } = await import("../app/db/client.server");
+  const { findExistingWork, ingestCandidate } = await import("../app/lib/catalog.server");
+  const { work } = await import("../app/db/schema");
+  const db = createTestDb();
+
+  const candidate = {
+    provider: "openlibrary", externalId: "OL1W", title: "Piranesi",
+    authors: ["Susanna Clarke"], isbns: ["9781635575637"],
+  };
+
+  expect(findExistingWork(db, candidate)).toBeNull();
+
+  const { workId } = ingestCandidate(db, candidate);
+
+  expect(findExistingWork(db, candidate)).toBe(workId);
+  // a different provider id for the same book still matches, by isbn
+  expect(findExistingWork(db, { ...candidate, provider: "googlebooks", externalId: "GB9" })).toBe(workId);
+  // and by title+author when there is no isbn at all
+  expect(findExistingWork(db, {
+    ...candidate, provider: "googlebooks", externalId: "GB9", isbns: [],
+  })).toBe(workId);
+  // the lookup must not have inserted anything
+  expect(db.select().from(work).all()).toHaveLength(1);
+});

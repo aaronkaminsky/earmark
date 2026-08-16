@@ -61,18 +61,29 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export async function action({ request, params }: Route.ActionArgs) {
   await requireAuth(request);
   const db = getDb();
+  const batchId = Number(params.batchId);
+
+  // Above the intent chain, not inside one branch: this route is the SJPL triage
+  // table, and photo batches belong to /scan/:batchId, whose resolve defaults differ
+  // (source "vision", per-book status). A POST runs before the loader's own guard, so
+  // this is the only thing standing in the way. Self-contained on purpose — it must
+  // not depend on processBatch's !isPhoto gate in another file.
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
+  if (batch?.source === "photo") throw new Response("not found", { status: 404 });
+
   const form = await request.formData();
   const intent = String(form.get("intent"));
-  const itemId = Number(form.get("itemId"));
-  if (intent === "resolve") {
-    // Same guard as the loader: a POST runs the action first, so the loader's photo-batch
-    // 404 never executes on the way in. Scope the item lookup to the batch named in the
-    // URL too, or an item from any batch could be resolved through any batch's URL.
-    const [batch] = db.select().from(importBatch).where(eq(importBatch.id, Number(params.batchId))).all();
-    if (batch?.source === "photo") throw new Response("not found", { status: 404 });
+
+  /** Every per-item intent scopes to the batch in the URL; a bare item id is not authority. */
+  function itemInBatch(id: number) {
     const [item] = db.select().from(importItem)
-      .where(and(eq(importItem.id, itemId), eq(importItem.batchId, Number(params.batchId)))).all();
+      .where(and(eq(importItem.id, id), eq(importItem.batchId, batchId))).all();
     if (!item) throw new Response("item not found", { status: 404 });
+    return item;
+  }
+
+  if (intent === "resolve") {
+    const item = itemInBatch(Number(form.get("itemId")));
     const candidates = JSON.parse(item.candidates ?? "[]") as WorkCandidate[];
     const rawCandidateIndex = form.get("candidateIndex");
     if (rawCandidateIndex === null || rawCandidateIndex === "") {
@@ -82,21 +93,21 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!Number.isInteger(candidateIndex) || candidateIndex < 0 || candidateIndex >= candidates.length) {
       throw new Response("bad candidate index", { status: 400 });
     }
-    resolveItemWithCandidate(db, itemId, candidates[candidateIndex]);
+    resolveItemWithCandidate(db, item.id, candidates[candidateIndex]);
   } else if (intent === "skip") {
-    skipItem(db, itemId);
+    skipItem(db, itemInBatch(Number(form.get("itemId"))).id);
   } else if (intent === "retry") {
-    retryItem(db, itemId);
-    await processBatch(db, Number(params.batchId), getProviders(db));
+    retryItem(db, itemInBatch(Number(form.get("itemId"))).id);
+    await processBatch(db, batchId, getProviders(db));
   } else if (intent === "retry_degraded") {
     db.update(importItem).set({
       status: "pending", error: null, candidates: null, unavailableProviders: null,
       updatedAt: new Date().toISOString(),
     }).where(and(
-      eq(importItem.batchId, Number(params.batchId)),
+      eq(importItem.batchId, batchId),
       isNotNull(importItem.unavailableProviders),
     )).run();
-    await processBatch(db, Number(params.batchId), getProviders(db));
+    await processBatch(db, batchId, getProviders(db));
   } else {
     throw new Response("bad intent", { status: 400 });
   }

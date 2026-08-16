@@ -1,13 +1,20 @@
 import { and, eq } from "drizzle-orm";
+import { Form, Link, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.scan_.$batchId";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { CoverThumb } from "../components/CoverThumb";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, retryItem } from "../lib/import.server";
-import { isLibraryStatus } from "../lib/library-status";
+import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
 import { addScannedBooks, scanBatch, scanCost, totalVisionSpend, type ScanItem } from "../lib/scan.server";
+import { formatUsd } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
+import { providerLabels } from "../providers/outage";
 
 export type GroupKey = "pick" | "ready" | "owned" | "no_match" | "added";
 
@@ -121,5 +128,169 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ScanBatchPage() {
-  return <PageHeader title="Scan" />;
+  const { batchId, status, groups, cost, spend } = useLoaderData<typeof loader>();
+  const data = useActionData<typeof action>();
+
+  const selectable = groups
+    .filter((g) => g.key === "pick" || g.key === "ready" || g.key === "owned")
+    .flatMap((g) => g.items);
+
+  return (
+    <div>
+      <PageHeader title={`Scan #${batchId}`} />
+
+      <details className="mb-6">
+        <summary className="cursor-pointer text-sm text-gray-500 dark:text-gray-400">
+          Show the photo
+        </summary>
+        <img src={`/scans/${batchId}`} alt="The scanned shelf" className="mt-2 max-h-96 rounded-xl" />
+      </details>
+
+      {data && "error" in data && data.error ? (
+        <p className="mb-4 text-sm text-red-600 dark:text-red-400">
+          Nothing was added — {data.error}
+        </p>
+      ) : null}
+      {data && "added" in data ? (
+        <p className="mb-4 text-sm text-green-700 dark:text-green-400">
+          Added {data.added} book{data.added === 1 ? "" : "s"}.
+        </p>
+      ) : null}
+
+      <Form method="post">
+        {groups.map((group) => {
+          if (!group.items.length) return null;
+          return (
+            <section key={group.key} className="mb-6">
+              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
+                {GROUP_LABELS[group.key]} <Badge>{group.items.length}</Badge>
+              </h2>
+              <ul className="space-y-2">
+                {group.items.map((item) => {
+                  const addable = group.key === "pick" || group.key === "ready" || group.key === "owned";
+                  const top = item.candidates[0];
+                  return (
+                    <li
+                      key={item.id}
+                      className="rounded-xl bg-white p-3 text-sm shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
+                    >
+                      <div className="flex items-center gap-3">
+                        {addable ? (
+                          <input
+                            type="checkbox"
+                            name={`include.${item.id}`}
+                            defaultChecked={group.key !== "owned"}
+                            aria-label={`Add ${top?.title ?? item.book.title}`}
+                          />
+                        ) : null}
+                        <CoverThumb coverUrl={top?.coverUrl} mediaType={top?.mediaType ?? "book"} />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium">
+                            {item.workId ? (
+                              <Link to={`/works/${item.workId}`} className="hover:text-orange-600 dark:hover:text-orange-400">
+                                {top?.title ?? item.book.title}
+                              </Link>
+                            ) : (
+                              top?.title ?? item.book.title
+                            )}
+                            {top?.authors.length ? ` — ${top.authors.join(", ")}` : ""}
+                            {top ? (
+                              <span className="ml-1 text-gray-500 dark:text-gray-400">[{top.provider}]</span>
+                            ) : null}
+                          </div>
+                          <div className="text-xs italic text-gray-500 dark:text-gray-400">
+                            read as: “{item.book.title}
+                            {item.book.authors.length ? ` · ${item.book.authors.join(", ")}` : ""}”
+                          </div>
+                          {group.key === "owned" && top?.existing ? (
+                            <div className="mt-1">
+                              <Badge tone={top.existing.status}>
+                                Already in your library — {top.existing.status}
+                              </Badge>
+                            </div>
+                          ) : null}
+                          {group.key === "no_match" ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              <Link
+                                to={`/add?q=${encodeURIComponent(item.book.title)}${
+                                  item.book.authors[0]
+                                    ? `&author=${encodeURIComponent(item.book.authors[0])}`
+                                    : ""
+                                }`}
+                                className="text-xs underline hover:text-orange-600 dark:hover:text-orange-400"
+                              >
+                                Search for it
+                              </Link>
+                              {item.unavailable.length ? (
+                                <>
+                                  <span className="text-xs text-amber-600 dark:text-amber-400">
+                                    {providerLabels(item.unavailable)} unavailable during the run
+                                  </span>
+                                  {/* Only offered here: retrying a clean miss misses identically. */}
+                                  <Button
+                                    type="submit"
+                                    name="retryItemId"
+                                    value={item.id}
+                                    variant="secondary"
+                                    size="sm"
+                                  >
+                                    Retry
+                                  </Button>
+                                </>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {group.key === "pick" ? (
+                            <div className="mt-2 space-y-1">
+                              {item.candidates.map((c, idx) => (
+                                <label key={idx} className="flex items-center gap-2 text-xs">
+                                  <input
+                                    type="radio"
+                                    name={`candidate.${item.id}`}
+                                    value={idx}
+                                    defaultChecked={idx === 0}
+                                  />
+                                  {c.title} — {c.authors.join(", ")} [{c.provider}]
+                                  {c.existing ? (
+                                    <Badge tone={c.existing.status}>in library</Badge>
+                                  ) : null}
+                                </label>
+                              ))}
+                            </div>
+                          ) : (
+                            <input type="hidden" name={`candidate.${item.id}`} value="0" />
+                          )}
+                        </div>
+                        {addable ? (
+                          <Select name={`status.${item.id}`} defaultValue={status}>
+                            {SCAN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                          </Select>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
+
+        {selectable.length ? (
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-orange-50 p-3 text-sm dark:bg-orange-900/20">
+            <span className="text-gray-600 dark:text-gray-300">
+              {cost !== null ? `This scan cost ${formatUsd(cost)}. ` : ""}
+              {formatUsd(spend.usd)} across {spend.scans} scan{spend.scans === 1 ? "" : "s"}.
+            </span>
+            <Button type="submit" name="intent" value="add">Add books</Button>
+          </div>
+        ) : null}
+      </Form>
+
+      <p className="mt-6 text-sm">
+        <Link to="/scan" className="underline hover:text-orange-600 dark:hover:text-orange-400">
+          Scan another shelf
+        </Link>
+      </p>
+    </div>
+  );
 }

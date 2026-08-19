@@ -1,0 +1,315 @@
+# Run e2e Against a Production Build — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Remove Vite's dependency optimizer from the e2e path by serving the suite from a production build, eliminating the intermittent flakiness on ROADMAP line 60.
+
+**Architecture:** Playwright's `webServer` stops running `npm run dev` and instead runs a new `npm run e2e:server`, which resets the e2e database, builds, and serves via `react-router-serve` — the same pair the Dockerfile runs. The port moves from a fixed 3000 to a free ephemeral port probed at config load, so a stray dev server cannot collide. The database reset moves out of Playwright's `globalSetup` because that hook provably runs *after* `webServer` starts, and the production server migrates at boot.
+
+**Tech Stack:** Playwright 1.61, React Router 8.3 (`@react-router/serve`), Vite 8, better-sqlite3, tsx.
+
+Design spec: `docs/superpowers/specs/2026-08-18-e2e-production-build-design.md`
+
+## Global Constraints
+
+- `reuseExistingServer` stays `false`. Never change it to `true`: a reused stray dev server lacks `DATABASE_PATH=data/e2e.db` and `FIXTURE_PROVIDERS=1`, so the destructive suite would run against `data/app.db`, the real library.
+- No application code changes. Only `playwright.config.ts`, `package.json`, `e2e/global-setup.ts` → `e2e/reset-db.ts`, and `ROADMAP.md` are touched.
+- The e2e server command must call `npm run build` and `npm run start` rather than inlining `react-router build` / `react-router-serve`, so the e2e path and the Docker path cannot drift apart.
+- Every value in `webServer.env` must be a string — `PORT: String(port)`, never a number.
+- Never raise per-test timeouts to make a failure go away. A timeout here is a signal, not a setting.
+- Run `npm ci` in the worktree before any e2e command. A worktree starts with an empty `node_modules/.bin`; Vitest tolerates this but Playwright reports "Process from config.webServer was not able to start. Exit code: 1", which reads like a port conflict and is not one.
+
+---
+
+### Task 1: Probe a free port for the e2e server
+
+Isolates the port change from the production-build switch, so that if Task 2's suite fails we know it is the server change and not the port plumbing. The dev server stays in place for this task.
+
+**Files:**
+- Modify: `playwright.config.ts:7-10`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: a module-scope `const port: number` in `playwright.config.ts`, used by `use.baseURL` and `webServer.port`. Task 2 additionally passes it as `PORT` in `webServer.env`.
+
+- [ ] **Step 1: Record the real library's checksum, then confirm the suite is green**
+
+The checksum guard comes first because every later step runs the destructive suite. This change touches database-reset logic, where the failure mode is unrecoverable, so the baseline must predate the first e2e run rather than the last.
+
+A green baseline also matters because the failure being fixed is intermittent — without it, a failure in step 4 is ambiguous.
+
+Run:
+```bash
+SCRATCH=/private/tmp/claude-501/-Users-aaronkaminsky-code-did-I-read-that-already/56125cac-ee9d-4b74-9706-2b078978884d/scratchpad
+shasum -a 256 /Users/aaronkaminsky/code/did-I-read-that-already/data/app.db | tee "$SCRATCH/app-db-before.txt"
+npm ci
+npm run e2e
+```
+Expected: `6 passed`. If specs fail, re-run once before investigating — a cold Vite cache makes the first run take ~45s and fail the first one or two specs alphabetically. That is the very bug being fixed, not a blocker for starting.
+
+- [ ] **Step 2: Replace the fixed port with a probe**
+
+Rewrite `playwright.config.ts` in full:
+
+```ts
+import { defineConfig } from "@playwright/test";
+import { createServer } from "node:net";
+
+/**
+ * The server needs its port up front and Playwright needs the same value for
+ * baseURL, so it is chosen here instead of being fixed. An ephemeral port also
+ * means a dev server left running on 3000 cannot fail the run.
+ */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (addr && typeof addr === "object") srv.close(() => resolve(addr.port));
+      else srv.close(() => reject(new Error("could not determine a free port")));
+    });
+  });
+}
+
+const port = await freePort();
+
+export default defineConfig({
+  testDir: "e2e",
+  globalSetup: "./e2e/global-setup.ts",
+  workers: 1,
+  use: { baseURL: `http://localhost:${port}` },
+  webServer: {
+    command: `npm run dev -- --port ${port}`,
+    port,
+    reuseExistingServer: false,
+    env: {
+      FIXTURE_PROVIDERS: "1",
+      FIXTURE_VISION: "1",
+      SCANS_DIR: "data/e2e-scans",
+      DATABASE_PATH: "data/e2e.db",
+      SESSION_SECRET: "e2e-secret",
+      APP_PASSWORD_HASH: "$2b$10$4bzztOsIJkNx27DnGQhukuPgCrQVY9cqXX2xu57zQyeDIxTH2N5GC",
+    },
+  },
+});
+```
+
+- [ ] **Step 3: Verify the top-level await typechecks**
+
+`tsconfig.json` has `include: ["**/*"]`, so this file is compiled by `tsc`. Top-level `await` is legal at `module: "ES2022"`, but confirm rather than assume.
+
+Run: `npm run typecheck`
+Expected: no output, exit 0. A failure mentioning "Top-level 'await' expressions are only allowed when..." means the tsconfig assumption is wrong — stop and report rather than downgrading the config.
+
+- [ ] **Step 4: Verify the suite still passes on the probed port**
+
+Run: `npm run e2e`
+Expected: `6 passed`.
+
+- [ ] **Step 5: Prove a stray server on 3000 no longer collides**
+
+This is the behaviour the change buys, and the only step that actually distinguishes it from the old config.
+
+Run:
+```bash
+node -e "require('http').createServer((q,s)=>s.end('busy')).listen(3000)" &
+BUSY=$!
+npm run e2e
+kill $BUSY
+```
+Expected: `6 passed`. On the old config this failed immediately with a port-3000 conflict.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add playwright.config.ts
+git commit -m "test: run e2e on a free ephemeral port
+
+A stray dev server on 3000 turned a run into a hard failure, because
+reuseExistingServer must stay false — reusing one would point the
+destructive suite at the real library rather than data/e2e.db."
+```
+
+---
+
+### Task 2: Serve the suite from a production build
+
+**Files:**
+- Rename: `e2e/global-setup.ts` → `e2e/reset-db.ts` (via `git mv`)
+- Modify: `package.json:5-12` (scripts)
+- Modify: `playwright.config.ts` (command, `PORT`, timeout, drop `globalSetup`)
+
+**Interfaces:**
+- Consumes: `const port` from Task 1.
+- Produces: `npm run e2e:server`, which resets the database, builds, and serves. Nothing later depends on its internals, only that it occupies `$PORT` once ready.
+
+- [ ] **Step 1: Convert the setup hook into a standalone script**
+
+Playwright starts `webServer` **before** `globalSetup` — measured at 79ms apart — and `react-router-serve` runs `migrate()` at boot rather than on first request. Leaving the reset in the hook would delete the database out from under the running server, which fails anywhere between "silently persists nothing" and "database disk image is malformed".
+
+Run: `git mv e2e/global-setup.ts e2e/reset-db.ts`
+
+Then replace the contents of `e2e/reset-db.ts` — the same three deletes, executed directly instead of exported as a hook:
+
+```ts
+import { rmSync } from "node:fs";
+
+// Runs from npm run e2e:server, ahead of the build, because Playwright starts
+// webServer before globalSetup and the production server migrates at boot.
+rmSync("data/e2e.db", { force: true });
+rmSync("data/e2e.db-wal", { force: true });
+rmSync("data/e2e.db-shm", { force: true });
+```
+
+- [ ] **Step 2: Add the e2e server script**
+
+In `package.json`, add `e2e:server` to `scripts`, leaving every other script untouched:
+
+```json
+  "scripts": {
+    "build": "react-router build",
+    "dev": "node --env-file-if-exists=.env node_modules/.bin/react-router dev",
+    "start": "react-router-serve ./build/server/index.js",
+    "typecheck": "react-router typegen && tsc",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "e2e:server": "tsx e2e/reset-db.ts && npm run build && npm run start"
+  },
+```
+
+- [ ] **Step 3: Point Playwright at it**
+
+In `playwright.config.ts`, delete the `globalSetup` line, and change `webServer` to:
+
+```ts
+  webServer: {
+    command: "npm run e2e:server",
+    port,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    env: {
+      PORT: String(port),
+      FIXTURE_PROVIDERS: "1",
+      FIXTURE_VISION: "1",
+      SCANS_DIR: "data/e2e-scans",
+      DATABASE_PATH: "data/e2e.db",
+      SESSION_SECRET: "e2e-secret",
+      APP_PASSWORD_HASH: "$2b$10$4bzztOsIJkNx27DnGQhukuPgCrQVY9cqXX2xu57zQyeDIxTH2N5GC",
+    },
+  },
+```
+
+The default `webServer.timeout` is 60s; the build measures 6.5s but 120s leaves room on a cold machine. `PORT` is what `react-router-serve` reads (`node_modules/@react-router/serve/dist/cli.js:82`).
+
+- [ ] **Step 4: Verify the suite passes against the production server**
+
+Run: `npm run typecheck && npm run e2e`
+Expected: typecheck silent, then `6 passed`. The run now includes ~6.5s of build before the first spec.
+
+- [ ] **Step 5: Prove the database survived the run**
+
+The sharp test for the ordering bug. If the reset were still racing the server, the server would hold an unlinked inode and nothing would reopen the path — so the file would be absent, or present with zero rows.
+
+Run:
+```bash
+ls -l data/e2e.db
+node -e "const d=require('better-sqlite3')('data/e2e.db',{readonly:true});console.log('works:',d.prepare('select count(*) c from work').get().c)"
+```
+Expected: the file exists and is non-zero in size, and `works:` reports a count **greater than 0**. A count of 0, or a missing file, means the reset is still landing after boot — stop and report.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add playwright.config.ts package.json e2e/reset-db.ts
+git commit -m "test: serve e2e from a production build
+
+Removes Vite's dependency optimizer from the e2e path, the leading
+suspect for the intermittent flakiness, and makes the suite exercise
+the artifact Docker actually ships.
+
+The database reset moves out of globalSetup into the server command:
+Playwright starts webServer first, and react-router-serve migrates at
+boot where the dev server migrated lazily, so the hook would have
+deleted the database out from under the running server."
+```
+
+---
+
+### Task 3: Acceptance and roadmap update
+
+**Files:**
+- Modify: `ROADMAP.md:60` (strike), `ROADMAP.md:62` (amend)
+
+**Interfaces:**
+- Consumes: the working suite from Task 2.
+- Produces: nothing consumed by later tasks.
+
+- [ ] **Step 1: The cold-cache acceptance test**
+
+The flakiness itself is not reproducible on demand, but its trigger is — this exact command previously took ~45s and failed the first one or two specs alphabetically, confirmed 4-5 times across sessions.
+
+Run:
+```bash
+rm -rf node_modules/.vite
+npm run e2e
+```
+Expected: `6 passed`. There is no optimizer left to warm, so this should now look like any other run.
+
+- [ ] **Step 2: Run the full suite three times**
+
+The house rule for e2e changes in this repo: all specs share one database, so a spec that passes alone and fails in-suite is an ordering bug rather than a flake.
+
+Run: `for i in 1 2 3; do npm run e2e || echo "RUN $i FAILED"; done`
+Expected: `6 passed` three times, no `RUN n FAILED` line.
+
+- [ ] **Step 3: Confirm the real library is untouched**
+
+Compares against the baseline captured in Task 1 Step 1, so it covers every destructive run in this plan.
+
+Run:
+```bash
+SCRATCH=/private/tmp/claude-501/-Users-aaronkaminsky-code-did-I-read-that-already/56125cac-ee9d-4b74-9706-2b078978884d/scratchpad
+shasum -a 256 /Users/aaronkaminsky/code/did-I-read-that-already/data/app.db | diff - "$SCRATCH/app-db-before.txt" && echo UNCHANGED
+```
+Expected: `UNCHANGED`.
+
+- [ ] **Step 4: Strike the flakiness line from the roadmap**
+
+Delete the whole of `ROADMAP.md:60` — the bullet beginning **"The e2e suite is intermittently flaky, and it looks like infrastructure rather than the tests."**
+
+- [ ] **Step 5: Amend the useContext line rather than striking it**
+
+This change removes the optimizer from e2e only; `npm run dev` still runs it, so the error stays reachable when browsing manually. Replace the final sentence of `ROADMAP.md:62` — currently "Same suspected mechanism as the e2e flakiness above, so a fix there (pre-warming deps, or running e2e against a production build) likely closes this too." — with:
+
+```
+The e2e suite no longer runs the dep optimizer at all (it serves a production build as of
+2026-08-19), so this can no longer originate there — but `npm run dev` still optimizes, so a
+manual browsing session can still hit it.
+```
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add ROADMAP.md
+git commit -m "docs: strike the e2e flakiness line
+
+Amends rather than strikes the useContext line: e2e no longer runs the
+dep optimizer, but npm run dev still does."
+```
+
+---
+
+## Verification Summary
+
+| Check | Command | Expected |
+|---|---|---|
+| Typecheck | `npm run typecheck` | silent, exit 0 |
+| Suite | `npm run e2e` | `6 passed` |
+| Cold cache | `rm -rf node_modules/.vite && npm run e2e` | `6 passed` |
+| Stability | 3× full suite | green each time |
+| DB survived | `select count(*) from work` on `data/e2e.db` | > 0 |
+| Real library safe | sha256 of `data/app.db` | unchanged |
+| Unit tests | `npm test` | unchanged from baseline |
+
+Use `rtk proxy` for Playwright and Vitest runs when the result matters — this project's output filter has previously reported a failed run as `PASS (0) FAIL (0)`.

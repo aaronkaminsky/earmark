@@ -8,7 +8,8 @@
     "start": "react-router-serve ./build/server/index.js",
     "typecheck": "react-router typegen && tsc",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:server": "tsx scripts/reset-e2e-db.ts && npm run build && npm run start"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.117.1",

@@ -1,7 +1,10 @@
 import { rmSync } from "node:fs";
 
-// Runs from npm run e2e:server, ahead of the build, because Playwright starts
-// webServer before globalSetup and the production server migrates at boot.
-rmSync("data/e2e.db", { force: true });
-rmSync("data/e2e.db-wal", { force: true });
-rmSync("data/e2e.db-shm", { force: true });
+// Runs as the first link in the `npm run e2e:server` chain so the reset is
+// unconditionally ordered before the server starts, rather than relying on
+// undocumented ordering between Playwright's webServer and globalSetup.
+const path = process.env.DATABASE_PATH;
+if (!path) throw new Error("DATABASE_PATH must be set — run this via `npx playwright test`, not directly");
+rmSync(path, { force: true });
+rmSync(`${path}-wal`, { force: true });
+rmSync(`${path}-shm`, { force: true });

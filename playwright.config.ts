@@ -21,7 +21,10 @@ function freePort(): Promise<number> {
 // Playwright re-imports this config in each worker process, separately from
 // the process that starts webServer. Without caching, that second import
 // would probe a different free port than the one the server is listening
-// on, and every test would get ECONNREFUSED.
+// on, and every test would get ECONNREFUSED. The cache works because
+// Playwright's worker processes inherit the orchestrator's environment —
+// that inheritance is the load-bearing assumption a future Playwright
+// upgrade could break.
 const port = process.env.__E2E_PORT ? Number(process.env.__E2E_PORT) : await freePort();
 process.env.__E2E_PORT = String(port);
 
@@ -39,6 +42,8 @@ export default defineConfig({
       FIXTURE_PROVIDERS: "1",
       FIXTURE_VISION: "1",
       SCANS_DIR: "data/e2e-scans",
+      // Filename must stay exactly "e2e.db" — scripts/reset-e2e-db.ts allowlists
+      // on basename() and refuses to delete anything else.
       DATABASE_PATH: "data/e2e.db",
       SESSION_SECRET: "e2e-secret",
       APP_PASSWORD_HASH: "$2b$10$4bzztOsIJkNx27DnGQhukuPgCrQVY9cqXX2xu57zQyeDIxTH2N5GC",

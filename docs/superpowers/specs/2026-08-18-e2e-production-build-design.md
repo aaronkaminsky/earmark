@@ -52,10 +52,18 @@ lazy `singleton ??=`, so it runs on the first request that queries the database 
 exactly as in dev. Verified by booting a production server with a fresh `DATABASE_PATH`: no
 database file existed after boot, nor after a `/login` request that returned 200.
 
-The reset still moves into the server command, but as defence in depth rather than a bug fix. As
-the first link of `npm run e2e:server` it is unconditionally ordered before the server starts,
-which removes any dependence on Playwright's undocumented `webServer`/`globalSetup` ordering, and
-it makes the server command self-contained. Both are worth having; neither was a live defect.
+The reset still moves into the server command, but not as a bug fix. Putting the reset inside the
+server command makes `DATABASE_PATH` the single source of truth for **both** the reset and the
+server, so they cannot disagree. The old `globalSetup` hardcoded `data/e2e.db` while the server
+read its path from the environment — a latent divergence that would have gone unnoticed until
+someone changed one and not the other. As the first link of `npm run e2e:server` the reset is also
+unconditionally ordered before the server starts, removing any dependence on Playwright's
+undocumented `webServer`/`globalSetup` ordering.
+
+The honest cost of this move: it is what makes `npm run e2e:server` independently invocable outside
+Playwright — and therefore dangerous, since a bare invocation with the wrong `DATABASE_PATH` would
+delete the wrong database. That is why `scripts/reset-e2e-db.ts` carries two guards (see below)
+rather than the bare `rmSync` calls the earlier `globalSetup` hook had.
 
 ### Port selection
 
@@ -91,13 +99,23 @@ Three files.
 
 **`package.json`**
 
-- Add `"e2e:server": "tsx e2e/reset-db.ts && npm run build && npm run start"`.
+- Add `"e2e:server": "tsx scripts/reset-e2e-db.ts && npm run build && npm run start"`.
 - `tsx` is already a devDependency; reusing `npm run build`/`npm run start` keeps the e2e path and
   the Docker path from drifting apart.
 
-**`e2e/global-setup.ts` → `e2e/reset-db.ts`**
+**`e2e/global-setup.ts` → `scripts/reset-e2e-db.ts`**
 
-- Same three `rmSync` calls, converted from a default-exported hook to a directly-executed script.
+- Same three `rmSync` calls, converted from a default-exported hook to a directly-executed script,
+  and moved out of `e2e/` (Playwright's `testDir`) alongside the repo's other one-off scripts.
+- The path to delete is read from `process.env.DATABASE_PATH` rather than hardcoded — the script
+  throws before any deletion if the variable is missing.
+- A positive allowlist restricts deletion to a path whose filename is exactly `e2e.db`
+  (`basename(path) === "e2e.db"`), so the script also throws before any deletion if `DATABASE_PATH`
+  names anything else. This exists because `.env.example` and the `Dockerfile` both document
+  `DATABASE_PATH` as the setting that points at the real library (`data/app.db`) — without the
+  guard, an exported `DATABASE_PATH=data/app.db` in the invoking shell would delete it.
+- Both guards sit above every `rmSync` call, and this script is the first link of the
+  `e2e:server` `&&` chain, so a rejected `DATABASE_PATH` never reaches the build or the server.
 
 No application code changes.
 
@@ -110,8 +128,8 @@ The flakiness cannot be summoned on demand, but its trigger can:
 2. **Full suite 3×**, the house rule for e2e changes here, since a spec that passes alone and fails
    in-suite is an ordering bug rather than a flake.
 3. **The database actually survives the run.** Assert `data/e2e.db` exists and is non-empty after a
-   run. This is the specific guard against the unlinked-inode failure above, which can otherwise
-   pass silently.
+   run. This confirms the reset ran and the suite populated a fresh database — that the reset is
+   ordered before the server and did not leave it empty.
 4. **Concurrent dev server.** Leave `npm run dev` running on 3000 and confirm a full e2e run is
    unaffected — the behaviour the port change buys.
 5. **`data/app.db` untouched.** sha256 before and after, since this change touches database-reset
@@ -131,12 +149,19 @@ created on demand by `client.server.ts:13` and `scan.server.ts:49`.
 - **Worse in-page debugging.** `app/root.tsx:63` renders a stack trace only when
   `import.meta.env.DEV`, so a failing spec shows the generic error boundary. The server-side stack
   still prints to the terminal.
-- **A small TOCTOU window** between closing the probe socket and the server binding the port. OS
-  ephemeral ports cycle rather than being reissued immediately, and a collision fails loudly at
-  startup rather than corrupting a run.
+- **A small TOCTOU window** between closing the probe socket and the server binding the port. The
+  probe also only checks half the surface: it binds `127.0.0.1` (`srv.listen(0, "127.0.0.1")`)
+  while `react-router-serve` binds all interfaces, so an existing listener on `::1` for that port
+  would not conflict with the probe but would conflict with the server. OS ephemeral ports also
+  cycle rather than being reissued immediately. Both gaps still fail loudly with `EADDRINUSE` at
+  startup rather than corrupting a run, so the trade-off stands.
 - **No dev-server escape hatch.** Considered and rejected: a second path leaves the flaky one
   available to be used by accident, and a 6.5s rebuild does not meaningfully obstruct the
-  edit-a-route-and-re-run loop.
+  edit-a-route-and-re-run loop. There is also a coverage cost: the e2e suite was the only automated
+  consumer of `npm run dev` (CI runs typecheck, vitest, build, and a Docker smoke test, never the
+  dev server), so a regression that breaks only the dev server now reaches a human only when
+  someone runs it manually — and the open `useContext` bug (see Out of scope) lives precisely
+  there.
 
 ## Out of scope
 

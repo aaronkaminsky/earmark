@@ -13,7 +13,7 @@ Design spec: `docs/superpowers/specs/2026-08-18-e2e-production-build-design.md`
 ## Global Constraints
 
 - `reuseExistingServer` stays `false`. Never change it to `true`: a reused stray dev server lacks `DATABASE_PATH=data/e2e.db` and `FIXTURE_PROVIDERS=1`, so the destructive suite would run against `data/app.db`, the real library.
-- No application code changes. Only `playwright.config.ts`, `package.json`, `e2e/global-setup.ts` → `e2e/reset-db.ts`, and `ROADMAP.md` are touched.
+- No application code changes. Only `playwright.config.ts`, `package.json`, `e2e/global-setup.ts` → `scripts/reset-e2e-db.ts`, and `ROADMAP.md` are touched.
 - The e2e server command must call `npm run build` and `npm run start` rather than inlining `react-router build` / `react-router-serve`, so the e2e path and the Docker path cannot drift apart.
 - Every value in `webServer.env` must be a string — `PORT: String(port)`, never a number.
 - Never raise per-test timeouts to make a failure go away. A timeout here is a signal, not a setting.
@@ -141,7 +141,10 @@ destructive suite at the real library rather than data/e2e.db."
 ### Task 2: Serve the suite from a production build
 
 **Files:**
-- Rename: `e2e/global-setup.ts` → `e2e/reset-db.ts` (via `git mv`)
+- Rename: `e2e/global-setup.ts` → `scripts/reset-e2e-db.ts` (via `git mv`) — moved out of `e2e/`,
+  Playwright's `testDir`, alongside the repo's other one-off scripts (`scripts/hash-password.ts`,
+  `scripts/backfill-release-language.ts`), since a script that deletes databases should not sit
+  where a future `testMatch` change could have a worker import and execute it mid-run.
 - Modify: `package.json:5-12` (scripts)
 - Modify: `playwright.config.ts` (command, `PORT`, timeout, drop `globalSetup`)
 
@@ -151,16 +154,19 @@ destructive suite at the real library rather than data/e2e.db."
 
 - [ ] **Step 1: Convert the setup hook into a standalone script**
 
-Playwright starts `webServer` **before** `globalSetup` — measured at 79ms apart — so the hook runs against an already-started server. Moving the reset into the server command makes it unconditionally first, removing any dependence on that undocumented ordering and making the server command self-contained.
+Playwright starts `webServer` **before** `globalSetup` — measured at 79ms apart — so the hook runs against an already-started server. Moving the reset into the server command makes it unconditionally first, removing any dependence on that undocumented ordering. It also makes `DATABASE_PATH` the single source of truth for both the reset and the server, so they cannot disagree — the old `globalSetup` hardcoded `data/e2e.db` while the server read its path from the environment, a latent divergence that would have gone unnoticed until someone changed one and not the other.
 
-(An earlier revision of this plan justified the move by claiming `react-router-serve` migrates at boot. That was wrong: `migrate()` is inside `create()`, reached only via `getDb()`'s lazy `singleton ??=`, so it runs on the first query in production exactly as in dev — verified by booting a production server with a fresh `DATABASE_PATH` and finding no database file. The move is defence in depth, not a bug fix.)
+(An earlier revision of this plan justified the move by claiming `react-router-serve` migrates at boot. That was wrong: `migrate()` is inside `create()`, reached only via `getDb()`'s lazy `singleton ??=`, so it runs on the first query in production exactly as in dev — verified by booting a production server with a fresh `DATABASE_PATH` and finding no database file.)
 
-Run: `git mv e2e/global-setup.ts e2e/reset-db.ts`
+The honest cost: this is what makes `npm run e2e:server` independently invocable outside Playwright — and therefore dangerous, since a bare invocation with the wrong `DATABASE_PATH` would delete the wrong database. That is why the script below carries two guards rather than the bare `rmSync` calls the old `globalSetup` hook had.
 
-Then replace the contents of `e2e/reset-db.ts` — the same deletes, executed directly instead of exported as a hook, with the path taken from the environment and guarded:
+Run: `git mv e2e/global-setup.ts scripts/reset-e2e-db.ts`
+
+Then replace the contents of `scripts/reset-e2e-db.ts` — the same deletes, executed directly instead of exported as a hook, with the path taken from the environment and guarded:
 
 ```ts
 import { rmSync } from "node:fs";
+import { basename } from "node:path";
 
 // Runs as the first link in the `npm run e2e:server` chain so the reset is
 // unconditionally ordered before the server starts, rather than relying on
@@ -171,9 +177,9 @@ if (!path) throw new Error("DATABASE_PATH must be set — run this via `npm run 
 // DATABASE_PATH also points at the real library (see .env.example, Dockerfile),
 // so without this check a stray `DATABASE_PATH=data/app.db` in the shell would
 // delete the user's actual data instead of merely serving it.
-if (!path.endsWith("e2e.db")) {
+if (basename(path) !== "e2e.db") {
   throw new Error(
-    `refusing to reset ${path}: only a database path ending in "e2e.db" may be reset; this guards against deleting data/app.db, the real library`,
+    `refusing to reset ${path}: only a database path whose filename is exactly "e2e.db" may be reset; this guards against deleting data/app.db, the real library`,
   );
 }
 rmSync(path, { force: true });
@@ -195,7 +201,7 @@ In `package.json`, add `e2e:server` to `scripts`, leaving every other script unt
     "typecheck": "react-router typegen && tsc",
     "test": "vitest run",
     "e2e": "playwright test",
-    "e2e:server": "tsx e2e/reset-db.ts && npm run build && npm run start"
+    "e2e:server": "tsx scripts/reset-e2e-db.ts && npm run build && npm run start"
   },
 ```
 
@@ -232,7 +238,7 @@ Expected: typecheck silent, then `6 passed`. The run now includes ~6.5s of build
 
 - [ ] **Step 5: Prove the database survived the run**
 
-The sharp test for the ordering bug. If the reset were still racing the server, the server would hold an unlinked inode and nothing would reopen the path — so the file would be absent, or present with zero rows.
+Confirms the reset ran and the suite populated a fresh database — that the reset is ordered before the server and did not leave it empty.
 
 Run:
 ```bash
@@ -244,7 +250,7 @@ Expected: the file exists and is non-zero in size, and `works:` reports a count 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add playwright.config.ts package.json e2e/reset-db.ts
+git add playwright.config.ts package.json scripts/reset-e2e-db.ts
 git commit -m "test: serve e2e from a production build
 
 Removes Vite's dependency optimizer from the e2e path, the leading

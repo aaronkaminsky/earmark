@@ -27,14 +27,15 @@ process.env.__E2E_PORT = String(port);
 
 export default defineConfig({
   testDir: "e2e",
-  globalSetup: "./e2e/global-setup.ts",
   workers: 1,
   use: { baseURL: `http://localhost:${port}` },
   webServer: {
-    command: `npm run dev -- --port ${port}`,
+    command: "npm run e2e:server",
     port,
     reuseExistingServer: false,
+    timeout: 120_000,
     env: {
+      PORT: String(port),
       FIXTURE_PROVIDERS: "1",
       FIXTURE_VISION: "1",
       SCANS_DIR: "data/e2e-scans",

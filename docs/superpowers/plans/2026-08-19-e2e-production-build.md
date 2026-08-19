@@ -4,7 +4,7 @@
 
 **Goal:** Remove Vite's dependency optimizer from the e2e path by serving the suite from a production build, eliminating the intermittent flakiness on ROADMAP line 60.
 
-**Architecture:** Playwright's `webServer` stops running `npm run dev` and instead runs a new `npm run e2e:server`, which resets the e2e database, builds, and serves via `react-router-serve` — the same pair the Dockerfile runs. The port moves from a fixed 3000 to a free ephemeral port probed at config load, so a stray dev server cannot collide. The database reset moves out of Playwright's `globalSetup` because that hook provably runs *after* `webServer` starts, and the production server migrates at boot.
+**Architecture:** Playwright's `webServer` stops running `npm run dev` and instead runs a new `npm run e2e:server`, which resets the e2e database, builds, and serves via `react-router-serve` — the same pair the Dockerfile runs. The port moves from a fixed 3000 to a free ephemeral port probed at config load, so a stray dev server cannot collide. The database reset moves out of Playwright's `globalSetup`, which provably runs *after* `webServer` starts, into the server command — so its ordering is structural rather than dependent on an undocumented hook order.
 
 **Tech Stack:** Playwright 1.61, React Router 8.3 (`@react-router/serve`), Vite 8, better-sqlite3, tsx.
 
@@ -157,17 +157,31 @@ Playwright starts `webServer` **before** `globalSetup` — measured at 79ms apar
 
 Run: `git mv e2e/global-setup.ts e2e/reset-db.ts`
 
-Then replace the contents of `e2e/reset-db.ts` — the same three deletes, executed directly instead of exported as a hook:
+Then replace the contents of `e2e/reset-db.ts` — the same deletes, executed directly instead of exported as a hook, with the path taken from the environment and guarded:
 
 ```ts
 import { rmSync } from "node:fs";
 
-// Runs from npm run e2e:server, ahead of the build, because Playwright starts
-// webServer before globalSetup and the production server migrates at boot.
-rmSync("data/e2e.db", { force: true });
-rmSync("data/e2e.db-wal", { force: true });
-rmSync("data/e2e.db-shm", { force: true });
+// Runs as the first link in the `npm run e2e:server` chain so the reset is
+// unconditionally ordered before the server starts, rather than relying on
+// undocumented ordering between Playwright's webServer and globalSetup.
+const path = process.env.DATABASE_PATH;
+if (!path) throw new Error("DATABASE_PATH must be set — run this via `npm run e2e`, not directly");
+// Positive allowlist: only ever delete a file that is by definition disposable.
+// DATABASE_PATH also points at the real library (see .env.example, Dockerfile),
+// so without this check a stray `DATABASE_PATH=data/app.db` in the shell would
+// delete the user's actual data instead of merely serving it.
+if (!path.endsWith("e2e.db")) {
+  throw new Error(
+    `refusing to reset ${path}: only a database path ending in "e2e.db" may be reset; this guards against deleting data/app.db, the real library`,
+  );
+}
+rmSync(path, { force: true });
+rmSync(`${path}-wal`, { force: true });
+rmSync(`${path}-shm`, { force: true });
 ```
+
+Both throws must stay above every `rmSync`, and this file must remain the first link of the `&&` chain — that placement is what stops a bare `npm run e2e:server` from reaching the build or the server.
 
 - [ ] **Step 2: Add the e2e server script**
 
@@ -237,10 +251,11 @@ Removes Vite's dependency optimizer from the e2e path, the leading
 suspect for the intermittent flakiness, and makes the suite exercise
 the artifact Docker actually ships.
 
-The database reset moves out of globalSetup into the server command:
-Playwright starts webServer first, and react-router-serve migrates at
-boot where the dev server migrated lazily, so the hook would have
-deleted the database out from under the running server."
+The database reset moves out of globalSetup into the server command, so
+its ordering is structural rather than resting on Playwright's
+undocumented webServer/globalSetup order, and the server command is
+self-contained. It also refuses to run without a DATABASE_PATH, and
+refuses any path that is not an e2e database."
 ```
 
 ---

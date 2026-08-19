@@ -72,7 +72,12 @@ function freePort(): Promise<number> {
   });
 }
 
-const port = await freePort();
+// Playwright re-imports this config in each worker process, separately from
+// the process that starts webServer. Without caching, that second import
+// would probe a different free port than the one the server is listening
+// on, and every test would get ECONNREFUSED.
+const port = process.env.__E2E_PORT ? Number(process.env.__E2E_PORT) : await freePort();
+process.env.__E2E_PORT = String(port);
 
 export default defineConfig({
   testDir: "e2e",
@@ -201,6 +206,8 @@ In `playwright.config.ts`, delete the `globalSetup` line, and change `webServer`
 ```
 
 The default `webServer.timeout` is 60s; the build measures 6.5s but 120s leaves room on a cold machine. `PORT` is what `react-router-serve` reads (`node_modules/@react-router/serve/dist/cli.js:82`).
+
+Leave the `freePort()` function and the two `process.env.__E2E_PORT` cache lines above `defineConfig` exactly as Task 1 left them. That cache is load-bearing: Playwright re-imports this config in its worker process, and without it the workers probe a different port than the server is listening on, failing every test with connection-refused. Only the `globalSetup` line and the `webServer` block change in this step.
 
 - [ ] **Step 4: Verify the suite passes against the production server**
 

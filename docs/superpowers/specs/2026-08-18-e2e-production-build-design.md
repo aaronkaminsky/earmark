@@ -37,24 +37,25 @@ actually ships.
 A full production build measures **6.5s** on this machine (3.4s client + 1.4s SSR). That is a
 deterministic cost traded against an intermittent ~35s penalty plus real flakes.
 
-### Ordering: why the database reset must move
-
-`react-router-serve` loads `build/server/index.js` at boot, which evaluates
-`app/db/client.server.ts` and runs `migrate()` immediately. The dev server does not — it loads app
-modules lazily, on the first request. That difference makes an ordering detail newly load-bearing.
+### Ordering: where the database reset lives
 
 Playwright starts `webServer` **before** `globalSetup`. Measured directly, with a stub server and a
 timestamping setup hook: `WEBSERVER_CMD_AT 1787116425752`, `GLOBAL_SETUP_AT 1787116425831` — the
-hook runs 79ms later.
+hook runs 79ms later. So `e2e/global-setup.ts`, which deletes `data/e2e.db` and its `-wal`/`-shm`
+companions, runs against an already-started server.
 
-Today `e2e/global-setup.ts` deletes `data/e2e.db` and its `-wal`/`-shm` companions. Against a
-production server that delete would land *after* the server had already created and migrated the
-file, leaving the process writing to an unlinked inode with its WAL and SHM files gone. That fails
-anywhere between "silently persists nothing" and "database disk image is malformed", and would have
-presented as a fresh round of flakiness.
+**A correction to an earlier draft of this document.** It claimed that `react-router-serve`
+migrates at boot where the dev server migrates lazily, and that the delete would therefore land
+after the server had created the file, leaving it writing to an unlinked inode. That is wrong.
+`migrate()` sits inside `create()` in `app/db/client.server.ts`, reached only through `getDb()`'s
+lazy `singleton ??=`, so it runs on the first request that queries the database — in production
+exactly as in dev. Verified by booting a production server with a fresh `DATABASE_PATH`: no
+database file existed after boot, nor after a `/login` request that returned 200.
 
-So the reset moves ahead of the server into the server command itself, making the sequence
-structural — reset, build, boot, migrate — rather than dependent on a hook ordering that can drift.
+The reset still moves into the server command, but as defence in depth rather than a bug fix. As
+the first link of `npm run e2e:server` it is unconditionally ordered before the server starts,
+which removes any dependence on Playwright's undocumented `webServer`/`globalSetup` ordering, and
+it makes the server command self-contained. Both are worth having; neither was a live defect.
 
 ### Port selection
 

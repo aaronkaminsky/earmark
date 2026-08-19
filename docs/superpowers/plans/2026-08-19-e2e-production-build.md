@@ -151,7 +151,9 @@ destructive suite at the real library rather than data/e2e.db."
 
 - [ ] **Step 1: Convert the setup hook into a standalone script**
 
-Playwright starts `webServer` **before** `globalSetup` — measured at 79ms apart — and `react-router-serve` runs `migrate()` at boot rather than on first request. Leaving the reset in the hook would delete the database out from under the running server, which fails anywhere between "silently persists nothing" and "database disk image is malformed".
+Playwright starts `webServer` **before** `globalSetup` — measured at 79ms apart — so the hook runs against an already-started server. Moving the reset into the server command makes it unconditionally first, removing any dependence on that undocumented ordering and making the server command self-contained.
+
+(An earlier revision of this plan justified the move by claiming `react-router-serve` migrates at boot. That was wrong: `migrate()` is inside `create()`, reached only via `getDb()`'s lazy `singleton ??=`, so it runs on the first query in production exactly as in dev — verified by booting a production server with a fresh `DATABASE_PATH` and finding no database file. The move is defence in depth, not a bug fix.)
 
 Run: `git mv e2e/global-setup.ts e2e/reset-db.ts`
 

@@ -14,23 +14,38 @@ test("login → scan → review → add", async ({ page }) => {
   // Scoped to main: the nav's "Log out" button is also type=submit.
   await expect(page.locator("main button[type=submit]")).toBeDisabled();
 
-  // A 3000px canvas, so the browser genuinely has to resize it down to 2576.
-  await page.evaluate(async () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 3000;
-    canvas.height = 2000;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#777";
-    ctx.fillRect(0, 0, 3000, 2000);
-    const blob = await new Promise<Blob>((resolve) =>
-      canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.9),
+  // Both routes to a photo stay reachable: Android Chrome gives the camera only
+  // with `capture`, and an existing photo only without it.
+  await expect(page.locator('main input[type="file"][capture="environment"]')).toHaveCount(1);
+  await expect(page.locator('main input[type="file"]:not([capture])')).toHaveCount(1);
+
+  const pickFile = (selector: string, width: number, height: number) =>
+    page.evaluate(
+      async ({ selector, width, height }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d")!;
+        ctx.fillStyle = "#777";
+        ctx.fillRect(0, 0, width, height);
+        const blob = await new Promise<Blob>((resolve) =>
+          canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.9),
+        );
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob], "shelf.jpg", { type: "image/jpeg" }));
+        const input = document.querySelector(selector) as HTMLInputElement;
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      { selector, width, height },
     );
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([blob], "shelf.jpg", { type: "image/jpeg" }));
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+
+  // Choosing an existing photo drives the preview, not just the camera input.
+  await pickFile('main input[type="file"]:not([capture])', 1200, 800);
+  await expect(page.locator("main button[type=submit]")).toBeEnabled();
+
+  // A 3000px canvas, so the browser genuinely has to resize it down to 2576.
+  await pickFile('main input[type="file"][capture="environment"]', 3000, 2000);
 
   // The resize reports its result and the estimates stop reading "—".
   await expect(page.locator("body")).toContainText("2576 × 1717");

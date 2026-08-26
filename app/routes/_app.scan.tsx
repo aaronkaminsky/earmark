@@ -237,18 +237,32 @@ export default function ScanPage() {
       <PageHeader title="Scan" />
 
       <Form method="post" encType="multipart/form-data" onSubmit={onSubmit} className="max-w-md space-y-4">
-        <label className="block cursor-pointer rounded-xl border-2 border-dashed border-gray-300 p-6 text-center dark:border-gray-700">
-          <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" onChange={onPick} />
+        {/*
+          Two inputs, not one. `capture` makes Android Chrome go straight to the
+          camera with no way to reach an existing photo; without it, Chrome opens
+          the media picker, which has no camera entry. Neither attribute alone
+          offers both, so each route gets its own control.
+        */}
+        <div className="rounded-xl border-2 border-dashed border-gray-300 p-6 text-center dark:border-gray-700">
           {preview ? (
             <img src={preview.url} alt="" className="mx-auto max-h-56 rounded-lg" />
           ) : (
             <span className="flex flex-col items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <Camera className="h-8 w-8" aria-hidden="true" />
               <span className="font-medium text-gray-700 dark:text-gray-200">Take a photo of a shelf</span>
-              <span>or choose one from this device</span>
             </span>
           )}
-        </label>
+          <div className="mt-4 flex gap-2">
+            <label className="flex-1 cursor-pointer rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-200">
+              <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" onChange={onPick} />
+              Camera
+            </label>
+            <label className="flex-1 cursor-pointer rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-200">
+              <input type="file" name="photo" accept="image/*" className="sr-only" onChange={onPick} />
+              Choose a photo
+            </label>
+          </div>
+        </div>
 
         {preview ? (
           <p className="text-xs text-gray-500 dark:text-gray-400">

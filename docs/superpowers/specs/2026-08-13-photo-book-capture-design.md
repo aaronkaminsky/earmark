@@ -49,9 +49,17 @@ photograph into a few hundred KB over the LAN, and it guarantees the stored imag
 what the model saw. Crops are then pure CSS, so the project acquires no image-processing dependency
 and no native build step in Docker.
 
-**Capture uses a file input, not `getUserMedia`.** `<input type="file" accept="image/*"
-capture="environment">` opens the phone's native camera and works over plain `http://` on a LAN.
-Live in-page preview would require a secure context and therefore TLS work, for no gain.
+**Capture uses a file input, not `getUserMedia`.** `<input type="file" accept="image/*">` reaches
+the phone's native camera and works over plain `http://` on a LAN. Live in-page preview would
+require a secure context and therefore TLS work, for no gain.
+
+**Two file inputs, because `capture` is all-or-nothing.** On Android Chrome the attribute admits no
+middle ground: with `capture="environment"` the picker is skipped entirely and an existing photo is
+unreachable; without it Chrome opens the media picker, which offers no camera. A shelf is usually
+photographed on the spot, but a photo taken earlier — or on another device — is a normal thing to
+want to scan, so both routes get their own control ("Camera" and "Choose a photo") over a shared
+change handler. Revised 2026-08-26, after the single-input version shipped promising "or choose one
+from this device" in copy while making it impossible.
 
 **Estimates use list prices, never promotional ones.** Claude Sonnet 5 carries a promotional
 $2/$10 per MTok through 2026-08-31. The table uses its list $3/$15. An estimate that reads low the
@@ -222,7 +230,8 @@ Loader returns the default model, the allowlist with per-model price metadata, t
 total, and — critically — whether the API key is configured, so a missing key is reported *before*
 a photograph is taken rather than as a 500 afterwards.
 
-The page holds a `<input type="file" accept="image/*" capture="environment">`, a model radio group
+The page holds two `<input type="file" accept="image/*">` controls — one carrying
+`capture="environment"` for the camera, one without it for an existing photo — a model radio group
 showing a live estimate per model, and the batch-level status selector defaulting to `read`. Client
 script resizes the chosen image on a `<canvas>` to 2576px on the long edge, exports JPEG at 0.85,
 and submits it with its dimensions as multipart form data. Uploads over 8 MB are rejected server-side.

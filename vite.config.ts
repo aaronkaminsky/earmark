@@ -7,6 +7,31 @@ export default defineConfig({
   plugins: [tailwindcss(), reactRouter()],
   optimizeDeps: {
     /**
+     * Every client dependency, listed so the optimized set is complete when the
+     * dev server starts rather than being filled in as pages are visited. Left
+     * to discover them lazily, Vite finds `clsx` and `lucide-react` partway
+     * through the first page of a cold session and announces "optimized
+     * dependencies changed" — a full reload that lands on whatever the user was
+     * doing. On the login page that is a form being filled, and the reload
+     * discards it; a Playwright login fails outright on a cold cache and
+     * succeeds against the same server once warm.
+     *
+     * Keep this in step with the real client dependencies. To regenerate after
+     * adding one, warm a dev server and read the keys of
+     * `node_modules/.vite/deps/_metadata.json`.
+     */
+    include: [
+      "clsx",
+      "lucide-react",
+      "react",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "react-dom",
+      "react-dom/client",
+      "react-router",
+      "react-router/dom",
+    ],
+    /**
      * Server-only packages, reached solely through `*.server.ts`. The production
      * client bundle contains none of them, but Vite's dev-time dependency
      * scanner follows those imports anyway and pre-bundles them for the client.

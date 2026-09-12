@@ -97,10 +97,10 @@ test("a second run and dismissed rows never duplicate or re-alert", async () => 
   expect(rows[0].state).toBe("dismissed");
 });
 
-test("paused and dropped follows are skipped", async () => {
+test("archived follows are skipped", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
-  setSeriesFollowStatus(db, sid, "paused");
+  setSeriesFollowStatus(db, sid, "archived");
   const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
   expect(stats).toEqual({ checked: 0, found: 0, failures: 0, degraded: 0 });
 });
@@ -429,23 +429,13 @@ test("checkSeriesNow reuses an existing follow rather than creating a second", a
   expect(db.select().from(follow).all()).toHaveLength(1);
 });
 
-test("checkSeriesNow searches a paused follow without reactivating it", async () => {
+test("checkSeriesNow searches an archived follow without reactivating it", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
-  setSeriesFollowStatus(db, sid, "paused");
+  setSeriesFollowStatus(db, sid, "archived");
   const { found } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
   expect(found).toBe(1);
-  expect(getSeriesFollow(db, sid)?.status).toBe("paused");
-  expect(db.select().from(follow).all()).toHaveLength(1);
-});
-
-test("checkSeriesNow searches a dropped follow without reactivating it", async () => {
-  const db = createTestDb();
-  const sid = seedDresden(db);
-  setSeriesFollowStatus(db, sid, "dropped");
-  const { found } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
-  expect(found).toBe(1);
-  expect(getSeriesFollow(db, sid)?.status).toBe("dropped");
+  expect(getSeriesFollow(db, sid)?.status).toBe("archived");
   expect(db.select().from(follow).all()).toHaveLength(1);
 });
 

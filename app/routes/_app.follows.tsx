@@ -70,7 +70,7 @@ export default function Follows() {
               <input type="hidden" name="intent" value="status" />
               <input type="hidden" name="followId" value={r.id} />
               <Select name="status" defaultValue={r.status}>
-                {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
+                {["active", "archived"].map((s) => <option key={s}>{s}</option>)}
               </Select>
               <Button type="submit" variant="secondary">Update</Button>
             </Form>

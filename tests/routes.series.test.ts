@@ -107,8 +107,8 @@ test("follow intent creates and updates a series follow", async () => {
   const res = await post("active");
   expect(res.status).toBe(302);
   expect(getSeriesFollow(db, s.id)?.status).toBe("active");
-  await post("dropped");
-  expect(getSeriesFollow(db, s.id)?.status).toBe("dropped");
+  await post("archived");
+  expect(getSeriesFollow(db, s.id)?.status).toBe("archived");
   let caught: any;
   try { await post("nonsense"); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);

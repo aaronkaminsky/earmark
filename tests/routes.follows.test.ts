@@ -26,7 +26,7 @@ test("follows loader lists follows; status action updates them", async () => {
   const a = all.find((s) => s.name === "Series A")!;
   const b = all.find((s) => s.name === "Series B")!;
   setSeriesFollowStatus(db, a.id, "active");
-  setSeriesFollowStatus(db, b.id, "paused");
+  setSeriesFollowStatus(db, b.id, "archived");
 
   const { loader, action } = await import("../app/routes/_app.follows");
   const data = await (loader as any)({ request: await authedRequest("http://x/follows") });

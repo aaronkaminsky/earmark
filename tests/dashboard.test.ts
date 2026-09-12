@@ -33,7 +33,7 @@ test("nextUpWidget returns next unread per active follow only", () => {
   const c = seedSeries(db, "Gamma", ["G1", "G2"], 1);
   setSeriesFollowStatus(db, a, "active");
   setSeriesFollowStatus(db, b, "active");
-  setSeriesFollowStatus(db, c, "paused");
+  setSeriesFollowStatus(db, c, "archived");
   const rows = nextUpWidget(db);
   expect(rows).toEqual([{ seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2" }]);
 });

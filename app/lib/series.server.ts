@@ -10,7 +10,7 @@ function likeContains(term: string): string {
 }
 
 const FOLLOW_STATUS_RANK =
-  "CASE f.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'dropped' THEN 2 ELSE 3 END";
+  "CASE f.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END";
 
 export function restampSeriesMediaTypes(db: Db): number {
   let changed = 0;
@@ -64,7 +64,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, sourceId))).all();
 
     let repointedFollowId: number | null = null;
-    let deletedFollowStatus: "active" | "paused" | "dropped" | null = null;
+    let deletedFollowStatus: "active" | "archived" | null = null;
     let deletedFollowLastCheckedAt: string | null = null;
     let movedReleaseIds: number[] = [];
 
@@ -288,7 +288,7 @@ export function undoLastMerge(db: Db): number {
       const [newFollow] = db.insert(follow).values({
         targetType: "series",
         targetId: newSource.id,
-        status: snap.deletedFollowStatus as "active" | "paused" | "dropped",
+        status: snap.deletedFollowStatus as "active" | "archived",
         lastCheckedAt: snap.deletedFollowLastCheckedAt,
       }).returning().all();
       const releaseIds = JSON.parse(snap.movedReleaseIds ?? "[]") as number[];
@@ -306,7 +306,7 @@ export function listAllSeries(
   db: Db,
   opts: {
     q?: string;
-    followStatus?: "active" | "paused" | "dropped" | "none";
+    followStatus?: "active" | "archived" | "none";
     sort?: "name" | "mediaType" | "workCount" | "followStatus";
     dir?: "asc" | "desc";
   } = {},

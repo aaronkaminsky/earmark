@@ -60,7 +60,7 @@ export const seriesMergeUndo = sqliteTable("series_merge_undo", {
   targetSeriesId: integer("target_series_id").notNull().references(() => series.id),
   movedWorkIds: text("moved_work_ids").notNull(),
   repointedFollowId: integer("repointed_follow_id"),
-  deletedFollowStatus: text("deleted_follow_status", { enum: ["active", "paused", "dropped"] }),
+  deletedFollowStatus: text("deleted_follow_status", { enum: ["active", "archived"] }),
   deletedFollowLastCheckedAt: text("deleted_follow_last_checked_at"),
   movedReleaseIds: text("moved_release_ids"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
@@ -102,7 +102,7 @@ export const follow = sqliteTable("follow", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   targetType: text("target_type", { enum: ["series", "creator"] }).notNull(),
   targetId: integer("target_id").notNull(),
-  status: text("status", { enum: ["active", "paused", "dropped"] }).notNull().default("active"),
+  status: text("status", { enum: ["active", "archived"] }).notNull().default("active"),
   lastCheckedAt: text("last_checked_at"),
   ...timestamps,
 }, (t) => [uniqueIndex("follow_target").on(t.targetType, t.targetId)]);

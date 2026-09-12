@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow, followSuppression } from "../db/schema";
 
-export const FOLLOW_STATUSES = ["active", "paused", "dropped"] as const;
+export const FOLLOW_STATUSES = ["active", "archived"] as const;
 export type FollowStatus = (typeof FOLLOW_STATUSES)[number];
 
 export function getSeriesFollow(db: Db, seriesId: number) {
@@ -26,7 +26,7 @@ export function listSeriesFollows(db: Db) {
     `SELECT f.id, f.status, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
      FROM follow f JOIN series s ON s.id = f.target_id
      WHERE f.target_type = 'series'
-     ORDER BY CASE f.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END, s.name`,
+     ORDER BY CASE f.status WHEN 'active' THEN 0 ELSE 1 END, s.name`,
   ).all() as { id: number; status: string; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
 }
 

@@ -239,7 +239,7 @@ test("mergeSeries keeps the target follow and repoints source releases", () => {
   db.insert(series).values({ name: "Source" }).run();
   const [t] = db.select().from(series).where(eq(series.name, "Target")).all();
   const [s] = db.select().from(series).where(eq(series.name, "Source")).all();
-  const [tf] = db.insert(follow).values({ targetType: "series", targetId: t.id, status: "paused" }).returning().all();
+  const [tf] = db.insert(follow).values({ targetType: "series", targetId: t.id, status: "archived" }).returning().all();
   const [sf] = db.insert(follow).values({ targetType: "series", targetId: s.id }).returning().all();
   db.insert(release).values({ followId: sf.id, title: "New Book", provider: "t", providerRef: "R1" }).run();
 
@@ -248,7 +248,7 @@ test("mergeSeries keeps the target follow and repoints source releases", () => {
   const follows = db.select().from(follow).all();
   expect(follows).toHaveLength(1);
   expect(follows[0].id).toBe(tf.id);
-  expect(follows[0].status).toBe("paused");
+  expect(follows[0].status).toBe("archived");
   const releases = db.select().from(release).all();
   expect(releases).toHaveLength(1);
   expect(releases[0].followId).toBe(tf.id);
@@ -329,7 +329,7 @@ test("mergeSeries snapshots a deleted follow's moved releases", () => {
   const [source] = db.insert(series).values({ name: "Snap Source 2" }).returning().all();
   db.insert(follow).values({ targetType: "series", targetId: target.id }).run();
   const [sf] = db.insert(follow)
-    .values({ targetType: "series", targetId: source.id, status: "paused", lastCheckedAt: "2026-01-01T00:00:00.000Z" })
+    .values({ targetType: "series", targetId: source.id, status: "archived", lastCheckedAt: "2026-01-01T00:00:00.000Z" })
     .returning().all();
   const [r1] = db.insert(release).values({ followId: sf.id, title: "R1", provider: "p", providerRef: "ref1" }).returning().all();
 
@@ -337,7 +337,7 @@ test("mergeSeries snapshots a deleted follow's moved releases", () => {
 
   const [snap] = db.select().from(seriesMergeUndo).all();
   expect(snap.repointedFollowId).toBeNull();
-  expect(snap.deletedFollowStatus).toBe("paused");
+  expect(snap.deletedFollowStatus).toBe("archived");
   expect(snap.deletedFollowLastCheckedAt).toBe("2026-01-01T00:00:00.000Z");
   expect(JSON.parse(snap.movedReleaseIds!)).toEqual([r1.id]);
 });
@@ -424,7 +424,7 @@ test("undoLastMerge restores a deleted follow and its releases", () => {
   const [source] = db.insert(series).values({ name: "Undo Source 2" }).returning().all();
   db.insert(follow).values({ targetType: "series", targetId: target.id }).run();
   const [sf] = db.insert(follow)
-    .values({ targetType: "series", targetId: source.id, status: "paused" }).returning().all();
+    .values({ targetType: "series", targetId: source.id, status: "archived" }).returning().all();
   const [r1] = db.insert(release).values({ followId: sf.id, title: "R", provider: "p", providerRef: "ref2" }).returning().all();
 
   mergeSeries(db, target.id, source.id);
@@ -432,7 +432,7 @@ test("undoLastMerge restores a deleted follow and its releases", () => {
 
   const restoredFollows = db.select().from(follow).where(eq(follow.targetId, newSourceId)).all();
   expect(restoredFollows).toHaveLength(1);
-  expect(restoredFollows[0].status).toBe("paused");
+  expect(restoredFollows[0].status).toBe("archived");
   const [restoredRelease] = db.select().from(release).where(eq(release.id, r1.id)).all();
   expect(restoredRelease.followId).toBe(restoredFollows[0].id);
 });
@@ -796,15 +796,14 @@ test("listAllSeries filters by follow status, including unfollowed", () => {
   const mk = (ext: string, title: string, seriesName: string) =>
     ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
   mk("FF1", "Book 1", "Followed Active");
-  mk("FF2", "Book 2", "Followed Paused");
+  mk("FF2", "Book 2", "Followed Archived");
   mk("FF3", "Book 3", "Not Followed");
   const byName = (n: string) => db.select().from(series).where(eq(series.name, n)).all()[0];
   db.insert(follow).values({ targetType: "series", targetId: byName("Followed Active").id, status: "active" }).run();
-  db.insert(follow).values({ targetType: "series", targetId: byName("Followed Paused").id, status: "paused" }).run();
+  db.insert(follow).values({ targetType: "series", targetId: byName("Followed Archived").id, status: "archived" }).run();
 
   expect(listAllSeries(db, { followStatus: "active" }).map((r) => r.name)).toEqual(["Followed Active"]);
-  expect(listAllSeries(db, { followStatus: "paused" }).map((r) => r.name)).toEqual(["Followed Paused"]);
-  expect(listAllSeries(db, { followStatus: "dropped" })).toEqual([]);
+  expect(listAllSeries(db, { followStatus: "archived" }).map((r) => r.name)).toEqual(["Followed Archived"]);
   expect(listAllSeries(db, { followStatus: "none" }).map((r) => r.name)).toEqual(["Not Followed"]);
   expect(listAllSeries(db).map((r) => r.name)).toHaveLength(3);
 });
@@ -813,19 +812,19 @@ test("listAllSeries sorts by follow status, unfollowed last", () => {
   const db = createTestDb();
   const mk = (ext: string, title: string, seriesName: string) =>
     ingestCandidate(db, { provider: "t", externalId: ext, title, authors: [], isbns: [], seriesName });
-  mk("FS1", "Book 1", "Zeta Dropped");
+  mk("FS1", "Book 1", "Zeta Archived");
   mk("FS2", "Book 2", "Yankee Unfollowed");
   mk("FS3", "Book 3", "Xray Active");
-  mk("FS4", "Book 4", "Whiskey Paused");
+  mk("FS4", "Book 4", "Whiskey Archived");
   const byName = (n: string) => db.select().from(series).where(eq(series.name, n)).all()[0];
-  db.insert(follow).values({ targetType: "series", targetId: byName("Zeta Dropped").id, status: "dropped" }).run();
+  db.insert(follow).values({ targetType: "series", targetId: byName("Zeta Archived").id, status: "archived" }).run();
   db.insert(follow).values({ targetType: "series", targetId: byName("Xray Active").id, status: "active" }).run();
-  db.insert(follow).values({ targetType: "series", targetId: byName("Whiskey Paused").id, status: "paused" }).run();
+  db.insert(follow).values({ targetType: "series", targetId: byName("Whiskey Archived").id, status: "archived" }).run();
 
   expect(listAllSeries(db, { sort: "followStatus" }).map((r) => r.name))
-    .toEqual(["Xray Active", "Whiskey Paused", "Zeta Dropped", "Yankee Unfollowed"]);
+    .toEqual(["Xray Active", "Whiskey Archived", "Zeta Archived", "Yankee Unfollowed"]);
   expect(listAllSeries(db, { sort: "followStatus", dir: "desc" }).map((r) => r.name))
-    .toEqual(["Yankee Unfollowed", "Zeta Dropped", "Whiskey Paused", "Xray Active"]);
+    .toEqual(["Yankee Unfollowed", "Whiskey Archived", "Zeta Archived", "Xray Active"]);
 });
 
 test("listAllSeries combines a wildcard-containing search with a follow filter", () => {

@@ -236,10 +236,10 @@ export default function SeriesPage() {
       <div className="mb-6 flex flex-wrap gap-3">
         <Form method="post" className="flex items-center gap-2">
           <input type="hidden" name="intent" value="follow" />
-          {p.follow && p.follow.status !== "dropped" ? (
+          {p.follow && p.follow.status !== "archived" ? (
             <>
               <Select name="status" defaultValue={p.follow.status}>
-                {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
+                {["active", "archived"].map((s) => <option key={s}>{s}</option>)}
               </Select>
               <Button type="submit" variant="secondary">Update follow</Button>
             </>

@@ -20,7 +20,8 @@ function runDataStatements(db: ReturnType<typeof createTestDb>) {
 test("0008 turns a never-checked dropped follow into a suppression", () => {
   const db = createTestDb();
   const [s] = db.insert(series).values({ name: "Dismissed", mediaType: "book" }).returning().all();
-  db.insert(follow).values({ targetType: "series", targetId: s.id, status: "dropped" }).run();
+  // Deliberately pre-migration data: "dropped" predates the narrowed status union.
+  db.insert(follow).values({ targetType: "series", targetId: s.id, status: "dropped" as unknown as "archived" }).run();
 
   runDataStatements(db);
 
@@ -33,8 +34,9 @@ test("0008 turns a never-checked dropped follow into a suppression", () => {
 test("0008 archives a dropped follow that was checked or has releases", () => {
   const db = createTestDb();
   const [s] = db.insert(series).values({ name: "Real Follow", mediaType: "book" }).returning().all();
+  // Deliberately pre-migration data: "dropped" predates the narrowed status union.
   const [f] = db.insert(follow).values({
-    targetType: "series", targetId: s.id, status: "dropped",
+    targetType: "series", targetId: s.id, status: "dropped" as unknown as "archived",
     lastCheckedAt: "2026-08-23T22:26:19.339Z",
   }).returning().all();
   db.insert(release).values({

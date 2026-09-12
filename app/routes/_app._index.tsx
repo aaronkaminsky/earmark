@@ -17,7 +17,7 @@ import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { findDuplicateWorkGroups, mergeWorks } from "../lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../lib/dashboard.server";
-import { setSeriesFollowStatus, suggestedFollows } from "../lib/follows.server";
+import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../lib/follows.server";
 import {
   lastReleaseCheckAt, latestNewReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
 } from "../lib/releases.server";
@@ -79,7 +79,7 @@ export async function action({ request }: Route.ActionArgs) {
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Response("series not found", { status: 404 });
   if (intent === "follow") setSeriesFollowStatus(db, seriesId, "active");
-  else if (intent === "dismiss") setSeriesFollowStatus(db, seriesId, "dropped");
+  else if (intent === "dismiss") suppressSeriesSuggestion(db, seriesId);
   else throw new Response("bad intent", { status: 400 });
   return redirect("/");
 }

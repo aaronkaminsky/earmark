@@ -107,6 +107,13 @@ export const follow = sqliteTable("follow", {
   ...timestamps,
 }, (t) => [uniqueIndex("follow_target").on(t.targetType, t.targetId)]);
 
+export const followSuppression = sqliteTable("follow_suppression", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  targetType: text("target_type", { enum: ["series", "creator"] }).notNull(),
+  targetId: integer("target_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (t) => [uniqueIndex("follow_suppression_target").on(t.targetType, t.targetId)]);
+
 export const release = sqliteTable("release", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   followId: integer("follow_id").notNull().references(() => follow.id),

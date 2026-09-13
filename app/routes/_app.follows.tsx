@@ -74,7 +74,16 @@ export default function Follows() {
           </li>
         ))}
       </ul>
-      {rows.length === 0 ? <EmptyState icon={Star} message="No follows yet. Follow a series from its page." className="mt-4" /> : null}
+      {rows.length === 0 ? (
+        <>
+          <EmptyState icon={Star} message="No active follows. Follow a series from its page." className="mt-4" />
+          <p className="mt-2 text-center text-sm">
+            <Link to="/series?follow=archived" className="text-orange-600 hover:underline dark:text-orange-400">
+              See archived follows
+            </Link>
+          </p>
+        </>
+      ) : null}
     </div>
   );
 }

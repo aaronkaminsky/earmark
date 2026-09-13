@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { follow, followSuppression, release, series } from "../app/db/schema";
+import { follow, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
 import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";

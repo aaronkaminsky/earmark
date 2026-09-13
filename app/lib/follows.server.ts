@@ -23,11 +23,11 @@ export function setSeriesFollowStatus(db: Db, seriesId: number, status: FollowSt
 
 export function listSeriesFollows(db: Db) {
   return db.$client.prepare(
-    `SELECT f.id, f.status, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
+    `SELECT f.id, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
      FROM follow f JOIN series s ON s.id = f.target_id
      WHERE f.target_type = 'series' AND f.status = 'active'
      ORDER BY s.name`,
-  ).all() as { id: number; status: string; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
+  ).all() as { id: number; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
 }
 
 export function suggestedFollows(db: Db, limit = 5) {

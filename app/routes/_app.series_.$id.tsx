@@ -149,6 +149,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     const db = getDb();
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
+    const wasFollowed = !!getSeriesFollow(db, seriesId);
     try {
       const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db));
       return backToSeries(seriesId, form, {
@@ -160,6 +161,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       const unavailable = e instanceof AllProvidersFailedError ? e.unavailable : [];
       return backToSeries(seriesId, form, {
         findError: "1",
+        ...(!wasFollowed ? { nowWatching: "1" } : {}),
         ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),
       });
     }

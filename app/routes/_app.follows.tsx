@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
-import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { follow } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -66,13 +65,11 @@ export default function Follows() {
               <Link to={`/series/${r.seriesId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.seriesName}</Link>
               {r.lastCheckedAt ? <span className="ml-2 text-gray-500 dark:text-gray-400">checked {r.lastCheckedAt.slice(0, 10)}</span> : null}
             </span>
-            <Form method="post" className="flex items-center gap-2">
+            <Form method="post">
               <input type="hidden" name="intent" value="status" />
               <input type="hidden" name="followId" value={r.id} />
-              <Select name="status" defaultValue={r.status}>
-                {["active", "archived"].map((s) => <option key={s}>{s}</option>)}
-              </Select>
-              <Button type="submit" variant="secondary">Update</Button>
+              <input type="hidden" name="status" value="archived" />
+              <Button type="submit" variant="secondary">Archive</Button>
             </Form>
           </li>
         ))}

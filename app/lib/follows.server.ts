@@ -25,8 +25,8 @@ export function listSeriesFollows(db: Db) {
   return db.$client.prepare(
     `SELECT f.id, f.status, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
      FROM follow f JOIN series s ON s.id = f.target_id
-     WHERE f.target_type = 'series'
-     ORDER BY CASE f.status WHEN 'active' THEN 0 ELSE 1 END, s.name`,
+     WHERE f.target_type = 'series' AND f.status = 'active'
+     ORDER BY s.name`,
   ).all() as { id: number; status: string; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
 }
 

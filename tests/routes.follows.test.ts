@@ -30,22 +30,22 @@ test("follows loader lists follows; status action updates them", async () => {
 
   const { loader, action } = await import("../app/routes/_app.follows");
   const data = await (loader as any)({ request: await authedRequest("http://x/follows") });
-  expect(data.rows.map((r: any) => r.seriesName)).toEqual(["Series A", "Series B"]);
+  expect(data.rows.map((r: any) => r.seriesName)).toEqual(["Series A"]);
 
-  const [bf] = db.select().from(follow).all().filter((f) => f.targetId === b.id);
+  const [af] = db.select().from(follow).all().filter((f) => f.targetId === a.id);
   const fd = new FormData();
   fd.set("intent", "status");
-  fd.set("followId", String(bf.id));
-  fd.set("status", "active");
+  fd.set("followId", String(af.id));
+  fd.set("status", "archived");
   const res = (await (action as any)({
     request: await authedRequest("http://x/follows", { method: "POST", body: fd }),
   })) as Response;
   expect(res.status).toBe(302);
-  expect(db.select().from(follow).all().find((f) => f.id === bf.id)?.status).toBe("active");
+  expect(db.select().from(follow).all().find((f) => f.id === af.id)?.status).toBe("archived");
 
   const bad = new FormData();
   bad.set("intent", "status");
-  bad.set("followId", String(bf.id));
+  bad.set("followId", String(af.id));
   bad.set("status", "nope");
   let caught: any;
   try {

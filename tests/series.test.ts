@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { creator, series, seriesWork, follow, release, work, workCreator, seriesMergeUndo } from "../app/db/schema";
+import { creator, series, seriesWork, follow, followSuppression, release, work, workCreator, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { suppressSeriesSuggestion } from "../app/lib/follows.server";
 import {
   addWorkToSeries,
   addWorksToSeries,
@@ -631,6 +632,34 @@ test("deleteSeries also removes the series' follow and any releases tied to it",
 
   expect(db.select().from(follow).all()).toHaveLength(0);
   expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("deleteSeries removes the series' suggestion suppression and leaves others alone", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Doomed Series" }).run();
+  db.insert(series).values({ name: "Other Series" }).run();
+  const [doomed] = db.select().from(series).where(eq(series.name, "Doomed Series")).all();
+  const [other] = db.select().from(series).where(eq(series.name, "Other Series")).all();
+  suppressSeriesSuggestion(db, doomed.id);
+  suppressSeriesSuggestion(db, other.id);
+
+  deleteSeries(db, doomed.id);
+
+  expect(db.select().from(followSuppression).all().map((r) => r.targetId)).toEqual([other.id]);
+});
+
+test("mergeSeries removes the absorbed series' suppression without silencing the target", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Target Series" }).run();
+  db.insert(series).values({ name: "Source Series" }).run();
+  const [target] = db.select().from(series).where(eq(series.name, "Target Series")).all();
+  const [source] = db.select().from(series).where(eq(series.name, "Source Series")).all();
+  suppressSeriesSuggestion(db, source.id);
+
+  mergeSeries(db, target.id, source.id);
+
+  // The source series no longer exists, and the user never dismissed the target.
+  expect(db.select().from(followSuppression).all()).toHaveLength(0);
 });
 
 test("deleteSeries rejects an unknown series id", () => {

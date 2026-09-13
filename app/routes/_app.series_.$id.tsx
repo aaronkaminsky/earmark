@@ -51,6 +51,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     follow: getSeriesFollow(db, seriesId),
     pendingUndo: pendingUndoForTarget(db, seriesId),
     candidates: seriesCandidates(db, seriesId),
+    nowWatching: url.searchParams.get("nowWatching") === "1",
     findError: url.searchParams.get("findError") === "1",
     findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
     providerNames: getProviders(db).map((p) => p.name),
@@ -148,18 +149,19 @@ export async function action({ request, params }: Route.ActionArgs) {
     const db = getDb();
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
+    const wasFollowed = !!getSeriesFollow(db, seriesId);
     try {
-      const { unavailable } = await checkSeriesNow(db, seriesId, getProviders(db));
-      return backToSeries(
-        seriesId,
-        form,
-        unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : undefined,
-      );
+      const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db));
+      return backToSeries(seriesId, form, {
+        ...(followCreated ? { nowWatching: "1" } : {}),
+        ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),
+      });
     } catch (e) {
       console.error("find missing books failed:", e);
       const unavailable = e instanceof AllProvidersFailedError ? e.unavailable : [];
       return backToSeries(seriesId, form, {
         findError: "1",
+        ...(!wasFollowed ? { nowWatching: "1" } : {}),
         ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),
       });
     }
@@ -236,12 +238,15 @@ export default function SeriesPage() {
       <div className="mb-6 flex flex-wrap gap-3">
         <Form method="post" className="flex items-center gap-2">
           <input type="hidden" name="intent" value="follow" />
-          {p.follow && p.follow.status !== "dropped" ? (
+          {p.follow?.status === "active" ? (
             <>
-              <Select name="status" defaultValue={p.follow.status}>
-                {["active", "paused", "dropped"].map((s) => <option key={s}>{s}</option>)}
-              </Select>
-              <Button type="submit" variant="secondary">Update follow</Button>
+              <input type="hidden" name="status" value="archived" />
+              <Button type="submit" variant="secondary">Archive</Button>
+            </>
+          ) : p.follow ? (
+            <>
+              <input type="hidden" name="status" value="active" />
+              <Button type="submit" variant="secondary">Resume watching</Button>
             </>
           ) : (
             <>
@@ -375,6 +380,12 @@ export default function SeriesPage() {
           </p>
         )}
       </section>
+
+      {p.nowWatching ? (
+        <p className="mb-6 text-sm text-gray-600 dark:text-gray-400">
+          Now watching {p.seriesName} for new books.
+        </p>
+      ) : null}
 
       {p.findError ? (
         <p className="mb-6 text-sm text-red-600 dark:text-red-400">

@@ -22,7 +22,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
   await page.goto("/?q=dune");
   await page.click("table >> text=Dune Chronicles");
   await page.click("button:has-text('Follow')");
-  await expect(page.locator("select[name=status]")).toHaveValue("active");
+  await expect(page.locator("button:has-text('Archive')")).toBeVisible();
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");

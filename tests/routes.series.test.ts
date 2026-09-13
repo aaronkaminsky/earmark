@@ -2,9 +2,9 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { series, seriesWork, work } from "../app/db/schema";
+import { follow, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
-import { getSeriesFollow } from "../app/lib/follows.server";
+import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
 
 beforeAll(() => {
@@ -107,11 +107,44 @@ test("follow intent creates and updates a series follow", async () => {
   const res = await post("active");
   expect(res.status).toBe(302);
   expect(getSeriesFollow(db, s.id)?.status).toBe("active");
-  await post("dropped");
-  expect(getSeriesFollow(db, s.id)?.status).toBe("dropped");
+  await post("archived");
+  expect(getSeriesFollow(db, s.id)?.status).toBe("archived");
   let caught: any;
   try { await post("nonsense"); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
+});
+
+test("archiving then resuming a follow preserves its check time and releases", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "AR1", title: "Round Trip Book", authors: [], isbns: [], seriesName: "Round Trip" });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Round Trip");
+  setSeriesFollowStatus(db, s.id, "active");
+  const before = getSeriesFollow(db, s.id)!;
+  db.update(follow).set({ lastCheckedAt: "2026-08-23T22:26:19.339Z" }).where(eq(follow.id, before.id)).run();
+  db.insert(release).values({
+    followId: before.id, title: "A candidate", provider: "t", providerRef: "rt1",
+  }).run();
+
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const post = async (status: string) => {
+    const form = new FormData();
+    form.set("intent", "follow");
+    form.set("status", status);
+    return (await (action as any)({
+      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+      params: { id: String(s.id) },
+    })) as Response;
+  };
+
+  await post("archived");
+  expect(getSeriesFollow(db, s.id)?.status).toBe("archived");
+  await post("active");
+
+  const after = getSeriesFollow(db, s.id)!;
+  expect(after.id).toBe(before.id);
+  expect(after.status).toBe("active");
+  expect(after.lastCheckedAt).toBe("2026-08-23T22:26:19.339Z");
+  expect(db.select().from(release).all().filter((r) => r.followId === before.id)).toHaveLength(1);
 });
 
 test("rename succeeds and updates the series", async () => {
@@ -555,6 +588,9 @@ test("find_missing follows the series, records candidates, and redirects back", 
   });
   db.insert(seriesWork).values({ seriesId: s.id, workId }).run();
 
+  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  expect(getSeriesFollow(db, s.id)).toBeNull();
+
   const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "find_missing");
@@ -564,8 +600,8 @@ test("find_missing follows the series, records candidates, and redirects back", 
   })) as Response;
 
   expect(res.status).toBe(302);
-  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
-  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  // The follow did not exist beforehand, so the page announces that it now watches this series.
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}?nowWatching=1`);
   expect(getSeriesFollow(db, s.id)?.status).toBe("active");
   const { seriesCandidates } = await import("../app/lib/releases.server");
   expect(seriesCandidates(db, s.id).length).toBeGreaterThan(0);

@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow } from "../db/schema";
+import { follow, followSuppression } from "../db/schema";
 
-export const FOLLOW_STATUSES = ["active", "paused", "dropped"] as const;
+export const FOLLOW_STATUSES = ["active", "archived"] as const;
 export type FollowStatus = (typeof FOLLOW_STATUSES)[number];
 
 export function getSeriesFollow(db: Db, seriesId: number) {
@@ -23,11 +23,11 @@ export function setSeriesFollowStatus(db: Db, seriesId: number, status: FollowSt
 
 export function listSeriesFollows(db: Db) {
   return db.$client.prepare(
-    `SELECT f.id, f.status, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
+    `SELECT f.id, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
      FROM follow f JOIN series s ON s.id = f.target_id
-     WHERE f.target_type = 'series'
-     ORDER BY CASE f.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END, s.name`,
-  ).all() as { id: number; status: string; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
+     WHERE f.target_type = 'series' AND f.status = 'active'
+     ORDER BY s.name`,
+  ).all() as { id: number; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
 }
 
 export function suggestedFollows(db: Db, limit = 5) {
@@ -37,9 +37,17 @@ export function suggestedFollows(db: Db, limit = 5) {
      JOIN series_work sw ON sw.series_id = s.id
      JOIN library_entry le ON le.work_id = sw.work_id AND le.status = 'read'
      WHERE NOT EXISTS (SELECT 1 FROM follow f WHERE f.target_type = 'series' AND f.target_id = s.id)
+       AND NOT EXISTS (SELECT 1 FROM follow_suppression fs
+                       WHERE fs.target_type = 'series' AND fs.target_id = s.id)
      GROUP BY s.id, s.name
      HAVING count(*) >= 2
      ORDER BY count(*) DESC, s.name
      LIMIT ?`,
   ).all(limit) as { seriesId: number; name: string; readCount: number }[];
+}
+
+export function suppressSeriesSuggestion(db: Db, seriesId: number): void {
+  db.insert(followSuppression)
+    .values({ targetType: "series", targetId: seriesId })
+    .onConflictDoNothing().run();
 }

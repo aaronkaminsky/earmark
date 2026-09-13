@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { follow, series } from "../app/db/schema";
+import { follow, followSuppression, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { getSeriesFollow, setSeriesFollowStatus, suggestedFollows } from "../app/lib/follows.server";
+import {
+  getSeriesFollow, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion,
+} from "../app/lib/follows.server";
 
 function seed(db: ReturnType<typeof createTestDb>, seriesName: string, readCount: number) {
   for (let i = 1; i <= readCount; i++) {
@@ -21,8 +23,8 @@ test("setSeriesFollowStatus upserts and getSeriesFollow reads back", () => {
   expect(getSeriesFollow(db, sid)).toBeNull();
   setSeriesFollowStatus(db, sid, "active");
   expect(getSeriesFollow(db, sid)?.status).toBe("active");
-  setSeriesFollowStatus(db, sid, "paused");
-  expect(getSeriesFollow(db, sid)?.status).toBe("paused");
+  setSeriesFollowStatus(db, sid, "archived");
+  expect(getSeriesFollow(db, sid)?.status).toBe("archived");
   expect(db.select().from(follow).all()).toHaveLength(1);
 });
 
@@ -31,7 +33,7 @@ test("suggestedFollows needs 2+ read works and no follow row", () => {
   seed(db, "OneRead", 1);
   const big = seed(db, "BigSeries", 3);
   const dismissed = seed(db, "Dismissed", 2);
-  setSeriesFollowStatus(db, dismissed, "dropped");
+  setSeriesFollowStatus(db, dismissed, "active");
   const s = suggestedFollows(db);
   expect(s.map((x) => x.name)).toEqual(["BigSeries"]);
   expect(s[0].seriesId).toBe(big);
@@ -51,4 +53,17 @@ test("suggestedFollows' readCount does not count excluded works as read", () => 
   const s = suggestedFollows(db);
   const entry = s.find((x) => x.seriesId === sid);
   expect(entry?.readCount).toBe(2);
+});
+
+test("suggestedFollows skips a suppressed series and suppression is idempotent", () => {
+  const db = createTestDb();
+  const big = seed(db, "BigSeries", 3);
+  const dismissed = seed(db, "Dismissed", 2);
+  suppressSeriesSuggestion(db, dismissed);
+  suppressSeriesSuggestion(db, dismissed);
+
+  expect(suggestedFollows(db).map((x) => x.name)).toEqual(["BigSeries"]);
+  expect(db.select().from(followSuppression).all()).toHaveLength(1);
+  expect(db.select().from(follow).all()).toHaveLength(0);
+  expect(big).toBeGreaterThan(0);
 });

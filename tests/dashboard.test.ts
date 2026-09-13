@@ -4,7 +4,7 @@ import { createTestDb, getDb } from "../app/db/client.server";
 import { follow, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
-import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
 import { latestNewReleases, newReleaseCount, runReleaseCheck } from "../app/lib/releases.server";
 import type { WorkCandidate } from "../app/providers/types";
 
@@ -33,7 +33,7 @@ test("nextUpWidget returns next unread per active follow only", () => {
   const c = seedSeries(db, "Gamma", ["G1", "G2"], 1);
   setSeriesFollowStatus(db, a, "active");
   setSeriesFollowStatus(db, b, "active");
-  setSeriesFollowStatus(db, c, "paused");
+  setSeriesFollowStatus(db, c, "archived");
   const rows = nextUpWidget(db);
   expect(rows).toEqual([{ seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2" }]);
 });
@@ -104,4 +104,13 @@ test("non-English releases are excluded from the dashboard count and list", () =
   expect(newReleaseCount(db)).toBe(2);
   expect(latestNewReleases(db).map((r) => r.title).sort())
     .toEqual(["English One", "Unknown Language"]);
+});
+
+test("dashboard dismiss suppresses a suggestion without creating a follow", async () => {
+  const db = createTestDb();
+  const sid = seedSeries(db, "Dismissable", ["D1", "D2"], 2);
+  suppressSeriesSuggestion(db, sid);
+
+  expect(suggestedFollows(db).map((s) => s.seriesId)).not.toContain(sid);
+  expect(db.select().from(follow).all()).toHaveLength(0);
 });

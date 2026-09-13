@@ -14,12 +14,11 @@ import { requireAuth } from "../lib/auth.server";
 import { cn } from "../lib/cn";
 import { listAllSeries } from "../lib/series.server";
 
-const FOLLOW_FILTERS = ["active", "paused", "dropped", "none"] as const;
+const FOLLOW_FILTERS = ["active", "archived", "none"] as const;
 
 const FOLLOW_FILTER_LABELS: Record<(typeof FOLLOW_FILTERS)[number], string> = {
   active: "active",
-  paused: "paused",
-  dropped: "dropped",
+  archived: "archived",
   none: "not followed",
 };
 

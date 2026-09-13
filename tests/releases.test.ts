@@ -97,10 +97,10 @@ test("a second run and dismissed rows never duplicate or re-alert", async () => 
   expect(rows[0].state).toBe("dismissed");
 });
 
-test("paused and dropped follows are skipped", async () => {
+test("archived follows are skipped", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
-  setSeriesFollowStatus(db, sid, "paused");
+  setSeriesFollowStatus(db, sid, "archived");
   const stats = await runReleaseCheck(db, [stub([twelveMonths])]);
   expect(stats).toEqual({ checked: 0, found: 0, failures: 0, degraded: 0 });
 });
@@ -429,23 +429,13 @@ test("checkSeriesNow reuses an existing follow rather than creating a second", a
   expect(db.select().from(follow).all()).toHaveLength(1);
 });
 
-test("checkSeriesNow searches a paused follow without reactivating it", async () => {
+test("checkSeriesNow searches an archived follow without reactivating it", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
-  setSeriesFollowStatus(db, sid, "paused");
+  setSeriesFollowStatus(db, sid, "archived");
   const { found } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
   expect(found).toBe(1);
-  expect(getSeriesFollow(db, sid)?.status).toBe("paused");
-  expect(db.select().from(follow).all()).toHaveLength(1);
-});
-
-test("checkSeriesNow searches a dropped follow without reactivating it", async () => {
-  const db = createTestDb();
-  const sid = seedDresden(db);
-  setSeriesFollowStatus(db, sid, "dropped");
-  const { found } = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
-  expect(found).toBe(1);
-  expect(getSeriesFollow(db, sid)?.status).toBe("dropped");
+  expect(getSeriesFollow(db, sid)?.status).toBe("archived");
   expect(db.select().from(follow).all()).toHaveLength(1);
 });
 
@@ -467,6 +457,24 @@ test("seriesCandidates shows new and seen rows, ordered by year, and hides added
   const ids = seriesCandidates(db, sid).map((c) => c.id);
   dismissReleases(db, [ids[0]]);
   expect(seriesCandidates(db, sid).map((c) => c.title)).toEqual(["Later Book"]);
+});
+
+test("checkSeriesNow reports whether it created the follow", async () => {
+  const db = createTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "FC1", title: "Storm Front", authors: ["Jim Butcher"],
+    isbns: [], seriesName: "The Dresden Files", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const sid = db.select().from(series).all().find((x) => x.name === "The Dresden Files")!.id;
+
+  const first = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(first.followCreated).toBe(true);
+  expect(getSeriesFollow(db, sid)?.status).toBe("active");
+
+  const second = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(second.followCreated).toBe(false);
+  expect(db.select().from(follow).all()).toHaveLength(1);
 });
 
 test("addReleasesToSeries links every selected candidate into the series", async () => {

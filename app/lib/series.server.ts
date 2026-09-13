@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
+import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
@@ -82,6 +82,12 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
         db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
       }
     }
+
+    // The source series ceases to exist; a dismissal of it does not transfer to
+    // the target, which the user never dismissed. Undoing the merge does not
+    // restore it.
+    db.delete(followSuppression)
+      .where(and(eq(followSuppression.targetType, "series"), eq(followSuppression.targetId, sourceId))).run();
 
     db.delete(seriesMergeUndo).run();
     db.insert(seriesMergeUndo).values({
@@ -201,6 +207,8 @@ export function deleteSeries(db: Db, seriesId: number): void {
       db.delete(release).where(eq(release.followId, f.id)).run();
       db.delete(follow).where(eq(follow.id, f.id)).run();
     }
+    db.delete(followSuppression)
+      .where(and(eq(followSuppression.targetType, "series"), eq(followSuppression.targetId, seriesId))).run();
     db.delete(series).where(eq(series.id, seriesId)).run();
   });
 }

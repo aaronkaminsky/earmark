@@ -588,6 +588,9 @@ test("find_missing follows the series, records candidates, and redirects back", 
   });
   db.insert(seriesWork).values({ seriesId: s.id, workId }).run();
 
+  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  expect(getSeriesFollow(db, s.id)).toBeNull();
+
   const { action } = await import("../app/routes/_app.series_.$id");
   const form = new FormData();
   form.set("intent", "find_missing");
@@ -597,8 +600,8 @@ test("find_missing follows the series, records candidates, and redirects back", 
   })) as Response;
 
   expect(res.status).toBe(302);
-  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
-  const { getSeriesFollow } = await import("../app/lib/follows.server");
+  // The follow did not exist beforehand, so the page announces that it now watches this series.
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}?nowWatching=1`);
   expect(getSeriesFollow(db, s.id)?.status).toBe("active");
   const { seriesCandidates } = await import("../app/lib/releases.server");
   expect(seriesCandidates(db, s.id).length).toBeGreaterThan(0);

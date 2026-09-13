@@ -459,6 +459,24 @@ test("seriesCandidates shows new and seen rows, ordered by year, and hides added
   expect(seriesCandidates(db, sid).map((c) => c.title)).toEqual(["Later Book"]);
 });
 
+test("checkSeriesNow reports whether it created the follow", async () => {
+  const db = createTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "FC1", title: "Storm Front", authors: ["Jim Butcher"],
+    isbns: [], seriesName: "The Dresden Files", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const sid = db.select().from(series).all().find((x) => x.name === "The Dresden Files")!.id;
+
+  const first = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(first.followCreated).toBe(true);
+  expect(getSeriesFollow(db, sid)?.status).toBe("active");
+
+  const second = await checkSeriesNow(db, sid, [stub([twelveMonths])]);
+  expect(second.followCreated).toBe(false);
+  expect(db.select().from(follow).all()).toHaveLength(1);
+});
+
 test("addReleasesToSeries links every selected candidate into the series", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);

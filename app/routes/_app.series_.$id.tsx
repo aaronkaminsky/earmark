@@ -51,6 +51,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     follow: getSeriesFollow(db, seriesId),
     pendingUndo: pendingUndoForTarget(db, seriesId),
     candidates: seriesCandidates(db, seriesId),
+    nowWatching: url.searchParams.get("nowWatching") === "1",
     findError: url.searchParams.get("findError") === "1",
     findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
     providerNames: getProviders(db).map((p) => p.name),
@@ -149,12 +150,11 @@ export async function action({ request, params }: Route.ActionArgs) {
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
     try {
-      const { unavailable } = await checkSeriesNow(db, seriesId, getProviders(db));
-      return backToSeries(
-        seriesId,
-        form,
-        unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : undefined,
-      );
+      const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db));
+      return backToSeries(seriesId, form, {
+        ...(followCreated ? { nowWatching: "1" } : {}),
+        ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),
+      });
     } catch (e) {
       console.error("find missing books failed:", e);
       const unavailable = e instanceof AllProvidersFailedError ? e.unavailable : [];
@@ -378,6 +378,12 @@ export default function SeriesPage() {
           </p>
         )}
       </section>
+
+      {p.nowWatching ? (
+        <p className="mb-6 text-sm text-gray-600 dark:text-gray-400">
+          Now watching {p.seriesName} for new books.
+        </p>
+      ) : null}
 
       {p.findError ? (
         <p className="mb-6 text-sm text-red-600 dark:text-red-400">

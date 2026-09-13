@@ -229,15 +229,18 @@ export async function checkSeriesNow(
   db: Db,
   seriesId: number,
   providers: MetadataProvider[],
-): Promise<CheckResult> {
+): Promise<CheckResult & { followCreated: boolean }> {
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Error("series not found");
   let f = getSeriesFollow(db, seriesId);
+  let followCreated = false;
   if (!f) {
     setSeriesFollowStatus(db, seriesId, "active");
     f = getSeriesFollow(db, seriesId)!;
+    followCreated = true;
   }
-  return checkFollow(db, f, providers, { backlist: true, initialState: "seen" });
+  const result = await checkFollow(db, f, providers, { backlist: true, initialState: "seen" });
+  return { ...result, followCreated };
 }
 
 export function seriesCandidates(db: Db, seriesId: number) {

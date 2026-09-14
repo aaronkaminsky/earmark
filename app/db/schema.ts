@@ -125,7 +125,7 @@ export const release = sqliteTable("release", {
   state: text("state", { enum: ["new", "seen", "added", "dismissed"] }).notNull().default("new"),
   rawData: text("raw_data"),
   ...timestamps,
-}, (t) => [uniqueIndex("release_ref").on(t.provider, t.providerRef)]);
+}, (t) => [uniqueIndex("release_ref").on(t.followId, t.provider, t.providerRef)]);
 
 export const importBatch = sqliteTable("import_batch", {
   id: integer("id").primaryKey({ autoIncrement: true }),

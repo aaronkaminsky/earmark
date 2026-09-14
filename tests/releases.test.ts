@@ -577,3 +577,37 @@ test("runReleaseCheck counts a total outage as both a failure and degraded, not 
   const [run] = db.select().from(jobRun).all();
   expect(JSON.parse(run.summary!)).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
 });
+
+test("a dismissed candidate stays dismissed across a re-sweep", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const [r] = db.select().from(release).all();
+  dismissReleases(db, [r.id]);
+
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].state).toBe("dismissed");
+});
+
+test("two follows each get their own row for the same book", async () => {
+  const db = createTestDb();
+  const a = seedDresden(db);
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "OTHER-1", title: "Other Anchor", authors: ["Jim Butcher"],
+    isbns: [], seriesName: "Other Butcher Series", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const b = db.select().from(series).all().find((s) => s.name === "Other Butcher Series")!.id;
+  setSeriesFollowStatus(db, b, "active");
+
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+
+  const rows = db.select().from(release).all();
+  const followIds = new Set(rows.map((r) => r.followId));
+  expect(rows.length).toBeGreaterThanOrEqual(2);
+  expect(followIds.size).toBe(2);
+  expect(a).not.toBe(b);
+});

@@ -9,6 +9,7 @@ import {
   isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
   releaseIdsForSeries, runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
+import { fixtureProvider } from "../app/providers/fixture.server";
 import { ProviderUnavailableError } from "../app/providers/http.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
@@ -644,4 +645,63 @@ test("listInboxCandidates returns only actionable rows, with follow and author",
     expect(r.seriesId).toBe(sid);
     expect(r.author).toBe("Jim Butcher");
   }
+});
+
+// Pins the e2e/releases.spec.ts bulk-dismiss scenario at the lib level: a series that gets
+// exhausted (its whole fixture catalog owned, so a later check finds nothing new for it) must
+// not stop a subsequently-followed series from finding its own new candidates on the same
+// runReleaseCheck pass. Uses the real fixtureProvider(), the reserved "Triage Testauthor"
+// catalog (see app/providers/fixture.server.ts), and mirrors the exact e2e sequence: Children of
+// Dune owned first (as core-loop.spec.ts's /add flow does), then Dune + Dune Messiah owned and
+// Dune Chronicles followed and checked (finding only "God Emperor of Dune", which then gets
+// added — leaving Dune Chronicles with zero live candidates), then the reserved Triage series
+// owned/followed and checked.
+test("runReleaseCheck finds new candidates for a later-followed series even after an earlier one is exhausted", async () => {
+  const db = createTestDb();
+  const providers = [fixtureProvider()];
+
+  const { workId: childrenId } = ingestCandidate(db, {
+    provider: "t", externalId: "CD0", title: "Children of Dune", authors: ["Frank Herbert"], isbns: [],
+  });
+  upsertLibraryEntry(db, childrenId, { status: "want_to_read" });
+
+  for (const [i, title] of ["Dune", "Dune Messiah"].entries()) {
+    const { workId } = ingestCandidate(db, {
+      provider: "t", externalId: `E${i}`, title, authors: ["Frank Herbert"],
+      isbns: [], seriesName: "Dune Chronicles", seriesPosition: i + 1,
+    });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const duneSeriesId = db.select().from(series).all().find((s) => s.name === "Dune Chronicles")!.id;
+  setSeriesFollowStatus(db, duneSeriesId, "active");
+
+  const first = await runReleaseCheck(db, providers);
+  expect(first.checked).toBe(1);
+  expect(first.found).toBe(1);
+
+  const [godEmperor] = db.select().from(release).all().filter((r) => r.title === "God Emperor of Dune");
+  expect(godEmperor).toBeTruthy();
+  addReleaseToLibrary(db, godEmperor.id, { status: "want_to_read", linkSeries: true });
+
+  const duneFollow = getSeriesFollow(db, duneSeriesId)!;
+  const duneLiveAfterAdd = db.select().from(release).all()
+    .filter((r) => r.followId === duneFollow.id && (r.state === "new" || r.state === "seen"));
+  expect(duneLiveAfterAdd).toHaveLength(0);
+
+  const { workId: triageWorkId } = ingestCandidate(db, {
+    provider: "t", externalId: "TR0", title: "Triage Awakening", authors: ["Triage Testauthor"],
+    isbns: [], seriesName: "Triage Chronicles", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, triageWorkId, { status: "read" });
+  const triageSeriesId = db.select().from(series).all().find((s) => s.name === "Triage Chronicles")!.id;
+  setSeriesFollowStatus(db, triageSeriesId, "active");
+
+  const second = await runReleaseCheck(db, providers);
+  expect(second.checked).toBe(2);
+  expect(second.found).toBe(2);
+
+  const triageFollow = getSeriesFollow(db, triageSeriesId)!;
+  const triageLive = db.select().from(release).all()
+    .filter((r) => r.followId === triageFollow.id && (r.state === "new" || r.state === "seen"));
+  expect(triageLive.map((r) => r.title).sort()).toEqual(["Triage Ascendant", "Triage Reckoning"]);
 });

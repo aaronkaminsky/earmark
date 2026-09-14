@@ -236,9 +236,17 @@ test("addReleaseToLibrary applies an explicitly chosen status over an existing e
   await runReleaseCheck(db, [stub([twelveMonths])]);
   const [r] = db.select().from(release).all();
 
-  const workId = addReleaseToLibrary(db, r.id, { status: "read", linkSeries: true });
+  const workId = addReleaseToLibrary(db, r.id, { status: "want_to_read", linkSeries: true });
+  const firstEntry = db.select().from(libraryEntry).all().find((e) => e.workId === workId);
+  expect(firstEntry?.status).toBe("want_to_read");
 
-  expect(db.select().from(libraryEntry).all().find((e) => e.workId === workId)?.status).toBe("read");
+  const workIdAgain = addReleaseToLibrary(db, r.id, { status: "read", linkSeries: true });
+
+  expect(workIdAgain).toBe(workId);
+  const entries = db.select().from(libraryEntry).all().filter((e) => e.workId === workId);
+  expect(entries).toHaveLength(1);
+  expect(entries[0].id).toBe(firstEntry!.id);
+  expect(entries[0].status).toBe("read");
 });
 
 test("addReleaseToLibrary can add to the library without linking a series", async () => {

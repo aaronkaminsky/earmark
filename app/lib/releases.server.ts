@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, jobRun, release, series, seriesWork } from "../db/schema";
+import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
@@ -211,7 +211,7 @@ export type AddStatus = "want_to_read" | "in_progress" | "read";
 export function addReleaseToLibrary(
   db: Db,
   releaseId: number,
-  opts: { status: AddStatus; linkSeries: boolean },
+  opts: { status: AddStatus; linkSeries: boolean; preserveExistingStatus?: boolean },
 ): number {
   const [r] = db.select().from(release).where(eq(release.id, releaseId)).all();
   if (!r) throw new Error("release not found");
@@ -221,12 +221,20 @@ export function addReleaseToLibrary(
   const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
   return db.transaction(() => {
     const { workId } = ingestCandidate(db, bare as WorkCandidate);
-    if (opts.linkSeries) {
+    // f.targetId is only a series id when the follow targets a series; a creator follow's
+    // targetId is a creator id, and linking that into seriesWork would be wrong.
+    if (opts.linkSeries && f.targetType === "series") {
       db.insert(seriesWork).values({ seriesId: f.targetId, workId, position: seriesPosition ?? null })
         .onConflictDoNothing().run();
     }
-    // The status is an explicit per-row choice, so it is applied even when an entry exists.
-    upsertLibraryEntry(db, workId, { status: opts.status });
+    const hasExistingEntry = !!db.select().from(libraryEntry)
+      .where(eq(libraryEntry.workId, workId)).all()[0];
+    if (!(opts.preserveExistingStatus && hasExistingEntry)) {
+      // The status is an explicit per-row choice, so it is applied even when an entry exists —
+      // unless the caller asked to preserve an existing status (the bulk "add to series" path,
+      // which has no status control of its own; see addReleasesToSeries).
+      upsertLibraryEntry(db, workId, { status: opts.status });
+    }
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
     return workId;
@@ -270,7 +278,11 @@ export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
 
 export function addReleasesToSeries(db: Db, releaseIds: number[]): void {
   db.transaction(() => {
-    for (const id of releaseIds) addReleaseToLibrary(db, id, { status: "want_to_read", linkSeries: true });
+    for (const id of releaseIds) {
+      // Bulk-add has no status control of its own — preserve an existing library status rather
+      // than stomping it with the "want_to_read" default (see the addReleaseToLibrary comment).
+      addReleaseToLibrary(db, id, { status: "want_to_read", linkSeries: true, preserveExistingStatus: true });
+    }
   });
 }
 
@@ -301,23 +313,6 @@ export function latestNewReleases(db: Db, limit = 5) {
      WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}
      ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
   ).all(limit) as { id: number; title: string; seriesName: string }[];
-}
-
-export function listReleases(db: Db) {
-  return db.$client.prepare(
-    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
-            s.id seriesId, s.name seriesName
-     FROM release r
-     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
-     JOIN series s ON s.id = f.target_id
-     ORDER BY CASE r.state WHEN 'new' THEN 0 WHEN 'seen' THEN 1 WHEN 'added' THEN 2 ELSE 3 END,
-              r.publication_date DESC,
-              r.created_at DESC, r.id DESC`,
-  ).all() as {
-    id: number; title: string; publicationDate: string | null; provider: string;
-    language: string | null;
-    state: "new" | "seen" | "added" | "dismissed"; seriesId: number; seriesName: string;
-  }[];
 }
 
 export type InboxCandidate = {

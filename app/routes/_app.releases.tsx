@@ -71,7 +71,7 @@ export async function action({ request }: Route.ActionArgs) {
       throw new Response("bad status", { status: 400 });
     }
     // Only `add` links the surfacing series; `add_library` and `add_elsewhere` do not.
-    const linkSeries = intent === "add" && String(form.get("target")) === "series";
+    const linkSeries = intent === "add";
     let workId: number;
     try {
       workId = addReleaseToLibrary(db, releaseId, { status: status as AddStatus, linkSeries });
@@ -166,7 +166,6 @@ function GroupBlock({ group }: { group: InboxGroup }) {
                 <option value="read">read</option>
               </Select>
               <Button type="submit" name="intent" value="add" size="sm">Add to series</Button>
-              <input type="hidden" name="target" value="series" />
               <Button type="submit" name="intent" value="add_library" variant="secondary" size="sm">Library only</Button>
               <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>
             </Form>

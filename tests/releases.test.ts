@@ -6,7 +6,7 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
   addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
-  isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
+  isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, maybeStartBackgroundReleaseCheck, newReleaseCount,
   releaseIdsForSeries, runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
 import { fixtureProvider } from "../app/providers/fixture.server";
@@ -263,17 +263,6 @@ test("addReleaseToLibrary can add to the library without linking a series", asyn
   expect(db.select().from(release).all().find((x) => x.id === r.id)?.state).toBe("added");
 });
 
-test("listReleases orders new first", async () => {
-  const db = createTestDb();
-  seedDresden(db);
-  const [f] = db.select().from(follow).all();
-  db.insert(release).values({ followId: f.id, title: "Old", provider: "s", providerRef: "a", state: "dismissed" }).run();
-  db.insert(release).values({ followId: f.id, title: "Fresh", provider: "s", providerRef: "b" }).run();
-  const rows = listReleases(db);
-  expect(rows.map((r) => r.title)).toEqual(["Fresh", "Old"]);
-  expect(rows[0].seriesName).toBe("The Dresden Files");
-});
-
 test("noise filters exclude reissues, collections, and junk records", async () => {
   const db = createTestDb();
   seedDresden(db);
@@ -290,17 +279,6 @@ test("noise filters exclude reissues, collections, and junk records", async () =
   expect(stats.found).toBe(1);
   const rows = db.select().from(release).all();
   expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
-});
-
-test("listReleases orders same-state releases by publication date, newest first", async () => {
-  const db = createTestDb();
-  seedDresden(db);
-  const [f] = db.select().from(follow).all();
-  db.insert(release).values({ followId: f.id, title: "Old New", provider: "s", providerRef: "a", publicationDate: "2020" }).run();
-  db.insert(release).values({ followId: f.id, title: "Newer New", provider: "s", providerRef: "b", publicationDate: "2026" }).run();
-  db.insert(release).values({ followId: f.id, title: "Unknown Date", provider: "s", providerRef: "c" }).run();
-  const rows = listReleases(db);
-  expect(rows.map((r) => r.title)).toEqual(["Newer New", "Old New", "Unknown Date"]);
 });
 
 test("runReleaseCheck filters multi-contributor anthologies/magazines and promotional excerpts", async () => {
@@ -329,7 +307,6 @@ test("a foreign-language candidate is recorded with its language, never dropped"
   const rows = db.select().from(release).all();
   expect(rows.find((r) => r.providerRef === "G1")!.language).toBe("de");
   expect(rows.find((r) => r.providerRef === "N1")!.language).toBeNull();
-  expect(listReleases(db).find((r) => r.title.startsWith("Codex Alera"))!.language).toBe("de");
 });
 
 test("a declared language on the candidate wins over its ISBN group", async () => {
@@ -520,6 +497,29 @@ test("addReleasesToSeries writes nothing when one id is not a release", async ()
 
   expect(seriesCandidates(db, sid)).toHaveLength(1);
   expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, sid)).all()).toHaveLength(2);
+});
+
+test("addReleasesToSeries does not downgrade a status already set through another path", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([
+    { provider: "stub", externalId: "A1", title: "Alpha Book", authors: ["Jim Butcher"], isbns: [] },
+  ])]);
+  const [r] = db.select().from(release).all().filter((x) => x.title === "Alpha Book");
+
+  // The book already reached the library through another path (e.g. an SJPL import) before this
+  // stale candidate row was acted on. Same title/author, different provider ref, so ingestCandidate
+  // resolves the bulk add to the same work via matchKey.
+  const { workId } = ingestCandidate(db, {
+    provider: "other", externalId: "OTHER1", title: "Alpha Book", authors: ["Jim Butcher"], isbns: [],
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+
+  addReleasesToSeries(db, [r.id]);
+
+  expect(db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all()[0].status).toBe("read");
+  expect(db.select().from(seriesWork).all().some((l) => l.seriesId === sid && l.workId === workId)).toBe(true);
+  expect(db.select().from(release).all().find((x) => x.id === r.id)?.state).toBe("added");
 });
 
 test("dismissReleases writes nothing when one id is not a release", async () => {

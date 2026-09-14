@@ -1,8 +1,8 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { follow, release, series, seriesWork } from "../app/db/schema";
+import { follow, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 
@@ -163,6 +163,49 @@ test("add_library adds without linking the surfacing series", async () => {
   expect(res.headers.get("location")).not.toContain("/works/");
   expect(db.select().from(seriesWork).all().length).toBe(before);
   expect(db.select().from(release).all().find((r) => r.id === live.id)?.state).toBe("added");
+});
+
+test("add links the surfacing series; add_library does not", async () => {
+  const db = getDb();
+  const seriesId = seedFollowedDune();
+  const [f] = db.select().from(follow).where(eq(follow.targetId, seriesId)).all();
+
+  const [linkRelease] = db.insert(release).values({
+    followId: f.id, title: "Heretics of Dune", provider: "stub", providerRef: "HD-1",
+    rawData: JSON.stringify({
+      provider: "stub", externalId: "HD-1", title: "Heretics of Dune", authors: ["Frank Herbert"], isbns: [],
+    }),
+  }).returning().all();
+  const [libraryOnlyRelease] = db.insert(release).values({
+    followId: f.id, title: "Chapterhouse Dune", provider: "stub", providerRef: "CD-1",
+    rawData: JSON.stringify({
+      provider: "stub", externalId: "CD-1", title: "Chapterhouse Dune", authors: ["Frank Herbert"], isbns: [],
+    }),
+  }).returning().all();
+
+  const { action } = await import("../app/routes/_app.releases");
+
+  const addForm = new FormData();
+  addForm.set("intent", "add");
+  addForm.set("releaseId", String(linkRelease.id));
+  addForm.set("status", "want_to_read");
+  await (action as any)({ request: await authedRequest("http://x/releases", { method: "POST", body: addForm }) });
+
+  const libraryForm = new FormData();
+  libraryForm.set("intent", "add_library");
+  libraryForm.set("releaseId", String(libraryOnlyRelease.id));
+  libraryForm.set("status", "want_to_read");
+  await (action as any)({ request: await authedRequest("http://x/releases", { method: "POST", body: libraryForm }) });
+
+  const linked = db.select().from(seriesWork)
+    .innerJoin(work, eq(work.id, seriesWork.workId))
+    .where(and(eq(seriesWork.seriesId, seriesId), eq(work.title, "Heretics of Dune"))).all();
+  expect(linked).toHaveLength(1);
+
+  const notLinked = db.select().from(seriesWork)
+    .innerJoin(work, eq(work.id, seriesWork.workId))
+    .where(and(eq(seriesWork.seriesId, seriesId), eq(work.title, "Chapterhouse Dune"))).all();
+  expect(notLinked).toHaveLength(0);
 });
 
 test("add_elsewhere redirects to the work page so a series can be picked", async () => {

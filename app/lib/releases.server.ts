@@ -311,3 +311,28 @@ export function listReleases(db: Db) {
     state: "new" | "seen" | "added" | "dismissed"; seriesId: number; seriesName: string;
   }[];
 }
+
+export type InboxCandidate = {
+  id: number; title: string; publicationDate: string | null; provider: string;
+  language: string | null; state: "new" | "seen";
+  followId: number; seriesId: number; seriesName: string; author: string | null;
+};
+
+/**
+ * The triage inbox: candidates still awaiting a decision. Added and dismissed rows stay in
+ * the table as the record of what was decided, but leave the page — acting on a row is what
+ * makes it disappear, which is the difference between an inbox and a log.
+ */
+export function listInboxCandidates(db: Db): InboxCandidate[] {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
+            f.id followId, s.id seriesId, s.name seriesName,
+            json_extract(r.raw_data, '$.authors[0]') author
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     JOIN series s ON s.id = f.target_id
+     WHERE r.state IN ('new','seen')
+     ORDER BY r.publication_date IS NULL, r.publication_date DESC,
+              r.created_at DESC, r.id DESC`,
+  ).all() as InboxCandidate[];
+}

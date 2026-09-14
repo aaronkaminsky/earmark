@@ -6,7 +6,7 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
   addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
-  isReleaseCheckStale, lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
+  isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
   releaseIdsForSeries, runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
 import { ProviderUnavailableError } from "../app/providers/http.server";
@@ -610,4 +610,23 @@ test("two follows each get their own row for the same book", async () => {
   expect(rows.length).toBeGreaterThanOrEqual(2);
   expect(followIds.size).toBe(2);
   expect(a).not.toBe(b);
+});
+
+test("listInboxCandidates returns only actionable rows, with follow and author", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const all = db.select().from(release).all();
+  expect(all.length).toBeGreaterThan(0);
+
+  db.update(release).set({ state: "added" }).where(eq(release.id, all[0].id)).run();
+
+  const rows = listInboxCandidates(db);
+  expect(rows.map((r) => r.id)).not.toContain(all[0].id);
+  expect(rows.every((r) => r.state === "new" || r.state === "seen")).toBe(true);
+  for (const r of rows) {
+    expect(r.followId).toBeGreaterThan(0);
+    expect(r.seriesId).toBe(sid);
+    expect(r.author).toBe("Jim Butcher");
+  }
 });

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { follow, jobRun, release, series, seriesWork } from "../db/schema";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
@@ -206,7 +206,13 @@ export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProv
   return true;
 }
 
-export function addReleaseToLibrary(db: Db, releaseId: number): number {
+export type AddStatus = "want_to_read" | "in_progress" | "read";
+
+export function addReleaseToLibrary(
+  db: Db,
+  releaseId: number,
+  opts: { status: AddStatus; linkSeries: boolean },
+): number {
   const [r] = db.select().from(release).where(eq(release.id, releaseId)).all();
   if (!r) throw new Error("release not found");
   if (!r.rawData) throw new Error("release has no payload");
@@ -215,10 +221,12 @@ export function addReleaseToLibrary(db: Db, releaseId: number): number {
   const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
   return db.transaction(() => {
     const { workId } = ingestCandidate(db, bare as WorkCandidate);
-    db.insert(seriesWork).values({ seriesId: f.targetId, workId, position: seriesPosition ?? null })
-      .onConflictDoNothing().run();
-    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-    if (!entry) upsertLibraryEntry(db, workId, { status: "want_to_read" });
+    if (opts.linkSeries) {
+      db.insert(seriesWork).values({ seriesId: f.targetId, workId, position: seriesPosition ?? null })
+        .onConflictDoNothing().run();
+    }
+    // The status is an explicit per-row choice, so it is applied even when an entry exists.
+    upsertLibraryEntry(db, workId, { status: opts.status });
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
     return workId;
@@ -262,7 +270,7 @@ export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
 
 export function addReleasesToSeries(db: Db, releaseIds: number[]): void {
   db.transaction(() => {
-    for (const id of releaseIds) addReleaseToLibrary(db, id);
+    for (const id of releaseIds) addReleaseToLibrary(db, id, { status: "want_to_read", linkSeries: true });
   });
 }
 

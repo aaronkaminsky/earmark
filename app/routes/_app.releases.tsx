@@ -55,7 +55,7 @@ export async function action({ request }: Route.ActionArgs) {
   }
   if (intent === "add") {
     try {
-      addReleaseToLibrary(db, releaseId);
+      addReleaseToLibrary(db, releaseId, { status: "want_to_read", linkSeries: true });
     } catch {
       throw new Response("release not found", { status: 404 });
     }

@@ -255,6 +255,29 @@ test("mergeSeries keeps the target follow and repoints source releases", () => {
   expect(releases[0].followId).toBe(tf.id);
 });
 
+test("mergeSeries drops a redundant source release when the target already holds one for the same book", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "Collide Target" }).run();
+  db.insert(series).values({ name: "Collide Source" }).run();
+  const [t] = db.select().from(series).where(eq(series.name, "Collide Target")).all();
+  const [s] = db.select().from(series).where(eq(series.name, "Collide Source")).all();
+  const [tf] = db.insert(follow).values({ targetType: "series", targetId: t.id }).returning().all();
+  const [sf] = db.insert(follow).values({ targetType: "series", targetId: s.id }).returning().all();
+  const [targetRelease] = db.insert(release)
+    .values({ followId: tf.id, title: "Shared Book (target copy)", provider: "t", providerRef: "SAME" }).returning().all();
+  db.insert(release).values({ followId: sf.id, title: "Shared Book (source copy)", provider: "t", providerRef: "SAME" }).run();
+
+  mergeSeries(db, t.id, s.id);
+
+  const releases = db.select().from(release).all();
+  expect(releases).toHaveLength(1);
+  expect(releases[0].id).toBe(targetRelease.id);
+  expect(releases[0].followId).toBe(tf.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.movedReleaseIds).toBeNull();
+});
+
 function attachAuthor(db: ReturnType<typeof createTestDb>, workId: number, name: string) {
   db.insert(creator).values({ name }).onConflictDoNothing().run();
   const [c] = db.select().from(creator).where(eq(creator.name, name)).all();

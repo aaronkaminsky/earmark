@@ -16,6 +16,14 @@ const dragaeraBooks: WorkCandidate[] = [
   { provider: "fixture", externalId: "F-DR2", title: "Yendi", authors: ["Steven Brust"], isbns: [], firstPublicationYear: 1984 },
   { provider: "fixture", externalId: "F-DR3", title: "Teckla", authors: ["Steven Brust"], isbns: [], firstPublicationYear: 1987 },
 ];
+// Reserved for the release-triage inbox e2e spec's bulk-dismiss test, so it can always import
+// one book and get exactly two new candidates on check, regardless of what other specs sharing
+// the e2e database have already imported/added under "Frank Herbert" or "Steven Brust".
+const triageBooks: WorkCandidate[] = [
+  { provider: "fixture", externalId: "F-TR1", title: "Triage Awakening", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 1 },
+  { provider: "fixture", externalId: "F-TR2", title: "Triage Reckoning", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 2 },
+  { provider: "fixture", externalId: "F-TR3", title: "Triage Ascendant", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 3 },
+];
 
 export function fixtureProvider(): MetadataProvider {
   return {
@@ -24,8 +32,11 @@ export function fixtureProvider(): MetadataProvider {
       if (title?.toLowerCase().includes("dune")) return duneBooks;
       if (author === "Frank Herbert") return duneBooks;
       if (author === "Steven Brust") return dragaeraBooks;
+      if (author === "Triage Testauthor") return triageBooks;
       const dragaeraMatch = dragaeraBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (dragaeraMatch) return [dragaeraMatch];
+      const triageMatch = triageBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (triageMatch) return [triageMatch];
       return [];
     },
     async lookupByIsbn(isbn) {

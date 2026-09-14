@@ -1,14 +1,15 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { follow, jobRun, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
+import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
   addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
-  isReleaseCheckStale, lastReleaseCheckAt, listReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
+  isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, maybeStartBackgroundReleaseCheck, newReleaseCount,
   releaseIdsForSeries, runReleaseCheck, seriesCandidates,
 } from "../app/lib/releases.server";
+import { fixtureProvider } from "../app/providers/fixture.server";
 import { ProviderUnavailableError } from "../app/providers/http.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 
@@ -217,45 +218,49 @@ test("maybeStartBackgroundReleaseCheck starts only when stale and not running", 
   expect(maybeStartBackgroundReleaseCheck(db, [stub([])])).toBe(false);
 });
 
-test("addReleaseToLibrary creates work, series link, want_to_read entry", async () => {
+test("addReleaseToLibrary creates work, series link, and the chosen status", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
   await runReleaseCheck(db, [stub([twelveMonths])]);
   const [r] = db.select().from(release).all();
-  const workId = addReleaseToLibrary(db, r.id);
-  const [w] = db.select().from(work).where(eq(work.id, workId)).all();
-  expect(w.title).toBe("Twelve Months");
-  expect(db.select().from(seriesWork).where(eq(seriesWork.workId, workId)).all())
-    .toEqual([expect.objectContaining({ seriesId: sid })]);
-  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-  expect(entry.status).toBe("want_to_read");
-  expect(db.select().from(release).all()[0].state).toBe("added");
-  expect(db.select().from(series).all()).toHaveLength(1);
+
+  const workId = addReleaseToLibrary(db, r.id, { status: "want_to_read", linkSeries: true });
+
+  expect(db.select().from(seriesWork).all().some((l) => l.seriesId === sid && l.workId === workId)).toBe(true);
+  expect(db.select().from(libraryEntry).all().find((e) => e.workId === workId)?.status).toBe("want_to_read");
+  expect(db.select().from(release).all().find((x) => x.id === r.id)?.state).toBe("added");
 });
 
-test("addReleaseToLibrary links an existing work without downgrading its status", async () => {
+test("addReleaseToLibrary applies an explicitly chosen status over an existing entry", async () => {
   const db = createTestDb();
   seedDresden(db);
   await runReleaseCheck(db, [stub([twelveMonths])]);
-  const { workId } = ingestCandidate(db, {
-    provider: "other", externalId: "X9", title: "Twelve Months", authors: ["Jim Butcher"], isbns: [],
-  });
-  upsertLibraryEntry(db, workId, { status: "read" });
   const [r] = db.select().from(release).all();
-  expect(addReleaseToLibrary(db, r.id)).toBe(workId);
-  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-  expect(entry.status).toBe("read");
+
+  const workId = addReleaseToLibrary(db, r.id, { status: "want_to_read", linkSeries: true });
+  const firstEntry = db.select().from(libraryEntry).all().find((e) => e.workId === workId);
+  expect(firstEntry?.status).toBe("want_to_read");
+
+  const workIdAgain = addReleaseToLibrary(db, r.id, { status: "read", linkSeries: true });
+
+  expect(workIdAgain).toBe(workId);
+  const entries = db.select().from(libraryEntry).all().filter((e) => e.workId === workId);
+  expect(entries).toHaveLength(1);
+  expect(entries[0].id).toBe(firstEntry!.id);
+  expect(entries[0].status).toBe("read");
 });
 
-test("listReleases orders new first", async () => {
+test("addReleaseToLibrary can add to the library without linking a series", async () => {
   const db = createTestDb();
-  seedDresden(db);
-  const [f] = db.select().from(follow).all();
-  db.insert(release).values({ followId: f.id, title: "Old", provider: "s", providerRef: "a", state: "dismissed" }).run();
-  db.insert(release).values({ followId: f.id, title: "Fresh", provider: "s", providerRef: "b" }).run();
-  const rows = listReleases(db);
-  expect(rows.map((r) => r.title)).toEqual(["Fresh", "Old"]);
-  expect(rows[0].seriesName).toBe("The Dresden Files");
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const [r] = db.select().from(release).all();
+
+  const workId = addReleaseToLibrary(db, r.id, { status: "in_progress", linkSeries: false });
+
+  expect(db.select().from(seriesWork).all().some((l) => l.seriesId === sid && l.workId === workId)).toBe(false);
+  expect(db.select().from(libraryEntry).all().find((e) => e.workId === workId)?.status).toBe("in_progress");
+  expect(db.select().from(release).all().find((x) => x.id === r.id)?.state).toBe("added");
 });
 
 test("noise filters exclude reissues, collections, and junk records", async () => {
@@ -274,17 +279,6 @@ test("noise filters exclude reissues, collections, and junk records", async () =
   expect(stats.found).toBe(1);
   const rows = db.select().from(release).all();
   expect(rows.map((r) => r.title)).toEqual(["Twelve Months"]);
-});
-
-test("listReleases orders same-state releases by publication date, newest first", async () => {
-  const db = createTestDb();
-  seedDresden(db);
-  const [f] = db.select().from(follow).all();
-  db.insert(release).values({ followId: f.id, title: "Old New", provider: "s", providerRef: "a", publicationDate: "2020" }).run();
-  db.insert(release).values({ followId: f.id, title: "Newer New", provider: "s", providerRef: "b", publicationDate: "2026" }).run();
-  db.insert(release).values({ followId: f.id, title: "Unknown Date", provider: "s", providerRef: "c" }).run();
-  const rows = listReleases(db);
-  expect(rows.map((r) => r.title)).toEqual(["Newer New", "Old New", "Unknown Date"]);
 });
 
 test("runReleaseCheck filters multi-contributor anthologies/magazines and promotional excerpts", async () => {
@@ -313,7 +307,6 @@ test("a foreign-language candidate is recorded with its language, never dropped"
   const rows = db.select().from(release).all();
   expect(rows.find((r) => r.providerRef === "G1")!.language).toBe("de");
   expect(rows.find((r) => r.providerRef === "N1")!.language).toBeNull();
-  expect(listReleases(db).find((r) => r.title.startsWith("Codex Alera"))!.language).toBe("de");
 });
 
 test("a declared language on the candidate wins over its ISBN group", async () => {
@@ -506,6 +499,29 @@ test("addReleasesToSeries writes nothing when one id is not a release", async ()
   expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, sid)).all()).toHaveLength(2);
 });
 
+test("addReleasesToSeries does not downgrade a status already set through another path", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([
+    { provider: "stub", externalId: "A1", title: "Alpha Book", authors: ["Jim Butcher"], isbns: [] },
+  ])]);
+  const [r] = db.select().from(release).all().filter((x) => x.title === "Alpha Book");
+
+  // The book already reached the library through another path (e.g. an SJPL import) before this
+  // stale candidate row was acted on. Same title/author, different provider ref, so ingestCandidate
+  // resolves the bulk add to the same work via matchKey.
+  const { workId } = ingestCandidate(db, {
+    provider: "other", externalId: "OTHER1", title: "Alpha Book", authors: ["Jim Butcher"], isbns: [],
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+
+  addReleasesToSeries(db, [r.id]);
+
+  expect(db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all()[0].status).toBe("read");
+  expect(db.select().from(seriesWork).all().some((l) => l.seriesId === sid && l.workId === workId)).toBe(true);
+  expect(db.select().from(release).all().find((x) => x.id === r.id)?.state).toBe("added");
+});
+
 test("dismissReleases writes nothing when one id is not a release", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
@@ -576,4 +592,116 @@ test("runReleaseCheck counts a total outage as both a failure and degraded, not 
   expect(stats).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
   const [run] = db.select().from(jobRun).all();
   expect(JSON.parse(run.summary!)).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
+});
+
+test("a dismissed candidate stays dismissed across a re-sweep", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const [r] = db.select().from(release).all();
+  dismissReleases(db, [r.id]);
+
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].state).toBe("dismissed");
+});
+
+test("two follows each get their own row for the same book", async () => {
+  const db = createTestDb();
+  const a = seedDresden(db);
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "OTHER-1", title: "Other Anchor", authors: ["Jim Butcher"],
+    isbns: [], seriesName: "Other Butcher Series", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const b = db.select().from(series).all().find((s) => s.name === "Other Butcher Series")!.id;
+  setSeriesFollowStatus(db, b, "active");
+
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+
+  const rows = db.select().from(release).all();
+  const followIds = new Set(rows.map((r) => r.followId));
+  expect(rows.length).toBeGreaterThanOrEqual(2);
+  expect(followIds.size).toBe(2);
+  expect(a).not.toBe(b);
+});
+
+test("listInboxCandidates returns only actionable rows, with follow and author", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  await runReleaseCheck(db, [stub([twelveMonths])]);
+  const all = db.select().from(release).all();
+  expect(all.length).toBeGreaterThan(0);
+
+  db.update(release).set({ state: "added" }).where(eq(release.id, all[0].id)).run();
+
+  const rows = listInboxCandidates(db);
+  expect(rows.map((r) => r.id)).not.toContain(all[0].id);
+  expect(rows.every((r) => r.state === "new" || r.state === "seen")).toBe(true);
+  for (const r of rows) {
+    expect(r.followId).toBeGreaterThan(0);
+    expect(r.seriesId).toBe(sid);
+    expect(r.author).toBe("Jim Butcher");
+  }
+});
+
+// Pins the e2e/releases.spec.ts bulk-dismiss scenario at the lib level: a series that gets
+// exhausted (its whole fixture catalog owned, so a later check finds nothing new for it) must
+// not stop a subsequently-followed series from finding its own new candidates on the same
+// runReleaseCheck pass. Uses the real fixtureProvider(), the reserved "Triage Testauthor"
+// catalog (see app/providers/fixture.server.ts), and mirrors the exact e2e sequence: Children of
+// Dune owned first (as core-loop.spec.ts's /add flow does), then Dune + Dune Messiah owned and
+// Dune Chronicles followed and checked (finding only "God Emperor of Dune", which then gets
+// added — leaving Dune Chronicles with zero live candidates), then the reserved Triage series
+// owned/followed and checked.
+test("runReleaseCheck finds new candidates for a later-followed series even after an earlier one is exhausted", async () => {
+  const db = createTestDb();
+  const providers = [fixtureProvider()];
+
+  const { workId: childrenId } = ingestCandidate(db, {
+    provider: "t", externalId: "CD0", title: "Children of Dune", authors: ["Frank Herbert"], isbns: [],
+  });
+  upsertLibraryEntry(db, childrenId, { status: "want_to_read" });
+
+  for (const [i, title] of ["Dune", "Dune Messiah"].entries()) {
+    const { workId } = ingestCandidate(db, {
+      provider: "t", externalId: `E${i}`, title, authors: ["Frank Herbert"],
+      isbns: [], seriesName: "Dune Chronicles", seriesPosition: i + 1,
+    });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const duneSeriesId = db.select().from(series).all().find((s) => s.name === "Dune Chronicles")!.id;
+  setSeriesFollowStatus(db, duneSeriesId, "active");
+
+  const first = await runReleaseCheck(db, providers);
+  expect(first.checked).toBe(1);
+  expect(first.found).toBe(1);
+
+  const [godEmperor] = db.select().from(release).all().filter((r) => r.title === "God Emperor of Dune");
+  expect(godEmperor).toBeTruthy();
+  addReleaseToLibrary(db, godEmperor.id, { status: "want_to_read", linkSeries: true });
+
+  const duneFollow = getSeriesFollow(db, duneSeriesId)!;
+  const duneLiveAfterAdd = db.select().from(release).all()
+    .filter((r) => r.followId === duneFollow.id && (r.state === "new" || r.state === "seen"));
+  expect(duneLiveAfterAdd).toHaveLength(0);
+
+  const { workId: triageWorkId } = ingestCandidate(db, {
+    provider: "t", externalId: "TR0", title: "Triage Awakening", authors: ["Triage Testauthor"],
+    isbns: [], seriesName: "Triage Chronicles", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, triageWorkId, { status: "read" });
+  const triageSeriesId = db.select().from(series).all().find((s) => s.name === "Triage Chronicles")!.id;
+  setSeriesFollowStatus(db, triageSeriesId, "active");
+
+  const second = await runReleaseCheck(db, providers);
+  expect(second.checked).toBe(2);
+  expect(second.found).toBe(2);
+
+  const triageFollow = getSeriesFollow(db, triageSeriesId)!;
+  const triageLive = db.select().from(release).all()
+    .filter((r) => r.followId === triageFollow.id && (r.state === "new" || r.state === "seen"));
+  expect(triageLive.map((r) => r.title).sort()).toEqual(["Triage Ascendant", "Triage Reckoning"]);
 });

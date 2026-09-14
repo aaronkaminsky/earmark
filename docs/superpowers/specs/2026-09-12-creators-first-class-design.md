@@ -6,7 +6,7 @@ splitting authorship across the 40-volume Pokémon Adventures series
 
 ## Problem
 
-Creators are display-only. `app/routes/_app.works.$id.tsx:26` selects nothing but
+Creators are display-only. `app/routes/_app.works.$id.tsx:27` selects nothing but
 `{ name }` and line 121 renders them as joined text. There is no creator route, so a
 creator cannot be navigated to, renamed, merged, or attached to a work. The
 `work_creator` table carries a `role` column that nothing has ever written.
@@ -18,7 +18,7 @@ This blocks three things that are visible in the current library:
   match on title as well as author.
 - **Wrong creators.** Two rows for one person split that person's works, and there is no
   way to fix it.
-- **Unlabelled roles.** Every one of the 1,161 `work_creator` rows says `author`,
+- **Unlabelled roles.** Every one of the 1,169 `work_creator` rows says `author`,
   including colorists and illustrators.
 
 ## Data findings
@@ -27,9 +27,16 @@ Measured 2026-09-12 against `data/app.db` (859 works, 682 creators, 1,161 `work_
 rows). The database is live and these counts drift; the structural findings below were
 re-confirmed against it immediately before this spec was committed.
 
-**All 1,161 rows are `role = 'author'`.** Three queries depend on that uniformity:
-`seriesAuthors` (`app/lib/releases.server.ts:49`), which drives release matching, and both
-series pickers (`app/lib/series.server.ts:139` and `:393`).
+**Re-verified 2026-09-14**, after PRs #46, #48 and #49 landed: 863 works, 682 creators,
+1,169 `work_creator` rows, 98 series. Every structural finding below still holds — all
+`work_creator` rows are still `role = 'author'`, there are still 14 works with no creator
+row, both duplicate pairs are still present (`日下秀憲` ids 8 and 57; `Craig Thompson` ids
+179 and 181), and there are still zero `external_id` rows and zero follows with
+`creator` as their target. Line numbers cited in this spec were refreshed in the same pass.
+
+**All 1,169 rows are `role = 'author'`.** Three queries depend on that uniformity:
+`seriesAuthors` (`app/lib/releases.server.ts:46-53`), which drives release matching, and
+both series pickers (`app/lib/series.server.ts:162` and `:418`).
 
 **Six creators carry a bracketed or parenthetical qualifier**, five of them MARC-style
 inverted headings:
@@ -73,14 +80,27 @@ values for `creator` all exist. There are 0 `external_id` rows with
 1. **Creators become first-class: index route, detail route, editing, merge.** Chosen over
    a detail-only route (strands the merge UX, and gives no way to reach a zero-work
    creator) and over work-page-only editing (merge has nowhere to live).
-2. **Follow semantics are out of scope.** `follow.targetType` already allows `creator`, but
-   the release-matching brainstorm established that a *series* follow already behaves as an
-   author follow. Building creator follows now would duplicate the stream producing the
-   current backlog of unreviewed releases (680 as of 2026-09-12, up from 471 six days
-   earlier). Creator follows are the other half of that brainstorm's leading fix, and
-   belong with it. Note that `docs/superpowers/specs/2026-09-12-follow-state-model-design.md`
-   is in flight and also touches `follow`; it changes the status vocabulary rather than
-   `targetType`, so the two do not collide, but they should land in a deliberate order.
+2. **Follow semantics are out of scope — but the dependency has since reversed.**
+   `follow.targetType` already allows `creator`. This spec still builds no follow UI.
+
+   **Rewritten 2026-09-14.** The release-matching brainstorm this decision deferred to has
+   now happened and shipped (`docs/superpowers/specs/2026-09-13-release-triage-inbox-design.md`,
+   PR #49). It concluded that a series follow genuinely is an author follow and cannot be
+   filtered into a series follow, so the two concepts get split: **"follow this author" is
+   the agreed next feature, and it is blocked on this spec's routes** — `follow.targetType`
+   has allowed `creator` all along, but there is nowhere to put a Follow button until
+   `/creators/:id` exists. So creator follows are not deferred pending a decision any more;
+   they are queued behind this work.
+
+   Two consequences for whoever builds them: the inbox groups by **follow**, not series, so
+   author follows appear there without changing the page — but `listInboxCandidates`
+   currently hard-filters `f.target_type = 'series'` and inner-joins `series` for the group
+   header, so that query is the thing to change. And `addReleaseToLibrary` treats
+   `follow.targetId` as a series id behind a `targetType === "series"` guard added in #49.
+
+   The follow-state spec noted here as "in flight" landed as PR #46: the status vocabulary
+   is now `active | archived`, and dismissed suggestions live in `follow_suppression` —
+   which is why `mergeCreators` gains step 5 below.
 3. **Roles become visible and editable, but matching behaviour is preserved.** The three
    `role = 'author'` filters are relaxed to ignore role, so labelling a colorist correctly
    does not silently drop them from release matching. The alternative — leaving the filters
@@ -137,7 +157,16 @@ Order matters because `foreign_keys = ON`:
 4. Repoint `follow` where `targetType = 'creator'`, handling a conflict against
    `unique(targetType, targetId)` if both creators are followed. None exist today, but this
    becomes live when the deferred follows work lands.
-5. Delete the `creator` row. FTS cleans up via the `creator_fts_ad` trigger.
+5. Repoint `follow_suppression` where `targetType = 'creator'`, with the same conflict
+   handling — it carries `uniqueIndex("follow_suppression_target").on(targetType, targetId)`.
+   **Added 2026-09-14.** This table did not exist when this spec was written; PR #46
+   introduced it, keyed `(target_type, target_id)` deliberately so creator follows could
+   reuse it. Omitting this step strands a suppression on a deleted creator id. Zero creator
+   suppressions exist today (all 7 are `series`), so it is latent — but the identical
+   omission in the follow-state work cost a review round, and `deleteSeries`/`mergeSeries`
+   had to be amended for it in PR #48. Every table keyed by an entity id must be listed
+   here; when a sixth appears, this step is the checklist it belongs on.
+6. Delete the `creator` row. FTS cleans up via the `creator_fts_ad` trigger.
 
 ### `app/routes/_app.creators.tsx` (new)
 
@@ -159,7 +188,7 @@ Three blocks, following the intent pattern in `_app.series_.$id.tsx`:
 
 ### `app/routes/_app.works.$id.tsx` (changed)
 
-- The loader's `creators` select (line 26) returns `id` and `role` as well as `name`
+- The loader's `creators` select (line 27) returns `id` and `role` as well as `name`
 - Creator names become links to `/creators/:id`, showing role when it is not `author`, each
   with a remove button (`intent=remove_creator`) and a role `<Select>`
   (`intent=set_creator_role`)
@@ -168,7 +197,7 @@ Three blocks, following the intent pattern in `_app.series_.$id.tsx`:
 
 ### Role filter relaxation
 
-Remove `AND wc.role = 'author'` from `app/lib/series.server.ts:139` and `:393`. Both group
+Remove `AND wc.role = 'author'` from `app/lib/series.server.ts:162` and `:418`. Both group
 by `w.id` and read creators through `MIN()`, so duplicate join rows collapse and behaviour
 is unchanged.
 
@@ -181,7 +210,7 @@ not a follow-up.
 
 ### Entry points
 
-`AppShell.tsx:8` gains a Creators link. That makes seven top-level nav links, which
+`AppShell.tsx:6-13` gains a Creators link. That makes seven top-level nav links, which
 strengthens the existing ROADMAP item about moving Import and Export into an overflow menu
 — but that item should wait for the UX/UI refresh brainstorm rather than being done here.
 

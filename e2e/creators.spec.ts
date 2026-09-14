@@ -19,7 +19,7 @@ test("browse creators, open one, rename it", async ({ page }) => {
   await page.waitForURL(/\/creators\/\d+/);
 
   await expect(page.getByRole("heading", { name: "Frank Herbert" })).toBeVisible();
-  await expect(page.locator("text=Dune")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dune", exact: true })).toBeVisible();
 
   await page.fill('input[name="name"]', "Frank Herbert Renamed");
   await page.click("button:has-text('Rename')");

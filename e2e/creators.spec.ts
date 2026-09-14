@@ -21,15 +21,17 @@ test("browse creators, open one, rename it", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Frank Herbert" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Dune", exact: true })).toBeVisible();
 
-  await page.fill('input[name="name"]', "Frank Herbert Renamed");
-  await page.click("button:has-text('Rename')");
-  await expect(page.getByRole("heading", { name: "Frank Herbert Renamed" })).toBeVisible();
-
-  // Rename back. This spec sorts SECOND (core-loop, creators, releases, …) and
-  // e2e/releases.spec.ts depends on the creator being named "Frank Herbert" — the fixture
-  // provider answers an author search only for that exact string. The suite shares one
-  // database with workers: 1, so a rename left in place would break a later spec.
-  await page.fill('input[name="name"]', "Frank Herbert");
-  await page.click("button:has-text('Rename')");
+  try {
+    await page.fill('input[name="name"]', "Frank Herbert Renamed");
+    await page.click("button:has-text('Rename')");
+    await expect(page.getByRole("heading", { name: "Frank Herbert Renamed" })).toBeVisible();
+  } finally {
+    // Restore the name whatever happened above: creators.spec.ts runs second, and
+    // releases.spec.ts needs this creator named exactly "Frank Herbert" because the
+    // fixture provider matches that string. A failure between the two renames would
+    // otherwise poison the shared e2e database for every later run.
+    await page.fill('input[name="name"]', "Frank Herbert");
+    await page.click("button:has-text('Rename')");
+  }
   await expect(page.getByRole("heading", { name: "Frank Herbert", exact: true })).toBeVisible();
 });

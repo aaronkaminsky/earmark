@@ -73,12 +73,29 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
         repointedFollowId = sourceFollow.id;
         db.update(follow).set({ targetId }).where(eq(follow.id, sourceFollow.id)).run();
       } else {
-        movedReleaseIds = db.select({ id: release.id }).from(release)
-          .where(eq(release.followId, sourceFollow.id)).all().map((r) => r.id);
         deletedFollowStatus = sourceFollow.status;
         deletedFollowLastCheckedAt = sourceFollow.lastCheckedAt;
-        db.update(release).set({ followId: targetFollow.id })
-          .where(eq(release.followId, sourceFollow.id)).run();
+        const sourceReleases = db.select().from(release)
+          .where(eq(release.followId, sourceFollow.id)).all();
+        const targetRefs = new Set(
+          db.select({ provider: release.provider, providerRef: release.providerRef }).from(release)
+            .where(eq(release.followId, targetFollow.id)).all()
+            .map((r) => `${r.provider}|${r.providerRef}`),
+        );
+        for (const r of sourceReleases) {
+          if (targetRefs.has(`${r.provider}|${r.providerRef}`)) {
+            // The target already holds a row for this exact book (e.g. the two
+            // follows share an author): the target's row is the one that
+            // continues to exist, so drop the now-redundant source row rather
+            // than repoint it into a UNIQUE-constraint collision. This row is
+            // not recoverable by undo — it is deliberately not recorded below.
+            db.delete(release).where(eq(release.id, r.id)).run();
+          } else {
+            db.update(release).set({ followId: targetFollow.id })
+              .where(eq(release.id, r.id)).run();
+            movedReleaseIds.push(r.id);
+          }
+        }
         db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
       }
     }

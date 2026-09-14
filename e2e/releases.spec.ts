@@ -26,10 +26,11 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
+
   const row = page.locator("li", { hasText: "God Emperor of Dune" });
-  await expect(row).toContainText("new");
-  await row.locator("button", { hasText: "Add" }).click();
-  await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toContainText("added");
+  await expect(row).toBeVisible();
+  await row.locator("button", { hasText: "Add to series" }).click();
+  await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toHaveCount(0);
 
   await page.goto("/?q=god emperor");
   await expect(page.locator("table")).toContainText("God Emperor of Dune");
@@ -37,4 +38,22 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/follows");
   await expect(page.locator("li", { hasText: "Dune Chronicles" })).toBeVisible();
+});
+
+test("select all, untick one, dismiss the rest", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  await page.goto("/releases");
+  const boxes = page.locator('input[name="releaseId"]');
+  const before = await boxes.count();
+  test.skip(before < 2, "needs at least two candidates");
+
+  await page.getByLabel(/^Select all in /).first().check();
+  await boxes.first().uncheck();
+  await page.click("button:has-text('Dismiss')");
+
+  await expect(page.locator('input[name="releaseId"]')).toHaveCount(1);
 });

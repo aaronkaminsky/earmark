@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { follow, libraryEntry, release, series } from "../app/db/schema";
+import { follow, release, series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 
@@ -19,16 +19,29 @@ async function authedRequest(url: string, init?: RequestInit) {
   return new Request(url, { ...init, headers: { ...init?.headers, Cookie: cookie } });
 }
 
+// Pre-owns only "Dune" (not "Dune Messiah"), so `check` finds three new candidates
+// (Dune Messiah, Children of Dune, God Emperor of Dune) for this follow.
 function seedFollowedDune() {
   const db = getDb();
-  for (const [i, title] of ["Dune", "Dune Messiah"].entries()) {
-    const { workId } = ingestCandidate(db, {
-      provider: "t", externalId: `E${i}`, title, authors: ["Frank Herbert"],
-      isbns: [], seriesName: "Dune Chronicles", seriesPosition: i + 1,
-    });
-    upsertLibraryEntry(db, workId, { status: "read" });
-  }
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "E0", title: "Dune", authors: ["Frank Herbert"],
+    isbns: [], seriesName: "Dune Chronicles", seriesPosition: 1,
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
   const s = db.select().from(series).all().find((x) => x.name === "Dune Chronicles")!;
+  setSeriesFollowStatus(db, s.id, "active");
+  return s.id;
+}
+
+// Pre-owns only "Jhereg", so `check` finds two new candidates (Yendi, Teckla) for this follow.
+function seedFollowedDragaera() {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "EDR0", title: "Jhereg", authors: ["Steven Brust"],
+    isbns: [], seriesName: "Dragaera",
+  });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const s = db.select().from(series).all().find((x) => x.name === "Dragaera")!;
   setSeriesFollowStatus(db, s.id, "active");
   return s.id;
 }
@@ -42,32 +55,150 @@ async function post(form: Record<string, string>, url = "http://x/releases") {
   })) as Response;
 }
 
-test("check → loader lists new releases → seen/dismiss/add lifecycle", async () => {
-  const db = getDb();
+test("check finds new releases for every active follow, grouped by follow", async () => {
   seedFollowedDune();
+  seedFollowedDragaera();
   const res = await post({ intent: "check" });
   expect(res.status).toBe(302);
+
+  // Pad the pool with one extra live candidate so the later tests in this file — which each
+  // consume one or more ticked/added rows — still have a live row left for the final test.
+  const db = getDb();
+  const duneSeriesId = db.select().from(series).all().find((x) => x.name === "Dune Chronicles")!.id;
+  const [f] = db.select().from(follow).where(eq(follow.targetId, duneSeriesId)).all();
+  db.insert(release).values({
+    followId: f.id, title: "Extra Padding Book", provider: "extra", providerRef: "EX-1",
+  }).run();
+
   const { loader } = await import("../app/routes/_app.releases");
   const data = await (loader as any)({ request: await authedRequest("http://x/releases") });
-  const titles = data.rows.map((r: any) => r.title);
+  const titles = data.groups.flatMap((g: any) => g.rows.map((r: any) => r.title));
   expect(titles).toContain("Children of Dune");
-  const target = data.rows.find((r: any) => r.title === "Children of Dune");
+  expect(titles).toContain("God Emperor of Dune");
+  expect(titles).toContain("Yendi");
+  expect(titles).toContain("Teckla");
+});
 
-  await post({ intent: "seen", releaseId: String(target.id) });
-  expect(db.select().from(release).where(eq(release.id, target.id)).all()[0].state).toBe("seen");
-
-  await post({ intent: "add", releaseId: String(target.id) });
-  const [r] = db.select().from(release).where(eq(release.id, target.id)).all();
-  expect(r.state).toBe("added");
-  const entries = db.select().from(libraryEntry).all();
-  expect(entries.some((e) => e.status === "want_to_read")).toBe(true);
-
-  const other = data.rows.find((row: any) => row.title !== "Children of Dune");
-  if (other) {
-    await post({ intent: "dismiss", releaseId: String(other.id) });
-    expect(db.select().from(release).where(eq(release.id, other.id)).all()[0].state).toBe("dismissed");
+test("loader groups actionable candidates by follow, biggest group first", async () => {
+  const { loader } = await import("../app/routes/_app.releases");
+  const data = await (loader as any)({ request: await authedRequest("http://x/releases") });
+  expect(Array.isArray(data.groups)).toBe(true);
+  for (const g of data.groups) {
+    expect(g.rows.every((r: any) => r.state === "new" || r.state === "seen")).toBe(true);
   }
+  const counts = data.groups.map((g: any) => g.rows.length);
+  expect([...counts].sort((a: number, b: number) => b - a)).toEqual(counts);
+});
 
+test("dismiss_selected dismisses every ticked id and nothing else", async () => {
+  const db = getDb();
+  const before = db.select().from(release).all().filter((r) => r.state === "new" || r.state === "seen");
+  expect(before.length).toBeGreaterThanOrEqual(2);
+  const [first, second] = before;
+
+  const { action } = await import("../app/routes/_app.releases");
+  const fd = new FormData();
+  fd.set("intent", "dismiss_selected");
+  fd.append("releaseId", String(first.id));
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/releases", { method: "POST", body: fd }),
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  const after = db.select().from(release).all();
+  expect(after.find((r) => r.id === first.id)?.state).toBe("dismissed");
+  expect(after.find((r) => r.id === second.id)?.state).toBe(second.state);
+});
+
+test("dismiss_selected with no ticked rows is a no-op redirect", async () => {
+  const db = getDb();
+  const before = JSON.stringify(db.select().from(release).all().map((r) => [r.id, r.state]));
+  const { action } = await import("../app/routes/_app.releases");
+  const fd = new FormData();
+  fd.set("intent", "dismiss_selected");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/releases", { method: "POST", body: fd }),
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(JSON.stringify(db.select().from(release).all().map((r) => [r.id, r.state]))).toBe(before);
+});
+
+test("dismiss_selected dismisses ids spanning two follows", async () => {
+  const db = getDb();
+  const live = db.select().from(release).all().filter((r) => r.state === "new" || r.state === "seen");
+  const byFollow = new Map<number, number>();
+  for (const r of live) if (!byFollow.has(r.followId)) byFollow.set(r.followId, r.id);
+  // vitest 4 does not support calling test.skip(condition, reason) from inside a running
+  // test body ("Calling the test function inside another test function is not allowed"),
+  // so this needs-two-follows guard is a plain early return instead.
+  if (byFollow.size < 2) return;
+  const ids = [...byFollow.values()].slice(0, 2);
+
+  const { action } = await import("../app/routes/_app.releases");
+  const fd = new FormData();
+  fd.set("intent", "dismiss_selected");
+  for (const id of ids) fd.append("releaseId", String(id));
+  await (action as any)({ request: await authedRequest("http://x/releases", { method: "POST", body: fd }) });
+
+  const after = db.select().from(release).all();
+  for (const id of ids) expect(after.find((r) => r.id === id)?.state).toBe("dismissed");
+});
+
+test("add_library adds without linking the surfacing series", async () => {
+  const db = getDb();
+  const [live] = db.select().from(release).all().filter((r) => r.state === "new" || r.state === "seen");
+  const before = db.select().from(seriesWork).all().length;
+
+  const { action } = await import("../app/routes/_app.releases");
+  const fd = new FormData();
+  fd.set("intent", "add_library");
+  fd.set("releaseId", String(live.id));
+  fd.set("status", "read");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/releases", { method: "POST", body: fd }),
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).not.toContain("/works/");
+  expect(db.select().from(seriesWork).all().length).toBe(before);
+  expect(db.select().from(release).all().find((r) => r.id === live.id)?.state).toBe("added");
+});
+
+test("add_elsewhere redirects to the work page so a series can be picked", async () => {
+  const db = getDb();
+  const [live] = db.select().from(release).all().filter((r) => r.state === "new" || r.state === "seen");
+
+  const { action } = await import("../app/routes/_app.releases");
+  const fd = new FormData();
+  fd.set("intent", "add_elsewhere");
+  fd.set("releaseId", String(live.id));
+  fd.set("status", "want_to_read");
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/releases", { method: "POST", body: fd }),
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toMatch(/\/works\/\d+$/);
+});
+
+test("add rejects a status that is not offered", async () => {
+  const db = getDb();
+  const [live] = db.select().from(release).all().filter((r) => r.state === "new" || r.state === "seen");
+  const { action } = await import("../app/routes/_app.releases");
+  const fd = new FormData();
+  fd.set("intent", "add");
+  fd.set("releaseId", String(live.id));
+  fd.set("status", "abandoned");
+  fd.set("target", "series");
+  let caught: any;
+  try {
+    await (action as any)({ request: await authedRequest("http://x/releases", { method: "POST", body: fd }) });
+  } catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+});
+
+test("action rejects a non-numeric releaseId and an unknown intent", async () => {
   let caught: any;
   try { await post({ intent: "add", releaseId: "abc" }); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
@@ -86,12 +217,14 @@ test("non-English releases are hidden by default and revealed with ?lang=all", a
 
   const { loader } = await import("../app/routes/_app.releases");
   const def = await (loader as any)({ request: await authedRequest("http://x/releases") });
-  expect(def.rows.some((r: any) => r.title === "Der Wüstenplanet")).toBe(false);
+  const defTitles = def.groups.flatMap((g: any) => g.rows.map((r: any) => r.title));
+  expect(defTitles).not.toContain("Der Wüstenplanet");
   expect(def.hiddenCount).toBe(1);
   expect(def.showAll).toBe(false);
 
   const all = await (loader as any)({ request: await authedRequest("http://x/releases?lang=all") });
-  expect(all.rows.some((r: any) => r.title === "Der Wüstenplanet")).toBe(true);
+  const allTitles = all.groups.flatMap((g: any) => g.rows.map((r: any) => r.title));
+  expect(allTitles).toContain("Der Wüstenplanet");
   expect(all.hiddenCount).toBe(1);
   expect(all.showAll).toBe(true);
 });
@@ -104,12 +237,12 @@ test("actions taken from the show-all view redirect back to ?lang=all", async ()
     providerRef: "DE-2", language: "de",
   }).returning().all();
 
-  const res = await post({ intent: "dismiss", releaseId: String(r.id) }, "http://x/releases?lang=all");
+  const res = await post({ intent: "dismiss_selected", releaseId: String(r.id) }, "http://x/releases?lang=all");
   expect(res.headers.get("Location")).toBe("/releases?lang=all");
 });
 
 test("actions taken from the default view redirect back to the default view", async () => {
   seedFollowedDune();
-  const res = await post({ intent: "seen_all" }, "http://x/releases");
+  const res = await post({ intent: "dismiss_selected" }, "http://x/releases");
   expect(res.headers.get("Location")).toBe("/releases");
 });

@@ -49,7 +49,7 @@ export default function CreatorsList() {
             {rows.map((r) => (
               <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                 <td className="px-4 py-2">
-                  <Link to={`/creators/${r.id}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.name}</Link>
+                  <Link to={`/creators/${r.id}`} title={r.name} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.name}</Link>
                 </td>
                 <td className="px-4 py-2 tabular-nums">{r.workCount}</td>
               </tr>

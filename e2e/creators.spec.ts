@@ -18,7 +18,7 @@ test("browse creators, open one, rename it", async ({ page }) => {
   await row.click();
   await page.waitForURL(/\/creators\/\d+/);
 
-  await expect(page.getByRole("heading", { name: "Frank Herbert" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Frank Herbert", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Dune", exact: true })).toBeVisible();
 
   try {
@@ -29,7 +29,8 @@ test("browse creators, open one, rename it", async ({ page }) => {
     // Restore the name whatever happened above: creators.spec.ts runs second, and
     // releases.spec.ts needs this creator named exactly "Frank Herbert" because the
     // fixture provider matches that string. A failure between the two renames would
-    // otherwise poison the shared e2e database for every later run.
+    // otherwise poison every later spec in this run (the e2e database is reset before
+    // each fresh run, so it wouldn't carry over to the next one).
     await page.fill('input[name="name"]', "Frank Herbert");
     await page.click("button:has-text('Rename')");
   }

@@ -1,6 +1,6 @@
 import type { Db } from "../db/client.server";
-import { eq, ne } from "drizzle-orm";
-import { creator, workCreator } from "../db/schema";
+import { and, eq, ne } from "drizzle-orm";
+import { creator, externalId, follow, followSuppression, release, workCreator } from "../db/schema";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
 // every row. Pair with `LIKE ? ESCAPE '\'`. Mirrors likeContains in series.server.ts.
@@ -22,7 +22,7 @@ export function listAllCreators(
   const sortCol = opts.sort === "workCount" ? "workCount" : "c.name COLLATE NOCASE";
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   return db.$client.prepare(
-    `SELECT c.id, c.name, count(wc.work_id) workCount
+    `SELECT c.id, c.name, count(DISTINCT wc.work_id) workCount
      FROM creator c
      LEFT JOIN work_creator wc ON wc.creator_id = c.id
      WHERE 1=1 ${qFilter}
@@ -39,7 +39,7 @@ export function listAllCreators(
  * would relate "Romita, John" to "John Romita" only by accident.
  */
 function sameName(a: string, b: string): boolean {
-  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase().normalize("NFC");
   return norm(a) === norm(b);
 }
 
@@ -72,15 +72,31 @@ export function renameCreator(db: Db, id: number, name: string): void {
   if (!row) throw new Error("creator not found");
   const collision = db.select().from(creator).where(ne(creator.id, id)).all()
     .find((c) => sameName(c.name, next));
-  if (collision) throw new Error(`another creator already uses the name "${collision.name}"`);
+  if (collision) {
+    throw new Error(
+      `another creator already uses the name "${collision.name}" (id ${collision.id}); renaming will not combine them`,
+    );
+  }
   db.update(creator).set({ name: next, updatedAt: new Date().toISOString() })
     .where(eq(creator.id, id)).run();
 }
 
 export function deleteCreator(db: Db, id: number): void {
-  const [row] = db.select().from(creator).where(eq(creator.id, id)).all();
-  if (!row) throw new Error("creator not found");
-  const links = db.select().from(workCreator).where(eq(workCreator.creatorId, id)).all();
-  if (links.length) throw new Error("this creator still has works");
-  db.delete(creator).where(eq(creator.id, id)).run();
+  db.transaction(() => {
+    const [row] = db.select().from(creator).where(eq(creator.id, id)).all();
+    if (!row) throw new Error("creator not found");
+    const links = db.select().from(workCreator).where(eq(workCreator.creatorId, id)).all();
+    if (links.length) throw new Error("this creator still has works");
+    db.delete(externalId)
+      .where(and(eq(externalId.entityType, "creator"), eq(externalId.entityId, id))).run();
+    const [f] = db.select().from(follow)
+      .where(and(eq(follow.targetType, "creator"), eq(follow.targetId, id))).all();
+    if (f) {
+      db.delete(release).where(eq(release.followId, f.id)).run();
+      db.delete(follow).where(eq(follow.id, f.id)).run();
+    }
+    db.delete(followSuppression)
+      .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, id))).run();
+    db.delete(creator).where(eq(creator.id, id)).run();
+  });
 }

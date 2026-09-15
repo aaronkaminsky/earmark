@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { creator, work, workCreator, series, seriesWork } from "../app/db/schema";
+import { creator, follow, followSuppression, work, workCreator, series, seriesWork } from "../app/db/schema";
 import { creatorDetail, deleteCreator, listAllCreators, renameCreator } from "../app/lib/creators.server";
 
 function seed(db: ReturnType<typeof createTestDb>) {
@@ -74,7 +75,8 @@ test("renameCreator renames, and refuses a name another creator already uses", (
   renameCreator(db, mignola.id, "  Michael   Mignola  ");
   expect(creatorDetail(db, mignola.id)?.name).toBe("Michael Mignola");
 
-  expect(() => renameCreator(db, brust.id, "michael mignola")).toThrow(/already/i);
+  expect(() => renameCreator(db, brust.id, "michael mignola"))
+    .toThrow(new RegExp(`already.*\\(id ${mignola.id}\\).*will not combine`, "i"));
   expect(() => renameCreator(db, brust.id, "   ")).toThrow(/name/i);
   expect(() => renameCreator(db, 999999, "Nobody")).toThrow(/not found/i);
   expect(creatorDetail(db, brust.id)?.name).toBe("Steven Brust");
@@ -96,4 +98,20 @@ test("deleteCreator removes a creator with no works and refuses one with works",
   expect(() => deleteCreator(db, brust.id)).toThrow(/works/i);
   expect(creatorDetail(db, brust.id)).not.toBeNull();
   expect(() => deleteCreator(db, 999999)).toThrow(/not found/i);
+});
+
+test("deleteCreator also removes the creator's follow and follow suppression", () => {
+  const db = createTestDb();
+  const { orphan } = seed(db);
+  const [f] = db.insert(follow).values({ targetType: "creator", targetId: orphan.id }).returning().all();
+  db.insert(followSuppression).values({ targetType: "creator", targetId: orphan.id }).run();
+
+  deleteCreator(db, orphan.id);
+
+  expect(creatorDetail(db, orphan.id)).toBeNull();
+  expect(db.select().from(follow).where(eq(follow.id, f.id)).all()).toHaveLength(0);
+  expect(
+    db.select().from(followSuppression)
+      .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, orphan.id))).all(),
+  ).toHaveLength(0);
 });

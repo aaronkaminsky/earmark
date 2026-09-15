@@ -61,7 +61,7 @@ export default function CreatorPage() {
         {creator.works.length === 0 ? (
           <Form
             method="post"
-            onSubmit={(e) => { if (!confirm(`Delete ${creator.name}?`)) e.preventDefault(); }}
+            onSubmit={(e) => { if (!confirm(`Delete "${creator.name}"?`)) e.preventDefault(); }}
           >
             <input type="hidden" name="intent" value="delete_creator" />
             <Button type="submit" variant="secondary">Delete creator</Button>
@@ -71,7 +71,7 @@ export default function CreatorPage() {
 
       <Card>
         <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
-          Works ({creator.works.length})
+          Works ({new Set(creator.works.map((w) => w.workId)).size})
         </h2>
         {creator.works.length ? (
           <ul className="space-y-1.5 text-sm">

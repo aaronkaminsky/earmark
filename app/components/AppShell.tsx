@@ -1,11 +1,12 @@
 import { Form, NavLink, Outlet } from "react-router";
-import { Bell, Download, Layers, LogOut, Library as LibraryIcon, Plus, Star, Upload } from "lucide-react";
+import { Bell, Download, Layers, LogOut, Library as LibraryIcon, Plus, Star, Upload, Users } from "lucide-react";
 import { cn } from "../lib/cn";
 import { Badge } from "./Badge";
 
 const LINKS = [
   { to: "/", label: "Library", icon: LibraryIcon, end: true },
   { to: "/series", label: "Series", icon: Layers, end: false },
+  { to: "/creators", label: "Creators", icon: Users, end: false },
   { to: "/add", label: "Add", icon: Plus, end: false },
   { to: "/import", label: "Import", icon: Upload, end: false },
   { to: "/follows", label: "Follows", icon: Star, end: false },

@@ -48,21 +48,26 @@ test("attach a creator to a work, then re-role and remove it", async ({ page }) 
   await page.click("table >> text=Dune Messiah");
   await page.waitForURL(/\/works\/\d+/);
 
-  await page.fill('input[name="name"]', "E2E Test Illustrator");
-  await page.selectOption('select[aria-label="Role"]', "illustrator");
-  await page.click("button:has-text('Add creator')");
+  try {
+    await page.fill('input[name="name"]', "E2E Test Illustrator");
+    await page.selectOption('select[aria-label="Role"]', "illustrator");
+    await page.click("button:has-text('Add creator')");
 
-  const row = page.locator("li", { hasText: "E2E Test Illustrator" });
-  await expect(row).toBeVisible();
-  await expect(row.locator("select")).toHaveValue("illustrator");
+    const row = page.locator("li", { hasText: "E2E Test Illustrator" });
+    await expect(row).toBeVisible();
+    await expect(row.locator("select")).toHaveValue("illustrator");
 
-  await row.locator("select").selectOption("colorist");
-  await row.locator("button", { hasText: "Set role" }).click();
-  const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
-  await expect(rerolled.locator("select")).toHaveValue("colorist");
-
-  // Remove it again: this spec runs before releases.spec.ts on a shared database, and a
-  // stray creator on Dune Messiah would change what seriesAuthors returns for Dune Chronicles.
-  await rerolled.locator("button", { hasText: "Remove" }).click();
+    await row.locator("select").selectOption("colorist");
+    await row.locator("button", { hasText: "Set role" }).click();
+    const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
+    await expect(rerolled.locator("select")).toHaveValue("colorist");
+  } finally {
+    // Remove it again: this spec runs before releases.spec.ts on a shared database, and a
+    // stray creator on Dune Messiah would change what seriesAuthors returns for Dune Chronicles,
+    // poisoning the rest of this run. Cleanup in finally so removal happens regardless of
+    // assertion failures above.
+    const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
+    await rerolled.locator("button", { hasText: "Remove" }).click();
+  }
   await expect(page.locator("li", { hasText: "E2E Test Illustrator" })).toHaveCount(0);
 });

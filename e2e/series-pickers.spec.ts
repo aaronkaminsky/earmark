@@ -123,11 +123,14 @@ test("add a book to a series by author search, and filter both series pickers", 
 
   // The work page's series picker filters by name too. Dune is now in OWN, so TARGET is
   // the series it can still be added to.
+  // The work page now has two "Filter" buttons (creator and series pickers), so the click
+  // must be scoped to the form holding seriesQ or it can hit the wrong one.
   await page.goto(ownUrl);
   await page.locator("ol").getByRole("link", { name: "Dune", exact: true }).click();
   await page.waitForURL(/\/works\/\d+/);
-  await page.fill('input[name="seriesQ"]', TARGET);
-  await page.click("button:has-text('Filter')");
+  const seriesFilterForm = page.locator("form", { has: page.locator('input[name="seriesQ"]') });
+  await seriesFilterForm.locator('input[name="seriesQ"]').fill(TARGET);
+  await seriesFilterForm.getByRole("button", { name: "Filter" }).click();
   await expect(page.locator("select[name=seriesId] option")).toHaveCount(1);
   await expect(page.locator("select[name=seriesId]")).toContainText(TARGET);
 });

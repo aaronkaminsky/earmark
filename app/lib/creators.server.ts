@@ -154,3 +154,39 @@ export function addCreatorToWork(
     return creatorId;
   });
 }
+
+function creditExists(db: Db, workId: number, creatorId: number, role: string): boolean {
+  return db.select().from(workCreator).all()
+    .some((l) => l.workId === workId && l.creatorId === creatorId && l.role === role);
+}
+
+export function removeCreatorFromWork(
+  db: Db, workId: number, creatorId: number, role: string,
+): void {
+  if (!creditExists(db, workId, creatorId, role)) throw new Error("credit not found");
+  db.delete(workCreator).where(and(
+    eq(workCreator.workId, workId),
+    eq(workCreator.creatorId, creatorId),
+    eq(workCreator.role, role),
+  )).run();
+}
+
+/**
+ * `role` is part of the primary key, so changing one is delete-plus-insert. If the creator
+ * already holds `toRole` on this work the two credits collapse into one — `onConflictDoNothing`
+ * keeps the existing row and the old one is deleted either way.
+ */
+export function setWorkCreatorRole(
+  db: Db, workId: number, creatorId: number, fromRole: string, toRole: WorkCreatorRole,
+): void {
+  if (!creditExists(db, workId, creatorId, fromRole)) throw new Error("credit not found");
+  if (fromRole === toRole) return;
+  db.transaction(() => {
+    db.insert(workCreator).values({ workId, creatorId, role: toRole }).onConflictDoNothing().run();
+    db.delete(workCreator).where(and(
+      eq(workCreator.workId, workId),
+      eq(workCreator.creatorId, creatorId),
+      eq(workCreator.role, fromRole),
+    )).run();
+  });
+}

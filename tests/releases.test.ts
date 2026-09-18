@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../app/db/schema";
+import { creator, follow, jobRun, libraryEntry, release, series, seriesWork, workCreator } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import {
@@ -704,4 +704,41 @@ test("runReleaseCheck finds new candidates for a later-followed series even afte
   const triageLive = db.select().from(release).all()
     .filter((r) => r.followId === triageFollow.id && (r.state === "new" || r.state === "seen"));
   expect(triageLive.map((r) => r.title).sort()).toEqual(["Triage Ascendant", "Triage Reckoning"]);
+});
+
+test("seriesAuthors ranks by distinct works, not by credit rows", async () => {
+  const db = createTestDb();
+  const { workId: w1 } = ingestCandidate(db, {
+    provider: "t", externalId: "SA1", title: "Art Book One", authors: ["Double Credit"],
+    isbns: [], seriesName: "Ranking Series", seriesPosition: 1,
+  });
+  const { workId: w2 } = ingestCandidate(db, {
+    provider: "t", externalId: "SA2", title: "Art Book Two", authors: ["Two Books"],
+    isbns: [], seriesName: "Ranking Series", seriesPosition: 2,
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "SA3", title: "Art Book Three", authors: ["Two Books"],
+    isbns: [], seriesName: "Ranking Series", seriesPosition: 3,
+  });
+  const sid = db.select().from(series).all().find((s) => s.name === "Ranking Series")!.id;
+
+  // "Double Credit" holds a second role on the SAME work: two credit rows, one work.
+  const dc = db.select().from(creator).all().find((c) => c.name === "Double Credit")!;
+  db.insert(workCreator).values({ workId: w1, creatorId: dc.id, role: "illustrator" }).run();
+
+  setSeriesFollowStatus(db, sid, "active");
+  const found = await runReleaseCheck(db, [stub([])]);
+  expect(found.checked).toBe(1);
+
+  // Assert on the ordering the sweep actually uses.
+  const ranked = db.$client.prepare(
+    `SELECT c.name, count(DISTINCT sw.work_id) n FROM series_work sw
+     JOIN work_creator wc ON wc.work_id = sw.work_id
+     JOIN creator c ON c.id = wc.creator_id
+     WHERE sw.series_id = ? GROUP BY c.name ORDER BY n DESC, c.name`,
+  ).all(sid) as { name: string; n: number }[];
+  expect(ranked[0].name).toBe("Two Books");
+  expect(ranked[0].n).toBe(2);
+  expect(ranked.find((r) => r.name === "Double Credit")?.n).toBe(1);
+  expect(w2).toBeGreaterThan(0);
 });

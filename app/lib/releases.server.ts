@@ -45,8 +45,8 @@ function seriesWorkTitles(db: Db, seriesId: number): string[] {
 
 function seriesAuthors(db: Db, seriesId: number): string[] {
   return (db.$client.prepare(
-    `SELECT c.name, count(*) n FROM series_work sw
-     JOIN work_creator wc ON wc.work_id = sw.work_id AND wc.role = 'author'
+    `SELECT c.name, count(DISTINCT sw.work_id) n FROM series_work sw
+     JOIN work_creator wc ON wc.work_id = sw.work_id
      JOIN creator c ON c.id = wc.creator_id
      WHERE sw.series_id = ? GROUP BY c.name ORDER BY n DESC, c.name LIMIT 3`,
   ).all(seriesId) as { name: string }[]).map((r) => r.name);

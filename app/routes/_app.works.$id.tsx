@@ -126,7 +126,10 @@ export async function action({ request, params }: Route.ActionArgs) {
       }
     } catch (e) {
       if (e instanceof Response) throw e;
-      throw new Response("credit not found", { status: 404 });
+      if (e instanceof Error && e.message === "credit not found") {
+        throw new Response("credit not found", { status: 404 });
+      }
+      throw e;
     }
     return redirect(`/works/${id}`);
   }
@@ -154,7 +157,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators } = useLoaderData<typeof loader>();
+  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ } = useLoaderData<typeof loader>();
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   return (
     <div>
@@ -206,6 +209,13 @@ export default function WorkPage() {
               Showing the 50 most-credited matches. Type more to narrow the list.
             </p>
           ) : null}
+          <Form method="get" className="flex flex-wrap items-center gap-2 pt-1">
+            <Input
+              name="creatorQ" defaultValue={creatorQ} placeholder="Filter creators by name"
+              className="w-52" aria-label="Filter creators by name"
+            />
+            <Button type="submit" variant="secondary" size="sm">Filter</Button>
+          </Form>
           {seriesRows.map((s) => (
             <p key={s.id}>
               <Link to={`/series/${s.id}`} className="hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>

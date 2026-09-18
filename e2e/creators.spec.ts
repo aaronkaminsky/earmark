@@ -66,8 +66,13 @@ test("attach a creator to a work, then re-role and remove it", async ({ page }) 
     // stray creator on Dune Messiah would change what seriesAuthors returns for Dune Chronicles,
     // poisoning the rest of this run. Cleanup in finally so removal happens regardless of
     // assertion failures above.
-    const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
-    await rerolled.locator("button", { hasText: "Remove" }).click();
+    try {
+      const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
+      await rerolled.locator("button", { hasText: "Remove" }).click();
+    } catch {
+      // Cleanup-only failure (e.g. the row never existed because the Add step above failed) —
+      // don't let it mask the original assertion error from the try block above.
+    }
   }
   await expect(page.locator("li", { hasText: "E2E Test Illustrator" })).toHaveCount(0);
 });

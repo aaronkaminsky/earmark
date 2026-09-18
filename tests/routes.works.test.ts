@@ -405,6 +405,35 @@ test("work loader filters addable series by name and treats wildcards literally"
   expect(wildcard.addableSeries).toEqual([]);
 });
 
+test("work loader filters addable creators by name via creatorQ", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const db = getDb();
+  const workId = ingestCandidate(db, {
+    provider: "t", externalId: "WCQ1", title: "Creator Filter Book", authors: [], isbns: [],
+  }).workId;
+  ingestCandidate(db, {
+    provider: "t", externalId: "WCQ2", title: "B", authors: ["Dresden Creatorable"], isbns: [],
+  });
+  ingestCandidate(db, {
+    provider: "t", externalId: "WCQ3", title: "C", authors: ["Discworld Creatorable"], isbns: [],
+  });
+
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const load = async (qs: string) =>
+    (loader as any)({ request: await authedRequest(`http://x/works/${workId}${qs}`), params: { id: String(workId) } });
+
+  const all = await load("");
+  expect(all.addableCreators.rows.map((c: any) => c.name)).toEqual(
+    expect.arrayContaining(["Dresden Creatorable", "Discworld Creatorable"]),
+  );
+  expect(all.creatorQ).toBe("");
+
+  const filtered = await load("?creatorQ=Dresden");
+  expect(filtered.addableCreators.rows.map((c: any) => c.name)).toEqual(["Dresden Creatorable"]);
+  expect(filtered.creatorQ).toBe("Dresden");
+});
+
 test("add_to_series rejects a series of a different media type and an unknown series", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { ingestCandidate } = await import("../app/lib/catalog.server");

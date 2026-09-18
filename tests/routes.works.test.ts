@@ -449,3 +449,97 @@ test("add_to_series rejects a series of a different media type and an unknown se
 
   expect(db.select().from(seriesWork).where(eq(seriesWork.workId, bookId)).all()).toEqual([]);
 });
+
+async function worksTestDb() {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const { creator, workCreator } = await import("../app/db/schema");
+  return { db: getDb(), ingestCandidate, creator, workCreator };
+}
+
+test("add_creator attaches a creator, and rejects a role that is not offered", async () => {
+  const { db, ingestCandidate, workCreator } = await worksTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "WC1", title: "Creatorless Book", authors: [], isbns: [],
+  });
+  const { action } = await import("../app/routes/_app.works.$id");
+  const post = async (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    return (await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    })) as Response;
+  };
+
+  const ok = await post({ intent: "add_creator", name: "Fresh Author", role: "illustrator" });
+  expect(ok.status).toBe(302);
+  const links = db.select().from(workCreator).all().filter((l) => l.workId === workId);
+  expect(links).toHaveLength(1);
+  expect(links[0].role).toBe("illustrator");
+
+  let caught: any;
+  try { await post({ intent: "add_creator", name: "Nope", role: "chief vibes officer" }); }
+  catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+});
+
+test("remove_creator and set_creator_role 404 on a credit not on this work", async () => {
+  const { db, ingestCandidate, workCreator } = await worksTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "WC2", title: "Scoping Book", authors: ["Scoped Person"], isbns: [],
+  });
+  const { workId: other } = ingestCandidate(db, {
+    provider: "t", externalId: "WC3", title: "Other Book", authors: ["Elsewhere Person"], isbns: [],
+  });
+  const elsewhere = db.select().from(workCreator).all().find((l) => l.workId === other)!;
+
+  const { action } = await import("../app/routes/_app.works.$id");
+  const post = async (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    return (await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    })) as Response;
+  };
+
+  // The creator exists, but not on THIS work — the id alone must not be enough.
+  let caught: any;
+  try {
+    await post({ intent: "remove_creator", creatorId: String(elsewhere.creatorId), role: "author" });
+  } catch (e) { caught = e; }
+  expect(caught.status).toBe(404);
+
+  let caught2: any;
+  try {
+    await post({
+      intent: "set_creator_role", creatorId: String(elsewhere.creatorId),
+      fromRole: "author", role: "editor",
+    });
+  } catch (e) { caught2 = e; }
+  expect(caught2.status).toBe(404);
+  expect(db.select().from(workCreator).all().filter((l) => l.workId === other)).toHaveLength(1);
+});
+
+test("set_creator_role moves a credit on this work", async () => {
+  const { db, ingestCandidate, workCreator } = await worksTestDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "WC4", title: "Re-role Book", authors: ["Role Mover"], isbns: [],
+  });
+  const link = db.select().from(workCreator).all().find((l) => l.workId === workId)!;
+
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "set_creator_role");
+  form.set("creatorId", String(link.creatorId));
+  form.set("fromRole", "author");
+  form.set("role", "letterer");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(db.select().from(workCreator).all().find((l) => l.workId === workId)?.role).toBe("letterer");
+});

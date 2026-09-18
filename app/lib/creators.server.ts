@@ -1,6 +1,7 @@
 import type { Db } from "../db/client.server";
 import { and, eq, ne } from "drizzle-orm";
-import { creator, externalId, follow, followSuppression, release, workCreator } from "../db/schema";
+import { creator, externalId, follow, followSuppression, release, work, workCreator } from "../db/schema";
+import type { WorkCreatorRole } from "./roles";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
 // every row. Pair with `LIKE ? ESCAPE '\'`. Mirrors likeContains in series.server.ts.
@@ -98,5 +99,58 @@ export function deleteCreator(db: Db, id: number): void {
     db.delete(followSuppression)
       .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, id))).run();
     db.delete(creator).where(eq(creator.id, id)).run();
+  });
+}
+
+const CREATOR_PICKER_LIMIT = 50;
+
+/**
+ * Creators not yet credited on this work, for the work page's add picker. Capped, unlike
+ * `seriesNotContainingWork`, which returns everything when `q` is empty — tolerable at 98
+ * series, not at 682 creators. Ordered by work count so the people you actually read come
+ * first; `truncated` lets the UI say the list was cut.
+ */
+export function creatorsNotOnWork(
+  db: Db, workId: number, q?: string,
+): { rows: { id: number; name: string; workCount: number }[]; truncated: boolean } {
+  const params: unknown[] = [workId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND c.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
+  const rows = db.$client.prepare(
+    `SELECT c.id, c.name, count(DISTINCT wc.work_id) workCount
+     FROM creator c
+     LEFT JOIN work_creator wc ON wc.creator_id = c.id
+     WHERE NOT EXISTS (
+       SELECT 1 FROM work_creator x WHERE x.creator_id = c.id AND x.work_id = ?
+     ) ${nameFilter}
+     GROUP BY c.id
+     ORDER BY workCount DESC, c.name COLLATE NOCASE
+     LIMIT ?`,
+  ).all(...params, CREATOR_PICKER_LIMIT + 1) as { id: number; name: string; workCount: number }[];
+  return { rows: rows.slice(0, CREATOR_PICKER_LIMIT), truncated: rows.length > CREATOR_PICKER_LIMIT };
+}
+
+/**
+ * Find-or-create by `sameName`, then link. One field serves both "attach the existing Mike
+ * Mignola" and "create this person". Idempotent: the link's primary key is
+ * (work_id, creator_id, role), so re-adding the same credit is a no-op.
+ */
+export function addCreatorToWork(
+  db: Db, workId: number, name: string, role: WorkCreatorRole,
+): number {
+  const next = name.trim().replace(/\s+/g, " ");
+  if (!next) throw new Error("a creator needs a name");
+  const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+  if (!w) throw new Error("work not found");
+  return db.transaction(() => {
+    const existing = db.select().from(creator).all().find((c) => sameName(c.name, next));
+    const creatorId = existing
+      ? existing.id
+      : db.insert(creator).values({ name: next }).returning().all()[0].id;
+    db.insert(workCreator).values({ workId, creatorId, role }).onConflictDoNothing().run();
+    return creatorId;
   });
 }

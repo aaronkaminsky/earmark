@@ -708,37 +708,64 @@ test("runReleaseCheck finds new candidates for a later-followed series even afte
 
 test("seriesAuthors ranks by distinct works, not by credit rows", async () => {
   const db = createTestDb();
-  const { workId: w1 } = ingestCandidate(db, {
-    provider: "t", externalId: "SA1", title: "Art Book One", authors: ["Double Credit"],
-    isbns: [], seriesName: "Ranking Series", seriesPosition: 1,
-  });
-  const { workId: w2 } = ingestCandidate(db, {
-    provider: "t", externalId: "SA2", title: "Art Book Two", authors: ["Two Books"],
-    isbns: [], seriesName: "Ranking Series", seriesPosition: 2,
-  });
-  ingestCandidate(db, {
-    provider: "t", externalId: "SA3", title: "Art Book Three", authors: ["Two Books"],
-    isbns: [], seriesName: "Ranking Series", seriesPosition: 3,
+  for (const [i, [ext, title]] of [["SA1", "Alpha One"], ["SA2", "Alpha Two"], ["SA3", "Alpha Three"]].entries()) {
+    ingestCandidate(db, {
+      provider: "t", externalId: ext, title, authors: ["Alpha Books"],
+      isbns: [], seriesName: "Ranking Series", seriesPosition: i + 1,
+    });
+  }
+  for (const [i, [ext, title]] of [["SB1", "Beta One"], ["SB2", "Beta Two"], ["SB3", "Beta Three"]].entries()) {
+    ingestCandidate(db, {
+      provider: "t", externalId: ext, title, authors: ["Beta Books"],
+      isbns: [], seriesName: "Ranking Series", seriesPosition: i + 4,
+    });
+  }
+  for (const [i, [ext, title]] of [["SG1", "Gamma One"], ["SG2", "Gamma Two"]].entries()) {
+    ingestCandidate(db, {
+      provider: "t", externalId: ext, title, authors: ["Gamma Books"],
+      isbns: [], seriesName: "Ranking Series", seriesPosition: i + 7,
+    });
+  }
+  const { workId: dw } = ingestCandidate(db, {
+    provider: "t", externalId: "SD1", title: "Double Credit Solo", authors: ["Double Credit"],
+    isbns: [], seriesName: "Ranking Series", seriesPosition: 9,
   });
   const sid = db.select().from(series).all().find((s) => s.name === "Ranking Series")!.id;
 
-  // "Double Credit" holds a second role on the SAME work: two credit rows, one work.
+  // "Double Credit" holds three extra roles on the SAME work: four credit rows, one work --
+  // more credit rows (4) than Alpha or Beta (3 each), but fewer distinct works (1) than
+  // Alpha, Beta, or Gamma. With LIMIT 3, this is the case that decides which ranking wins:
+  // by credit-row count, Double Credit displaces Gamma into 4th place; by distinct-work
+  // count, Double Credit is 4th and never gets searched.
   const dc = db.select().from(creator).all().find((c) => c.name === "Double Credit")!;
-  db.insert(workCreator).values({ workId: w1, creatorId: dc.id, role: "illustrator" }).run();
+  for (const role of ["illustrator", "colorist", "letterer"]) {
+    db.insert(workCreator).values({ workId: dw, creatorId: dc.id, role }).run();
+  }
 
-  setSeriesFollowStatus(db, sid, "active");
-  const found = await runReleaseCheck(db, [stub([])]);
-  expect(found.checked).toBe(1);
-
-  // Assert on the ordering the sweep actually uses.
+  // Readability aid: same ranking, computed independently of the production query.
   const ranked = db.$client.prepare(
     `SELECT c.name, count(DISTINCT sw.work_id) n FROM series_work sw
      JOIN work_creator wc ON wc.work_id = sw.work_id
      JOIN creator c ON c.id = wc.creator_id
      WHERE sw.series_id = ? GROUP BY c.name ORDER BY n DESC, c.name`,
   ).all(sid) as { name: string; n: number }[];
-  expect(ranked[0].name).toBe("Two Books");
-  expect(ranked[0].n).toBe(2);
+  expect(ranked.slice(0, 3).map((r) => r.name)).toEqual(["Alpha Books", "Beta Books", "Gamma Books"]);
   expect(ranked.find((r) => r.name === "Double Credit")?.n).toBe(1);
-  expect(w2).toBeGreaterThan(0);
+
+  setSeriesFollowStatus(db, sid, "active");
+
+  // The coverage that matters: observe the ranking through the public path. checkFollow
+  // calls searchWorks once per name seriesAuthors returns (its top 3), so which authors
+  // get searched is a direct, black-box readout of seriesAuthors' ranking.
+  const seenAuthors: string[] = [];
+  const recordingStub: MetadataProvider = {
+    name: "recording",
+    async searchWorks({ author }) { if (author) seenAuthors.push(author); return []; },
+    async lookupByIsbn() { return null; },
+  };
+  const found = await runReleaseCheck(db, [recordingStub]);
+  expect(found.checked).toBe(1);
+
+  expect(seenAuthors).toEqual(["Alpha Books", "Beta Books", "Gamma Books"]);
+  expect(seenAuthors).not.toContain("Double Credit");
 });

@@ -89,3 +89,65 @@ test("an unknown intent is a 400", async () => {
   try { await post(c.id, { intent: "nonsense" }); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
 });
+
+test("merge_creator folds the picked creator into this one", async () => {
+  const db = getDb();
+  const [target] = db.insert(creator).values({ name: "Merge Target" }).returning().all();
+  const [source] = db.insert(creator).values({ name: "Merge Source" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Merged Book" }).returning().all();
+  db.insert(workCreator).values({ workId: w.id, creatorId: source.id, role: "author" }).run();
+
+  const form = new FormData();
+  form.set("intent", "merge_creator");
+  form.set("sourceId", String(source.id));
+  const { action } = await import("../app/routes/_app.creators_.$id");
+  const res = (await (action as any)({
+    request: await authedRequest(`http://x/creators/${target.id}`, { method: "POST", body: form }),
+    params: { id: String(target.id) },
+  })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe(`/creators/${target.id}`);
+  expect(creatorDetail(db, source.id)).toBeNull();
+  expect(creatorDetail(db, target.id)?.works.map((x) => x.title)).toEqual(["Merged Book"]);
+});
+
+test("merge_creator 404s on an unknown source and 400s on a missing one", async () => {
+  const db = getDb();
+  const [target] = db.insert(creator).values({ name: "Merge Guard Target" }).returning().all();
+  const { action } = await import("../app/routes/_app.creators_.$id");
+  const post = async (fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    return (await (action as any)({
+      request: await authedRequest(`http://x/creators/${target.id}`, { method: "POST", body: form }),
+      params: { id: String(target.id) },
+    })) as Response;
+  };
+
+  let notFound: any;
+  try { await post({ intent: "merge_creator", sourceId: "999999" }); } catch (e) { notFound = e; }
+  expect(notFound.status).toBe(404);
+
+  let bad: any;
+  try { await post({ intent: "merge_creator", sourceId: "nonsense" }); } catch (e) { bad = e; }
+  expect(bad.status).toBe(400);
+});
+
+test("creator detail loader offers merge candidates and honours mergeQ", async () => {
+  const db = getDb();
+  const [target] = db.insert(creator).values({ name: "Candidate Target" }).returning().all();
+  db.insert(creator).values({ name: "Candidate Alpha" }).run();
+
+  const { loader } = await import("../app/routes/_app.creators_.$id");
+  const all = await (loader as any)({
+    request: await authedRequest(`http://x/creators/${target.id}`), params: { id: String(target.id) },
+  });
+  expect(all.mergeCandidates.rows.map((r: any) => r.id)).not.toContain(target.id);
+
+  const filtered = await (loader as any)({
+    request: await authedRequest(`http://x/creators/${target.id}?mergeQ=Candidate Alpha`),
+    params: { id: String(target.id) },
+  });
+  expect(filtered.mergeCandidates.rows.map((r: any) => r.name)).toEqual(["Candidate Alpha"]);
+});

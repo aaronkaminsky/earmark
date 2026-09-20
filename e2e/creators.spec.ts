@@ -109,6 +109,18 @@ test("merge one creator into another", async ({ page }) => {
 
     await expect(page.getByRole("heading", { name: "Merge Keeper" })).toBeVisible();
     await expect(page.locator("text=Dune Messiah")).toBeVisible();
+
+    // The above two assertions hold even under a no-op merge (we're already on Merge
+    // Keeper's page, and it was already credited on Dune Messiah by the loop above) — assert
+    // the merge actually happened: the absorbed creator is gone as a merge candidate, and its
+    // credit collapsed into the survivor's rather than surviving alongside it.
+    await expect(
+      page.locator('select[aria-label="Creator to absorb"] option', { hasText: "Merge Absorbed" }),
+    ).toHaveCount(0);
+
+    await page.goto(workUrl);
+    await expect(page.locator("li", { hasText: "Merge Absorbed" })).toHaveCount(0);
+    await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(1);
   } finally {
     // Leave the work as this spec found it: releases.spec.ts runs later in the same shared
     // database and seriesAuthors reads creator names straight from it.

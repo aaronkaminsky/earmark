@@ -256,9 +256,17 @@ test("creatorsOtherThan excludes the creator itself and counts works", () => {
 test("creatorsOtherThan orders by work count descending, then name", () => {
   const db = createTestDb();
   const { mignola } = seed(db);
+  // Add a creator with 1 work whose name sorts early — proves DESC workCount, not alphabetical.
+  const [abbott] = db.insert(creator).values({ name: "Abbott Early" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Test Work" }).returning().all();
+  db.insert(workCreator).values({ workId: w.id, creatorId: abbott.id }).run();
+
   const rows = creatorsOtherThan(db, mignola.id).rows;
-  // Brust has 2 works, Zed Nobody has 0.
-  expect(rows.map((r) => r.name)).toEqual(["Steven Brust", "Zed Nobody"]);
+  // Brust has 2 works, Abbott has 1, Zed Nobody has 0.
+  // DESC workCount: [Brust(2), Abbott(1), Nobody(0)]
+  // Alphabetical would be: [Abbott, Brust, Nobody]
+  // The two differ, so a passing assertion proves DESC ordering.
+  expect(rows.map((r) => r.name)).toEqual(["Steven Brust", "Abbott Early", "Zed Nobody"]);
 });
 
 test("creatorsOtherThan filters by name and escapes LIKE wildcards", () => {

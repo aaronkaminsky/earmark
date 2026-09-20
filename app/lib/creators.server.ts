@@ -134,6 +134,33 @@ export function creatorsNotOnWork(
 }
 
 /**
+ * Candidates for merging INTO the creator whose page this is — every creator but that one.
+ * Capped like `creatorsNotOnWork` and for the same reason: 682 creators is not a usable
+ * <select>. Ordered by work count so the rows most likely to be a real duplicate of a
+ * prolific author come first.
+ */
+export function creatorsOtherThan(
+  db: Db, creatorId: number, q?: string,
+): { rows: { id: number; name: string; workCount: number }[]; truncated: boolean } {
+  const params: unknown[] = [creatorId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND c.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
+  const rows = db.$client.prepare(
+    `SELECT c.id, c.name, count(DISTINCT wc.work_id) workCount
+     FROM creator c
+     LEFT JOIN work_creator wc ON wc.creator_id = c.id
+     WHERE c.id != ? ${nameFilter}
+     GROUP BY c.id
+     ORDER BY workCount DESC, c.name COLLATE NOCASE
+     LIMIT ?`,
+  ).all(...params, CREATOR_PICKER_LIMIT + 1) as { id: number; name: string; workCount: number }[];
+  return { rows: rows.slice(0, CREATOR_PICKER_LIMIT), truncated: rows.length > CREATOR_PICKER_LIMIT };
+}
+
+/**
  * Find-or-create by `sameName`, then link. One field serves both "attach the existing Mike
  * Mignola" and "create this person". Idempotent: the link's primary key is
  * (work_id, creator_id, role), so re-adding the same credit is a no-op.

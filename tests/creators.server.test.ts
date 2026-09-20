@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { creator, follow, followSuppression, work, workCreator, series, seriesWork } from "../app/db/schema";
 import {
-  addCreatorToWork, creatorDetail, creatorsNotOnWork, deleteCreator, listAllCreators, renameCreator,
+  addCreatorToWork, creatorDetail, creatorsNotOnWork, creatorsOtherThan, deleteCreator, listAllCreators, renameCreator,
   removeCreatorFromWork, setWorkCreatorRole,
 } from "../app/lib/creators.server";
 import { WORK_CREATOR_ROLES } from "../app/lib/roles";
@@ -241,4 +241,39 @@ test("setWorkCreatorRole 404s when the credit being moved does not exist", () =>
   const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
   expect(() => setWorkCreatorRole(db, hellboy.id, brust.id, "author", "editor"))
     .toThrow(/credit not found/i);
+});
+
+test("creatorsOtherThan excludes the creator itself and counts works", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+
+  const { rows, truncated } = creatorsOtherThan(db, mignola.id);
+  expect(rows.map((r) => r.id)).not.toContain(mignola.id);
+  expect(rows.find((r) => r.id === brust.id)?.workCount).toBe(2);
+  expect(truncated).toBe(false);
+});
+
+test("creatorsOtherThan orders by work count descending, then name", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const rows = creatorsOtherThan(db, mignola.id).rows;
+  // Brust has 2 works, Zed Nobody has 0.
+  expect(rows.map((r) => r.name)).toEqual(["Steven Brust", "Zed Nobody"]);
+});
+
+test("creatorsOtherThan filters by name and escapes LIKE wildcards", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  db.insert(creator).values({ name: "100% Cotton" }).run();
+  expect(creatorsOtherThan(db, mignola.id, "brust").rows.map((r) => r.name)).toEqual(["Steven Brust"]);
+  expect(creatorsOtherThan(db, mignola.id, "%").rows.map((r) => r.name)).toEqual(["100% Cotton"]);
+});
+
+test("creatorsOtherThan caps at 50 and reports truncation", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  for (let i = 0; i < 60; i++) db.insert(creator).values({ name: `Filler ${i}` }).run();
+  const capped = creatorsOtherThan(db, mignola.id);
+  expect(capped.rows).toHaveLength(50);
+  expect(capped.truncated).toBe(true);
 });

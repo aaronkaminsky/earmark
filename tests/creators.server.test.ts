@@ -2,7 +2,11 @@ import { expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { creator, follow, followSuppression, work, workCreator, series, seriesWork } from "../app/db/schema";
-import { creatorDetail, deleteCreator, listAllCreators, renameCreator } from "../app/lib/creators.server";
+import {
+  addCreatorToWork, creatorDetail, creatorsNotOnWork, deleteCreator, listAllCreators, renameCreator,
+  removeCreatorFromWork, setWorkCreatorRole,
+} from "../app/lib/creators.server";
+import { WORK_CREATOR_ROLES } from "../app/lib/roles";
 
 function seed(db: ReturnType<typeof createTestDb>) {
   const [mignola] = db.insert(creator).values({ name: "Mike Mignola" }).returning().all();
@@ -114,4 +118,127 @@ test("deleteCreator also removes the creator's follow and follow suppression", (
     db.select().from(followSuppression)
       .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, orphan.id))).all(),
   ).toHaveLength(0);
+});
+
+test("creatorsNotOnWork excludes creators already on the work and caps at 50", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+
+  const { rows, truncated } = creatorsNotOnWork(db, hellboy.id);
+  expect(rows.map((r) => r.id)).not.toContain(mignola.id);
+  expect(rows.map((r) => r.id)).toContain(brust.id);
+  expect(truncated).toBe(false);
+
+  for (let i = 0; i < 60; i++) db.insert(creator).values({ name: `Filler ${i}` }).run();
+  const capped = creatorsNotOnWork(db, hellboy.id);
+  expect(capped.rows).toHaveLength(50);
+  expect(capped.truncated).toBe(true);
+});
+
+test("creatorsNotOnWork filters by name and escapes LIKE wildcards", () => {
+  const db = createTestDb();
+  seed(db);
+  db.insert(creator).values({ name: "100% Cotton" }).run();
+  const w = db.select().from(work).all()[0];
+  expect(creatorsNotOnWork(db, w.id, "brust").rows.map((r) => r.name)).toEqual(["Steven Brust"]);
+  expect(creatorsNotOnWork(db, w.id, "%").rows.map((r) => r.name)).toEqual(["100% Cotton"]);
+});
+
+test("addCreatorToWork reuses an existing creator by sameName rather than creating a second", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const jhereg = db.select().from(work).all().find((w) => w.title === "Jhereg")!;
+  const before = db.select().from(creator).all().length;
+
+  const id = addCreatorToWork(db, jhereg.id, "  mike   MIGNOLA  ", "illustrator");
+
+  expect(id).toBe(mignola.id);
+  expect(db.select().from(creator).all()).toHaveLength(before);
+  const links = db.select().from(workCreator).all()
+    .filter((l) => l.workId === jhereg.id && l.creatorId === mignola.id);
+  expect(links.map((l) => l.role)).toEqual(["illustrator"]);
+});
+
+test("addCreatorToWork creates a creator that does not exist yet", () => {
+  const db = createTestDb();
+  seed(db);
+  const jhereg = db.select().from(work).all().find((w) => w.title === "Jhereg")!;
+  const id = addCreatorToWork(db, jhereg.id, "Brand New Person", "colorist");
+  expect(db.select().from(creator).all().find((c) => c.id === id)?.name).toBe("Brand New Person");
+});
+
+test("addCreatorToWork is idempotent and rejects an empty name or unknown work", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+
+  addCreatorToWork(db, hellboy.id, "Mike Mignola", "author");
+  addCreatorToWork(db, hellboy.id, "Mike Mignola", "author");
+  const links = db.select().from(workCreator).all()
+    .filter((l) => l.workId === hellboy.id && l.creatorId === mignola.id);
+  expect(links).toHaveLength(1);
+
+  expect(() => addCreatorToWork(db, hellboy.id, "   ", "author")).toThrow(/name/i);
+  expect(() => addCreatorToWork(db, 999999, "Someone", "author")).toThrow(/work not found/i);
+});
+
+test("the role vocabulary starts with author, the schema default", () => {
+  expect(WORK_CREATOR_ROLES[0]).toBe("author");
+});
+
+test("removeCreatorFromWork removes one credit and leaves the creator and other credits", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+  db.insert(workCreator).values({ workId: hellboy.id, creatorId: mignola.id, role: "colorist" }).run();
+
+  removeCreatorFromWork(db, hellboy.id, mignola.id, "author");
+
+  const left = db.select().from(workCreator).all().filter((l) => l.workId === hellboy.id);
+  expect(left.map((l) => l.role)).toEqual(["colorist"]);
+  expect(creatorDetail(db, mignola.id)).not.toBeNull();
+});
+
+test("removeCreatorFromWork 404s on a credit that does not exist", () => {
+  const db = createTestDb();
+  const { brust } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+  // Brust is not credited on Hellboy at all.
+  expect(() => removeCreatorFromWork(db, hellboy.id, brust.id, "author")).toThrow(/credit not found/i);
+  // Nor with a role he does not hold on a work he is on.
+  const jhereg = db.select().from(work).all().find((w) => w.title === "Jhereg")!;
+  expect(() => removeCreatorFromWork(db, jhereg.id, brust.id, "colorist")).toThrow(/credit not found/i);
+});
+
+test("setWorkCreatorRole moves a credit to a new role", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+
+  setWorkCreatorRole(db, hellboy.id, mignola.id, "author", "illustrator");
+
+  const links = db.select().from(workCreator).all().filter((l) => l.workId === hellboy.id);
+  expect(links.map((l) => l.role)).toEqual(["illustrator"]);
+});
+
+test("setWorkCreatorRole collapses onto an existing credit rather than colliding", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+  db.insert(workCreator).values({ workId: hellboy.id, creatorId: mignola.id, role: "illustrator" }).run();
+
+  // Mignola holds both author and illustrator; moving author → illustrator leaves ONE row.
+  setWorkCreatorRole(db, hellboy.id, mignola.id, "author", "illustrator");
+
+  const links = db.select().from(workCreator).all().filter((l) => l.workId === hellboy.id);
+  expect(links.map((l) => l.role)).toEqual(["illustrator"]);
+});
+
+test("setWorkCreatorRole 404s when the credit being moved does not exist", () => {
+  const db = createTestDb();
+  const { brust } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+  expect(() => setWorkCreatorRole(db, hellboy.id, brust.id, "author", "editor"))
+    .toThrow(/credit not found/i);
 });

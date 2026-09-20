@@ -36,3 +36,43 @@ test("browse creators, open one, rename it", async ({ page }) => {
   }
   await expect(page.getByRole("heading", { name: "Frank Herbert", exact: true })).toBeVisible();
 });
+
+test("attach a creator to a work, then re-role and remove it", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  // core-loop imports Dune, so this work exists by the time this spec runs.
+  await page.goto("/?q=dune messiah");
+  await page.click("table >> text=Dune Messiah");
+  await page.waitForURL(/\/works\/\d+/);
+
+  try {
+    await page.fill('input[name="name"]', "E2E Test Illustrator");
+    await page.selectOption('select[aria-label="Role"]', "illustrator");
+    await page.click("button:has-text('Add creator')");
+
+    const row = page.locator("li", { hasText: "E2E Test Illustrator" });
+    await expect(row).toBeVisible();
+    await expect(row.locator("select")).toHaveValue("illustrator");
+
+    await row.locator("select").selectOption("colorist");
+    await row.locator("button", { hasText: "Set role" }).click();
+    const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
+    await expect(rerolled.locator("select")).toHaveValue("colorist");
+  } finally {
+    // Remove it again: this spec runs before releases.spec.ts on a shared database, and a
+    // stray creator on Dune Messiah would change what seriesAuthors returns for Dune Chronicles,
+    // poisoning the rest of this run. Cleanup in finally so removal happens regardless of
+    // assertion failures above.
+    try {
+      const rerolled = page.locator("li", { hasText: "E2E Test Illustrator" });
+      await rerolled.locator("button", { hasText: "Remove" }).click();
+    } catch {
+      // Cleanup-only failure (e.g. the row never existed because the Add step above failed) —
+      // don't let it mask the original assertion error from the try block above.
+    }
+  }
+  await expect(page.locator("li", { hasText: "E2E Test Illustrator" })).toHaveCount(0);
+});

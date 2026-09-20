@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { Form, Link, useLoaderData } from "react-router";
+import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.works.$id";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -13,6 +13,8 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { upsertLibraryEntry } from "../lib/catalog.server";
+import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
+import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
 import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
@@ -24,7 +26,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const id = Number(params.id);
   const [w] = db.select().from(work).where(eq(work.id, id)).all();
   if (!w) throw new Response("not found", { status: 404 });
-  const creators = db.select({ name: creator.name }).from(workCreator)
+  const creators = db.select({ id: creator.id, name: creator.name, role: workCreator.role })
+    .from(workCreator)
     .innerJoin(creator, eq(creator.id, workCreator.creatorId)).where(eq(workCreator.workId, id)).all();
   const seriesRows = db.select({ id: series.id, name: series.name, position: seriesWork.position })
     .from(seriesWork).innerJoin(series, eq(series.id, seriesWork.seriesId))
@@ -32,9 +35,15 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const editions = db.select().from(edition).where(eq(edition.workId, id)).all();
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
   const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, id)).all();
-  const seriesQ = new URL(request.url).searchParams.get("seriesQ")?.trim() ?? "";
+  const url = new URL(request.url);
+  const seriesQ = url.searchParams.get("seriesQ")?.trim() ?? "";
   const addableSeries = seriesNotContainingWork(db, id, w.mediaType, seriesQ);
-  return { w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ };
+  const creatorQ = url.searchParams.get("creatorQ")?.trim() ?? "";
+  return {
+    w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
+    addableCreators: creatorsNotOnWork(db, id, creatorQ),
+    creatorQ,
+  };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -86,6 +95,45 @@ export async function action({ request, params }: Route.ActionArgs) {
     return null;
   }
 
+  if (intent === "add_creator") {
+    const db = getDb();
+    const id = Number(params.id);
+    const role = String(form.get("role") ?? "");
+    if (!isWorkCreatorRole(role)) throw new Response("bad role", { status: 400 });
+    try {
+      addCreatorToWork(db, id, String(form.get("name") ?? ""), role);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "add failed";
+      throw new Response(message, { status: message === "work not found" ? 404 : 400 });
+    }
+    return redirect(`/works/${id}`);
+  }
+
+  if (intent === "remove_creator" || intent === "set_creator_role") {
+    const db = getDb();
+    const id = Number(params.id);
+    const creatorId = Number(form.get("creatorId"));
+    if (!Number.isInteger(creatorId) || creatorId <= 0) {
+      throw new Response("bad creator", { status: 400 });
+    }
+    try {
+      if (intent === "remove_creator") {
+        removeCreatorFromWork(db, id, creatorId, String(form.get("role") ?? ""));
+      } else {
+        const role = String(form.get("role") ?? "");
+        if (!isWorkCreatorRole(role)) throw new Response("bad role", { status: 400 });
+        setWorkCreatorRole(db, id, creatorId, String(form.get("fromRole") ?? ""), role);
+      }
+    } catch (e) {
+      if (e instanceof Response) throw e;
+      if (e instanceof Error && e.message === "credit not found") {
+        throw new Response("credit not found", { status: 404 });
+      }
+      throw e;
+    }
+    return redirect(`/works/${id}`);
+  }
+
   if (intent !== "update_status") throw new Response("bad intent", { status: 400 });
   const rawStatus = String(form.get("status"));
   if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
@@ -109,7 +157,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ } = useLoaderData<typeof loader>();
+  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ } = useLoaderData<typeof loader>();
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   return (
     <div>
@@ -117,10 +165,57 @@ export default function WorkPage() {
       <div className="mb-6 flex flex-wrap gap-4">
         <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
         <div className="flex-1 space-y-2 text-sm">
-          <p className="text-gray-600 dark:text-gray-400">
-            {creators.map((c) => c.name).join(", ")} · {w.mediaType}
+          <p className="text-gray-600 dark:text-gray-400">{w.mediaType}
             {w.firstPublicationYear ? ` · ${w.firstPublicationYear}` : ""}
           </p>
+          <ul className="space-y-1 text-sm">
+            {creators.map((c) => (
+              <li key={`${c.id}-${c.role}`} className="flex flex-wrap items-center gap-2">
+                <Link to={`/creators/${c.id}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{c.name}</Link>
+                <Form method="post" className="flex items-center gap-1">
+                  <input type="hidden" name="intent" value="set_creator_role" />
+                  <input type="hidden" name="creatorId" value={c.id} />
+                  <input type="hidden" name="fromRole" value={c.role} />
+                  <Select name="role" defaultValue={c.role} aria-label={`Role for ${c.name}`}>
+                    {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </Select>
+                  <Button type="submit" variant="secondary" size="sm">Set role</Button>
+                </Form>
+                <Form method="post">
+                  <input type="hidden" name="intent" value="remove_creator" />
+                  <input type="hidden" name="creatorId" value={c.id} />
+                  <input type="hidden" name="role" value={c.role} />
+                  <Button type="submit" variant="secondary" size="sm">Remove</Button>
+                </Form>
+              </li>
+            ))}
+            {creators.length === 0 ? (
+              <li className="text-xs text-gray-500 dark:text-gray-400">No creators yet.</li>
+            ) : null}
+          </ul>
+          <Form method="post" className="flex flex-wrap items-center gap-2 pt-1">
+            <input type="hidden" name="intent" value="add_creator" />
+            <Input name="name" placeholder="Creator name" className="min-w-40" list="creator-suggestions" />
+            <datalist id="creator-suggestions">
+              {addableCreators.rows.map((c) => <option key={c.id} value={c.name} />)}
+            </datalist>
+            <Select name="role" defaultValue="author" aria-label="Role">
+              {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+            </Select>
+            <Button type="submit" variant="secondary" size="sm">Add creator</Button>
+          </Form>
+          {addableCreators.truncated ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Showing the 50 most-credited matches. Type more to narrow the list.
+            </p>
+          ) : null}
+          <Form method="get" className="flex flex-wrap items-center gap-2 pt-1">
+            <Input
+              name="creatorQ" defaultValue={creatorQ} placeholder="Filter creators by name"
+              className="w-52" aria-label="Filter creators by name"
+            />
+            <Button type="submit" variant="secondary" size="sm">Filter</Button>
+          </Form>
           {seriesRows.map((s) => (
             <p key={s.id}>
               <Link to={`/series/${s.id}`} className="hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>

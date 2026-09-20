@@ -159,7 +159,7 @@ export function worksNotInSeries(
             MIN(c.name) anyAuthor
      FROM work w
      JOIN series s ON s.id = ?
-     LEFT JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
+     LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
      WHERE w.media_type = s.media_type
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = ? AND sw.work_id = w.id)
@@ -415,7 +415,7 @@ export function worksMatchingSearch(
             MIN(CASE WHEN c.name LIKE ? ESCAPE '\\' THEN c.name END) matchedAuthor,
             MIN(c.name) anyAuthor
      FROM work w
-     LEFT JOIN work_creator wc ON wc.work_id = w.id AND wc.role = 'author'
+     LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
      WHERE w.media_type = ?
      GROUP BY w.id

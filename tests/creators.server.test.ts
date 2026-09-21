@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { creator, externalId, follow, followSuppression, work, workCreator, series, seriesWork } from "../app/db/schema";
+import { creator, externalId, follow, followSuppression, release, work, workCreator, series, seriesWork } from "../app/db/schema";
 import {
   addCreatorToWork, creatorDetail, creatorsNotOnWork, creatorsOtherThan, deleteCreator, listAllCreators, mergeCreators,
   renameCreator, removeCreatorFromWork, setWorkCreatorRole,
@@ -304,15 +304,15 @@ test("mergeCreators collapses a credit both creators share on the same work and 
   const db = createTestDb();
   const { mignola, brust } = seed(db);
   const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
-  // Brust is now ALSO credited as author on Hellboy, exactly like Mignola.
+  // Brust is now ALSO credited as author on Hellboy, exactly like Mignola — two rows
+  // before the merge, which only a real collapse (not a no-op) can bring down to one.
   db.insert(workCreator).values({ workId: hellboy.id, creatorId: brust.id, role: "author" }).run();
 
   mergeCreators(db, mignola.id, brust.id);
 
-  const onHellboy = db.select().from(workCreator).all()
-    .filter((l) => l.workId === hellboy.id && l.creatorId === mignola.id);
+  const onHellboy = db.select().from(workCreator).all().filter((l) => l.workId === hellboy.id);
   expect(onHellboy).toHaveLength(1);
-  expect(onHellboy[0].role).toBe("author");
+  expect(onHellboy.some((l) => l.creatorId === brust.id)).toBe(false);
 });
 
 test("mergeCreators keeps both credits when the shared work has different roles", () => {
@@ -355,6 +355,48 @@ test("mergeCreators collapses a follow both creators have rather than colliding"
   const creatorFollows = db.select().from(follow).all().filter((f) => f.targetType === "creator");
   expect(creatorFollows).toHaveLength(1);
   expect(creatorFollows[0].targetId).toBe(mignola.id);
+});
+
+test("mergeCreators repoints the colliding source follow's releases instead of deleting them out from under a foreign key", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const [targetFollow] = db.insert(follow).values({ targetType: "creator", targetId: mignola.id, status: "active" }).returning().all();
+  const [sourceFollow] = db.insert(follow).values({ targetType: "creator", targetId: brust.id, status: "archived" }).returning().all();
+
+  // The target already holds this (provider, providerRef) pair — the source's row for it
+  // is redundant and must be dropped, not repointed into a UNIQUE-constraint collision.
+  db.insert(release).values({
+    followId: targetFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+  }).run();
+  const [collidingSourceRelease] = db.insert(release).values({
+    followId: sourceFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+  }).returning().all();
+
+  // The target does NOT have this pair — it must move onto the target's follow.
+  const [movingSourceRelease] = db.insert(release).values({
+    followId: sourceFollow.id, title: "Brust-only Book", provider: "t", providerRef: "brust-only-1",
+  }).returning().all();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const allReleases = db.select().from(release).all();
+  expect(allReleases.find((r) => r.id === collidingSourceRelease.id)).toBeUndefined();
+  const moved = allReleases.find((r) => r.id === movingSourceRelease.id);
+  expect(moved?.followId).toBe(targetFollow.id);
+});
+
+test("mergeCreators collapses a suppression both creators have rather than colliding", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  db.insert(followSuppression).values({ targetType: "creator", targetId: mignola.id }).run();
+  db.insert(followSuppression).values({ targetType: "creator", targetId: brust.id }).run();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const creatorSuppressions = db.select().from(followSuppression).all()
+    .filter((s) => s.targetType === "creator");
+  expect(creatorSuppressions).toHaveLength(1);
+  expect(creatorSuppressions[0].targetId).toBe(mignola.id);
 });
 
 test("mergeCreators rejects an unknown id and no-ops on a self-merge", () => {

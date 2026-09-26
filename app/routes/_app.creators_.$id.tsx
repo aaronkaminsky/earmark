@@ -4,15 +4,18 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
-import { creatorDetail, deleteCreator, renameCreator } from "../lib/creators.server";
+import { creatorDetail, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
   const detail = creatorDetail(getDb(), Number(params.id));
   if (!detail) throw new Response("creator not found", { status: 404 });
-  return { creator: detail };
+  const url = new URL(request.url);
+  const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
+  return { creator: detail, mergeCandidates: creatorsOtherThan(getDb(), Number(params.id), mergeQ), mergeQ };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -42,11 +45,25 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect("/creators");
   }
 
+  if (intent === "merge_creator") {
+    const sourceId = Number(form.get("sourceId"));
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      throw new Response("bad creator", { status: 400 });
+    }
+    try {
+      mergeCreators(db, id, sourceId);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "merge failed";
+      throw new Response(message, { status: message === "creator not found" ? 404 : 400 });
+    }
+    return redirect(`/creators/${id}`);
+  }
+
   throw new Response("bad intent", { status: 400 });
 }
 
 export default function CreatorPage() {
-  const { creator } = useLoaderData<typeof loader>();
+  const { creator, mergeCandidates, mergeQ } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader title={creator.name} />
@@ -88,6 +105,43 @@ export default function CreatorPage() {
             No works. This creator can be deleted.
           </p>
         )}
+      </Card>
+
+      <Card className="mt-6">
+        <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Merge another creator into this one</h2>
+        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          The creator you pick is absorbed into {creator.name} and then deleted. This cannot be undone.
+        </p>
+        <Form method="get" className="mb-2 flex flex-wrap items-center gap-2">
+          <Input name="mergeQ" defaultValue={mergeQ} placeholder="Filter creators by name" className="w-52" aria-label="Filter merge candidates by name" />
+          <Button type="submit" variant="secondary" size="sm">Filter creators</Button>
+        </Form>
+        {mergeCandidates.rows.length ? (
+          <Form
+            method="post"
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => { if (!confirm(`Merge that creator into "${creator.name}"? This cannot be undone.`)) e.preventDefault(); }}
+          >
+            <input type="hidden" name="intent" value="merge_creator" />
+            <Select name="sourceId" className="min-w-56" aria-label="Creator to absorb">
+              {mergeCandidates.rows.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} — {c.workCount} {c.workCount === 1 ? "work" : "works"}
+                </option>
+              ))}
+            </Select>
+            <Button type="submit" variant="secondary" size="sm">Merge into this creator</Button>
+          </Form>
+        ) : (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {mergeQ ? `No creators matching "${mergeQ}".` : "No other creators to merge."}
+          </p>
+        )}
+        {mergeCandidates.truncated ? (
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            Showing the 50 most-credited matches. Filter to narrow the list.
+          </p>
+        ) : null}
       </Card>
     </div>
   );

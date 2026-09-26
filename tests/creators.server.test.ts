@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { creator, follow, followSuppression, work, workCreator, series, seriesWork } from "../app/db/schema";
+import { creator, externalId, follow, followSuppression, release, work, workCreator, series, seriesWork } from "../app/db/schema";
 import {
-  addCreatorToWork, creatorDetail, creatorsNotOnWork, deleteCreator, listAllCreators, renameCreator,
-  removeCreatorFromWork, setWorkCreatorRole,
+  addCreatorToWork, creatorDetail, creatorsNotOnWork, creatorsOtherThan, deleteCreator, listAllCreators, mergeCreators,
+  renameCreator, removeCreatorFromWork, setWorkCreatorRole,
 } from "../app/lib/creators.server";
 import { WORK_CREATOR_ROLES } from "../app/lib/roles";
 
@@ -241,4 +241,173 @@ test("setWorkCreatorRole 404s when the credit being moved does not exist", () =>
   const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
   expect(() => setWorkCreatorRole(db, hellboy.id, brust.id, "author", "editor"))
     .toThrow(/credit not found/i);
+});
+
+test("creatorsOtherThan excludes the creator itself and counts works", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+
+  const { rows, truncated } = creatorsOtherThan(db, mignola.id);
+  expect(rows.map((r) => r.id)).not.toContain(mignola.id);
+  expect(rows.find((r) => r.id === brust.id)?.workCount).toBe(2);
+  expect(truncated).toBe(false);
+});
+
+test("creatorsOtherThan orders by work count descending, then name", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  // Add a creator with 1 work whose name sorts early — proves DESC workCount, not alphabetical.
+  const [abbott] = db.insert(creator).values({ name: "Abbott Early" }).returning().all();
+  const [w] = db.insert(work).values({ title: "Test Work" }).returning().all();
+  db.insert(workCreator).values({ workId: w.id, creatorId: abbott.id }).run();
+
+  const rows = creatorsOtherThan(db, mignola.id).rows;
+  // Brust has 2 works, Abbott has 1, Zed Nobody has 0.
+  // DESC workCount: [Brust(2), Abbott(1), Nobody(0)]
+  // Alphabetical would be: [Abbott, Brust, Nobody]
+  // The two differ, so a passing assertion proves DESC ordering.
+  expect(rows.map((r) => r.name)).toEqual(["Steven Brust", "Abbott Early", "Zed Nobody"]);
+});
+
+test("creatorsOtherThan filters by name and escapes LIKE wildcards", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  db.insert(creator).values({ name: "100% Cotton" }).run();
+  expect(creatorsOtherThan(db, mignola.id, "brust").rows.map((r) => r.name)).toEqual(["Steven Brust"]);
+  expect(creatorsOtherThan(db, mignola.id, "%").rows.map((r) => r.name)).toEqual(["100% Cotton"]);
+});
+
+test("creatorsOtherThan caps at 50 and reports truncation", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  for (let i = 0; i < 60; i++) db.insert(creator).values({ name: `Filler ${i}` }).run();
+  const capped = creatorsOtherThan(db, mignola.id);
+  expect(capped.rows).toHaveLength(50);
+  expect(capped.truncated).toBe(true);
+});
+
+test("mergeCreators moves the source's credits and deletes the source", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const before = db.select().from(workCreator).all()
+    .filter((l) => l.creatorId === mignola.id || l.creatorId === brust.id).length;
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  expect(creatorDetail(db, brust.id)).toBeNull();
+  const after = db.select().from(workCreator).all();
+  expect(after.filter((l) => l.creatorId === brust.id)).toHaveLength(0);
+  expect(after.filter((l) => l.creatorId === mignola.id)).toHaveLength(before);
+});
+
+test("mergeCreators collapses a credit both creators share on the same work and role", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+  // Brust is now ALSO credited as author on Hellboy, exactly like Mignola — two rows
+  // before the merge, which only a real collapse (not a no-op) can bring down to one.
+  db.insert(workCreator).values({ workId: hellboy.id, creatorId: brust.id, role: "author" }).run();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const onHellboy = db.select().from(workCreator).all().filter((l) => l.workId === hellboy.id);
+  expect(onHellboy).toHaveLength(1);
+  expect(onHellboy.some((l) => l.creatorId === brust.id)).toBe(false);
+});
+
+test("mergeCreators keeps both credits when the shared work has different roles", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
+  db.insert(workCreator).values({ workId: hellboy.id, creatorId: brust.id, role: "colorist" }).run();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const roles = db.select().from(workCreator).all()
+    .filter((l) => l.workId === hellboy.id && l.creatorId === mignola.id)
+    .map((l) => l.role).sort();
+  expect(roles).toEqual(["author", "colorist"]);
+});
+
+test("mergeCreators repoints external_id, follow and follow_suppression", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  db.insert(externalId).values({ entityType: "creator", entityId: brust.id, provider: "t", value: "X1" }).run();
+  db.insert(follow).values({ targetType: "creator", targetId: brust.id, status: "active" }).run();
+  db.insert(followSuppression).values({ targetType: "creator", targetId: brust.id }).run();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  expect(db.select().from(externalId).all().find((e) => e.value === "X1")?.entityId).toBe(mignola.id);
+  expect(db.select().from(follow).all().find((f) => f.targetType === "creator")?.targetId).toBe(mignola.id);
+  expect(db.select().from(followSuppression).all().find((s) => s.targetType === "creator")?.targetId).toBe(mignola.id);
+  expect(creatorDetail(db, brust.id)).toBeNull();
+});
+
+test("mergeCreators collapses a follow both creators have rather than colliding", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  db.insert(follow).values({ targetType: "creator", targetId: mignola.id, status: "active" }).run();
+  db.insert(follow).values({ targetType: "creator", targetId: brust.id, status: "archived" }).run();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const creatorFollows = db.select().from(follow).all().filter((f) => f.targetType === "creator");
+  expect(creatorFollows).toHaveLength(1);
+  expect(creatorFollows[0].targetId).toBe(mignola.id);
+});
+
+test("mergeCreators repoints the colliding source follow's releases instead of deleting them out from under a foreign key", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const [targetFollow] = db.insert(follow).values({ targetType: "creator", targetId: mignola.id, status: "active" }).returning().all();
+  const [sourceFollow] = db.insert(follow).values({ targetType: "creator", targetId: brust.id, status: "archived" }).returning().all();
+
+  // The target already holds this (provider, providerRef) pair — the source's row for it
+  // is redundant and must be dropped, not repointed into a UNIQUE-constraint collision.
+  db.insert(release).values({
+    followId: targetFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+  }).run();
+  const [collidingSourceRelease] = db.insert(release).values({
+    followId: sourceFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+  }).returning().all();
+
+  // The target does NOT have this pair — it must move onto the target's follow.
+  const [movingSourceRelease] = db.insert(release).values({
+    followId: sourceFollow.id, title: "Brust-only Book", provider: "t", providerRef: "brust-only-1",
+  }).returning().all();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const allReleases = db.select().from(release).all();
+  expect(allReleases.find((r) => r.id === collidingSourceRelease.id)).toBeUndefined();
+  const moved = allReleases.find((r) => r.id === movingSourceRelease.id);
+  expect(moved?.followId).toBe(targetFollow.id);
+});
+
+test("mergeCreators collapses a suppression both creators have rather than colliding", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  db.insert(followSuppression).values({ targetType: "creator", targetId: mignola.id }).run();
+  db.insert(followSuppression).values({ targetType: "creator", targetId: brust.id }).run();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const creatorSuppressions = db.select().from(followSuppression).all()
+    .filter((s) => s.targetType === "creator");
+  expect(creatorSuppressions).toHaveLength(1);
+  expect(creatorSuppressions[0].targetId).toBe(mignola.id);
+});
+
+test("mergeCreators rejects an unknown id and no-ops on a self-merge", () => {
+  const db = createTestDb();
+  const { mignola } = seed(db);
+  const before = db.select().from(workCreator).all().length;
+
+  expect(() => mergeCreators(db, mignola.id, 999999)).toThrow(/creator not found/i);
+  expect(() => mergeCreators(db, 999999, mignola.id)).toThrow(/creator not found/i);
+
+  mergeCreators(db, mignola.id, mignola.id);
+  expect(creatorDetail(db, mignola.id)).not.toBeNull();
+  expect(db.select().from(workCreator).all()).toHaveLength(before);
 });

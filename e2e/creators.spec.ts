@@ -76,3 +76,61 @@ test("attach a creator to a work, then re-role and remove it", async ({ page }) 
   }
   await expect(page.locator("li", { hasText: "E2E Test Illustrator" })).toHaveCount(0);
 });
+
+test("merge one creator into another", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  // Create two creators this spec owns, by attaching them to a work it also owns, so the
+  // merge cannot disturb the Dune data that releases.spec.ts depends on later in this run.
+  await page.goto("/?q=dune messiah");
+  await page.click("table >> text=Dune Messiah");
+  await page.waitForURL(/\/works\/\d+/);
+  const workUrl = page.url();
+
+  for (const name of ["Merge Keeper", "Merge Absorbed"]) {
+    await page.fill('input[name="name"]', name);
+    await page.click("button:has-text('Add creator')");
+    await expect(page.locator("li", { hasText: name })).toBeVisible();
+  }
+
+  try {
+    await page.locator("li", { hasText: "Merge Keeper" }).locator("a").click();
+    await page.waitForURL(/\/creators\/\d+/);
+
+    page.once("dialog", (d) => d.accept());
+    // "Merge Absorbed" only ever gets the one credit added above, so its option label is
+    // deterministically "Merge Absorbed — 1 work". selectOption's `label` matcher only
+    // accepts a plain string (not a RegExp), so match the exact label text.
+    await page.selectOption('select[aria-label="Creator to absorb"]', { label: "Merge Absorbed — 1 work" });
+    await page.click("button:has-text('Merge into this creator')");
+
+    await expect(page.getByRole("heading", { name: "Merge Keeper" })).toBeVisible();
+    await expect(page.locator("text=Dune Messiah")).toBeVisible();
+
+    // The above two assertions hold even under a no-op merge (we're already on Merge
+    // Keeper's page, and it was already credited on Dune Messiah by the loop above) — assert
+    // the merge actually happened: the absorbed creator is gone as a merge candidate, and its
+    // credit collapsed into the survivor's rather than surviving alongside it.
+    await expect(
+      page.locator('select[aria-label="Creator to absorb"] option', { hasText: "Merge Absorbed" }),
+    ).toHaveCount(0);
+
+    await page.goto(workUrl);
+    await expect(page.locator("li", { hasText: "Merge Absorbed" })).toHaveCount(0);
+    await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(1);
+  } finally {
+    // Leave the work as this spec found it: releases.spec.ts runs later in the same shared
+    // database and seriesAuthors reads creator names straight from it.
+    try {
+      await page.goto(workUrl);
+      await page.locator("li", { hasText: "Merge Keeper" }).locator("button", { hasText: "Remove" }).click();
+    } catch {
+      // Cleanup-only failure must not replace the real assertion error above.
+    }
+  }
+
+  await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(0);
+});

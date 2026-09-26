@@ -134,6 +134,33 @@ export function creatorsNotOnWork(
 }
 
 /**
+ * Candidates for merging INTO the creator whose page this is — every creator but that one.
+ * Capped like `creatorsNotOnWork` and for the same reason: 682 creators is not a usable
+ * <select>. Ordered by work count so the rows most likely to be a real duplicate of a
+ * prolific author come first.
+ */
+export function creatorsOtherThan(
+  db: Db, creatorId: number, q?: string,
+): { rows: { id: number; name: string; workCount: number }[]; truncated: boolean } {
+  const params: unknown[] = [creatorId];
+  let nameFilter = "";
+  if (q?.trim()) {
+    nameFilter = `AND c.name LIKE ? ESCAPE '\\'`;
+    params.push(likeContains(q.trim()));
+  }
+  const rows = db.$client.prepare(
+    `SELECT c.id, c.name, count(DISTINCT wc.work_id) workCount
+     FROM creator c
+     LEFT JOIN work_creator wc ON wc.creator_id = c.id
+     WHERE c.id != ? ${nameFilter}
+     GROUP BY c.id
+     ORDER BY workCount DESC, c.name COLLATE NOCASE
+     LIMIT ?`,
+  ).all(...params, CREATOR_PICKER_LIMIT + 1) as { id: number; name: string; workCount: number }[];
+  return { rows: rows.slice(0, CREATOR_PICKER_LIMIT), truncated: rows.length > CREATOR_PICKER_LIMIT };
+}
+
+/**
  * Find-or-create by `sameName`, then link. One field serves both "attach the existing Mike
  * Mignola" and "create this person". Idempotent: the link's primary key is
  * (work_id, creator_id, role), so re-adding the same credit is a no-op.
@@ -188,5 +215,99 @@ export function setWorkCreatorRole(
       eq(workCreator.creatorId, creatorId),
       eq(workCreator.role, fromRole),
     )).run();
+  });
+}
+
+/**
+ * Fold `sourceId` into `targetId`: the source's credits and identity rows move across, then
+ * the source creator row is deleted. Irreversible by design — there is no undo, matching
+ * `mergeWorks` — so the UI shows the work count being moved before the user commits.
+ *
+ * Every table keyed by a creator id must be repointed before the delete, or its rows are
+ * stranded on an id that no longer exists: work_creator, external_id, follow,
+ * follow_suppression. When a fifth appears, it belongs in this function.
+ */
+export function mergeCreators(db: Db, targetId: number, sourceId: number): void {
+  if (targetId === sourceId) return;
+  const [target] = db.select().from(creator).where(eq(creator.id, targetId)).all();
+  const [source] = db.select().from(creator).where(eq(creator.id, sourceId)).all();
+  if (!target || !source) throw new Error("creator not found");
+
+  db.transaction(() => {
+    // 1-2. Repoint the source's credits one row at a time. A bulk UPDATE would hit the
+    // (work_id, creator_id, role) primary key whenever both creators hold the same role on
+    // the same work — which is the Craig Thompson case this merge exists to fix. Same
+    // per-row shape as mergeSeries' release repoint, for the same reason.
+    const targetKeys = new Set(
+      db.select().from(workCreator).where(eq(workCreator.creatorId, targetId)).all()
+        .map((l) => `${l.workId}|${l.role}`),
+    );
+    for (const link of db.select().from(workCreator).where(eq(workCreator.creatorId, sourceId)).all()) {
+      if (targetKeys.has(`${link.workId}|${link.role}`)) {
+        db.delete(workCreator).where(and(
+          eq(workCreator.workId, link.workId),
+          eq(workCreator.creatorId, sourceId),
+          eq(workCreator.role, link.role),
+        )).run();
+      } else {
+        db.update(workCreator).set({ creatorId: targetId }).where(and(
+          eq(workCreator.workId, link.workId),
+          eq(workCreator.creatorId, sourceId),
+          eq(workCreator.role, link.role),
+        )).run();
+        targetKeys.add(`${link.workId}|${link.role}`);
+      }
+    }
+
+    // 3. external_id. None exist today; one statement.
+    db.update(externalId).set({ entityId: targetId })
+      .where(and(eq(externalId.entityType, "creator"), eq(externalId.entityId, sourceId))).run();
+
+    // 4-5. follow and follow_suppression both carry unique(targetType, targetId), so if the
+    // target already has one the source's row is dropped rather than repointed into a
+    // collision. The target's row is the one that survives — it belongs to the creator the
+    // user is keeping.
+    const [targetFollow] = db.select().from(follow)
+      .where(and(eq(follow.targetType, "creator"), eq(follow.targetId, targetId))).all();
+    if (targetFollow) {
+      const [sourceFollow] = db.select().from(follow)
+        .where(and(eq(follow.targetType, "creator"), eq(follow.targetId, sourceId))).all();
+      if (sourceFollow) {
+        // release.followId has no ON DELETE clause and foreign_keys is ON, so the source
+        // follow can't just be deleted out from under its releases. Repoint them onto the
+        // target's follow row instead, per-row like the work_creator loop above: release_ref
+        // is unique on (followId, provider, providerRef), so a row the target already holds
+        // is dropped rather than repointed into a collision.
+        const targetRefs = new Set(
+          db.select({ provider: release.provider, providerRef: release.providerRef }).from(release)
+            .where(eq(release.followId, targetFollow.id)).all()
+            .map((r) => `${r.provider}|${r.providerRef}`),
+        );
+        for (const r of db.select().from(release).where(eq(release.followId, sourceFollow.id)).all()) {
+          if (targetRefs.has(`${r.provider}|${r.providerRef}`)) {
+            db.delete(release).where(eq(release.id, r.id)).run();
+          } else {
+            db.update(release).set({ followId: targetFollow.id }).where(eq(release.id, r.id)).run();
+          }
+        }
+      }
+      db.delete(follow).where(and(eq(follow.targetType, "creator"), eq(follow.targetId, sourceId))).run();
+    } else {
+      db.update(follow).set({ targetId })
+        .where(and(eq(follow.targetType, "creator"), eq(follow.targetId, sourceId))).run();
+    }
+
+    const [targetSuppression] = db.select().from(followSuppression)
+      .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, targetId))).all();
+    if (targetSuppression) {
+      db.delete(followSuppression)
+        .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, sourceId))).run();
+    } else {
+      db.update(followSuppression).set({ targetId })
+        .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, sourceId))).run();
+    }
+
+    // 6. The creator row. FTS cleans up via the creator_fts_ad trigger.
+    db.delete(creator).where(eq(creator.id, sourceId)).run();
   });
 }

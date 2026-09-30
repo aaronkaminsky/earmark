@@ -8,6 +8,7 @@ import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catal
 import { getSeriesFollow, setSeriesFollowStatus } from "./follows.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
+import { recencyFloor } from "./recency";
 
 export type ReleaseCheckStats = {
   checked: number; found: number; failures: number; degraded: number;
@@ -119,6 +120,13 @@ async function checkFollow(
     if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
     const stripped = stripParentheticals(c.title);
     if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;
+    // The routine sweep asks "did anything NEW come out?", so a book first published
+    // before the floor is not enqueued. A backlist pass is a deliberate request for old
+    // books and bypasses this. An unknown year fails open, matching ENGLISH_OR_UNKNOWN.
+    if (!opts.backlist) {
+      const year = c.firstPublicationYear;
+      if (year !== undefined && year !== null && year < recencyFloor()) continue;
+    }
     const res = db.insert(release).values({
       followId: f.id,
       title: c.title,

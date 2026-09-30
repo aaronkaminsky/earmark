@@ -48,7 +48,7 @@ function seedDresden(db: ReturnType<typeof createTestDb>) {
 
 const twelveMonths: WorkCandidate = {
   provider: "stub", externalId: "N1", title: "Twelve Months", authors: ["Jim Butcher"],
-  isbns: [], seriesName: "The Dresden Files", firstPublicationYear: 2026,
+  isbns: [], seriesName: "The Dresden Files", firstPublicationYear: new Date().getFullYear(),
 };
 
 test("runReleaseCheck inserts a release for an unknown series entry", async () => {
@@ -61,7 +61,7 @@ test("runReleaseCheck inserts a release for an unknown series entry", async () =
   expect(rows[0].title).toBe("Twelve Months");
   expect(rows[0].state).toBe("new");
   expect(rows[0].providerRef).toBe("N1");
-  expect(rows[0].publicationDate).toBe("2026");
+  expect(rows[0].publicationDate).toBe(String(new Date().getFullYear()));
   expect(JSON.parse(rows[0].rawData!).title).toBe("Twelve Months");
   const [f] = db.select().from(follow).all();
   expect(f.lastCheckedAt).not.toBeNull();
@@ -323,11 +323,12 @@ test("a declared language on the candidate wins over its ISBN group", async () =
 test("candidates that differ only by parenthetical or case collapse to one release", async () => {
   const db = createTestDb();
   seedDresden(db);
+  const year = new Date().getFullYear();
   const variants: WorkCandidate[] = [
-    { provider: "stub", externalId: "V1", title: "Dragon", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1998 },
-    { provider: "stub", externalId: "V2", title: "Dragon (Vlad)", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2006 },
-    { provider: "stub", externalId: "V3", title: "DRAGON", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1999 },
-    { provider: "stub", externalId: "V4", title: "Issola", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2001 },
+    { provider: "stub", externalId: "V1", title: "Dragon", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: year },
+    { provider: "stub", externalId: "V2", title: "Dragon (Vlad)", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: year },
+    { provider: "stub", externalId: "V3", title: "DRAGON", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: year },
+    { provider: "stub", externalId: "V4", title: "Issola", authors: ["Jim Butcher"], isbns: [], firstPublicationYear: year },
   ];
   const stats = await runReleaseCheck(db, [stub(variants)]);
   expect(stats.found).toBe(2);
@@ -768,4 +769,56 @@ test("seriesAuthors ranks by distinct works, not by credit rows", async () => {
 
   expect(seenAuthors).toEqual(["Alpha Books", "Beta Books", "Gamma Books"]);
   expect(seenAuthors).not.toContain("Double Credit");
+});
+
+test("the routine sweep enqueues a candidate published this year", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const recent: WorkCandidate = {
+    provider: "stub", externalId: "R1", title: "Brand New Book", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: new Date().getFullYear(),
+  };
+
+  await runReleaseCheck(db, [stub([recent])]);
+
+  expect(db.select().from(release).all().map((r) => r.title)).toContain("Brand New Book");
+});
+
+test("the routine sweep skips a candidate first published before the floor", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "O1", title: "Old Backlist Book", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: 2019,
+  };
+
+  await runReleaseCheck(db, [stub([old])]);
+
+  expect(db.select().from(release).all()).toHaveLength(0);
+});
+
+test("the routine sweep enqueues a candidate whose year is unknown", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const undated: WorkCandidate = {
+    provider: "stub", externalId: "U1", title: "Year Unknown Book", authors: ["Jim Butcher"],
+    isbns: [],
+  };
+
+  await runReleaseCheck(db, [stub([undated])]);
+
+  expect(db.select().from(release).all().map((r) => r.title)).toContain("Year Unknown Book");
+});
+
+test("a backlist pass is not bounded by the recency floor", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "O2", title: "Old Backlist Book", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: 2019,
+  };
+
+  await checkSeriesNow(db, sid, [stub([old])]);
+
+  expect(db.select().from(release).all().map((r) => r.title)).toContain("Old Backlist Book");
 });

@@ -123,8 +123,16 @@ Migration `0010`, on `release`:
 2026-09-12 follow-state work.
 
 Backfill: existing rows get `match_key` computed and `origin = 'sweep'`. Collisions are expected —
-563 rows collapse — and the migration keeps the lowest `id` per `(follow_id, match_key)`, which is
-the earliest-seen row. This is destructive and deliberate; see Retiring the existing pile.
+155 groups collapse — and the surviving row per `(follow_id, match_key)` is chosen as:
+
+1. a row in state `added` or `dismissed`, if the group has one — a recorded decision outranks a
+   queue entry;
+2. otherwise the lowest `id`, which is the earliest-seen row.
+
+Measured 2026-09-30: zero groups today would lose a decision under a naive lowest-id rule, because
+decided rows happen to be the earliest in every colliding group. Rule 1 exists anyway — nothing
+about `id` ordering guarantees that, and a migration that silently discards a dismissal is not
+recoverable.
 
 ## The recency window
 
@@ -209,11 +217,22 @@ A one-off script in the established non-idempotent style of `scripts/cleanup-*-2
 against a fresh WAL-safe backup (`sqlite3 data/app.db ".backup <file>"` — a plain `cp` silently
 omits the WAL, which cost a backup during the creator merge):
 
-1. Mark every `new`/`seen` row `dismissed`.
-2. Re-run the sweep under the new rules to repopulate from scratch.
+1. **Delete** every row in state `new` or `seen` (1,095 rows).
+2. Keep every `added` and `dismissed` row (73 + 303 = 376) — those are the decision record.
+3. Re-run the sweep under the new rules to repopulate.
 
-Expected result: ~81 rows. Dismissal is the correct retirement state — `release_match` then keeps
-those books from being re-enqueued, which is exactly the behaviour a dismissal is supposed to have.
+Expected result: ~81 rows.
+
+**Retirement must delete, not dismiss.** `checkFollow` inserts with `.onConflictDoNothing()`, so any
+surviving row on the same `(follow_id, match_key)` blocks re-insert *regardless of its state*.
+Marking the untriaged pile `dismissed` would therefore permanently suppress 1,095 books that were
+never actually looked at — including from a later deliberate "Find their backlist" pass on the same
+follow, which is precisely the operation meant to bring them back.
+
+Dismissal has to keep meaning "I decided no", because that meaning is load-bearing: it is what stops
+the sweep resurrecting rejected candidates, and re-keying `release` to make it stick was the point of
+PR #49. A row nobody triaged carries no decision, so deleting it loses nothing but the fact that a
+sweep once saw it — and leaves it free to return when it is asked for.
 
 ## What deliberately does not change
 
@@ -234,7 +253,13 @@ those books from being re-enqueued, which is exactly the behaviour a dismissal i
 - A creator follow surfaces a candidate that `isSeriesEntry` would have rejected.
 - `listInboxCandidates` returns both series-headed and creator-headed groups.
 - Backlist rows (`origin = 'backlist'`) never appear in `listInboxCandidates`.
-- Migration `0010` collapses a known duplicate pair and keeps the lowest id.
+- Migration `0010` collapses a known duplicate pair; and where a group holds one `dismissed` row and
+  one lower-id `new` row, the **dismissed** row survives.
+- A dismissed candidate is not re-enqueued by a later sweep *or* by a backlist pass on the same
+  follow — the decision sticks.
+- A candidate deleted by the retirement script **is** re-enqueued by a later backlist pass on the
+  same follow. This is the invariant that forces retirement to delete rather than dismiss, so it
+  gets its own test.
 - e2e: follow an author, run a check, triage a row; and a backlist pass that creates a new series
   from selected rows.
 

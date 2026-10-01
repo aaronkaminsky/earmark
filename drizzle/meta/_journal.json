@@ -71,6 +71,13 @@
       "when": 1789347751814,
       "tag": "0009_colorful_callisto",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1790818285665,
+      "tag": "0010_foamy_dazzler",
+      "breakpoints": true
     }
   ]
 }

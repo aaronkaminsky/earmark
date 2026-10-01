@@ -394,7 +394,7 @@ test("checkSeriesNow inserts candidates as 'seen' so they don't inflate the new-
   expect(newReleaseCount(db)).toBe(0);
   expect(seriesCandidates(db, sid)).toHaveLength(1);
 
-  const stats = await runReleaseCheck(db, [stub([{ ...twelveMonths, externalId: "N2" }])]);
+  const stats = await runReleaseCheck(db, [stub([{ ...twelveMonths, externalId: "N2", title: "A Truly New Book" }])]);
   expect(stats.found).toBe(1);
   expect(newReleaseCount(db)).toBe(1);
 });
@@ -821,4 +821,96 @@ test("a backlist pass is not bounded by the recency floor", async () => {
   await checkSeriesNow(db, sid, [stub([old])]);
 
   expect(db.select().from(release).all().map((r) => r.title)).toContain("Old Backlist Book");
+});
+
+test("the same book seen on a later run under a different provider stays one row", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const year = new Date().getFullYear();
+  const fromAlpha: WorkCandidate = {
+    provider: "alpha", externalId: "A1", title: "Shared Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: year,
+  };
+  const fromBeta: WorkCandidate = {
+    provider: "beta", externalId: "B9", title: "Shared Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: year,
+  };
+
+  // Two SEPARATE runs. checkFollow's in-run `seenTitles` guard spans every provider in a
+  // single run, so passing both at once would collapse them without the new key proving
+  // anything. Across runs that guard is gone, and the old (follow, provider, provider_ref)
+  // index does not match either -- so only the match_key uniqueness keeps this at one row.
+  await runReleaseCheck(db, [stub([fromAlpha])]);
+  await runReleaseCheck(db, [stub([fromBeta])]);
+
+  expect(db.select().from(release).all()).toHaveLength(1);
+});
+
+test("running the sweep twice does not duplicate a candidate", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const repeat: WorkCandidate = {
+    provider: "stub", externalId: "P1", title: "Repeat Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: new Date().getFullYear(),
+  };
+
+  await runReleaseCheck(db, [stub([repeat])]);
+  await runReleaseCheck(db, [stub([repeat])]);
+
+  expect(db.select().from(release).all()).toHaveLength(1);
+});
+
+test("a dismissed candidate is not re-enqueued by a later sweep", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const rejected: WorkCandidate = {
+    provider: "stub", externalId: "J1", title: "Rejected Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: new Date().getFullYear(),
+  };
+  await runReleaseCheck(db, [stub([rejected])]);
+  const [row] = db.select().from(release).all();
+  dismissReleases(db, [row.id]);
+
+  await runReleaseCheck(db, [stub([rejected])]);
+
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].state).toBe("dismissed");
+});
+
+test("a deleted candidate IS re-enqueued by a later backlist pass", async () => {
+  // The invariant that forces retirement to delete rather than dismiss: a row nobody
+  // triaged carries no decision, so it must be free to come back when asked for.
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "K1", title: "Old Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: 2019,
+  };
+  await checkSeriesNow(db, sid, [stub([old])]);
+  const [row] = db.select().from(release).all();
+  db.delete(release).where(eq(release.id, row.id)).run();
+
+  await checkSeriesNow(db, sid, [stub([old])]);
+
+  expect(db.select().from(release).all()).toHaveLength(1);
+});
+
+test("sweep rows are marked origin 'sweep' and backlist rows 'backlist'", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const fresh: WorkCandidate = {
+    provider: "stub", externalId: "S1", title: "New One", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: new Date().getFullYear(),
+  };
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "S2", title: "Old One", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: 2019,
+  };
+  await runReleaseCheck(db, [stub([fresh])]);
+  await checkSeriesNow(db, sid, [stub([old])]);
+
+  const rows = db.select().from(release).all();
+  expect(rows.find((r) => r.title === "New One")?.origin).toBe("sweep");
+  expect(rows.find((r) => r.title === "Old One")?.origin).toBe("backlist");
 });

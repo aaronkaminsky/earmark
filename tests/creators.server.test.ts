@@ -366,15 +366,15 @@ test("mergeCreators repoints the colliding source follow's releases instead of d
   // The target already holds this (provider, providerRef) pair — the source's row for it
   // is redundant and must be dropped, not repointed into a UNIQUE-constraint collision.
   db.insert(release).values({
-    followId: targetFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+    followId: targetFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1", matchKey: "shared-book",
   }).run();
   const [collidingSourceRelease] = db.insert(release).values({
-    followId: sourceFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+    followId: sourceFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1", matchKey: "shared-book",
   }).returning().all();
 
   // The target does NOT have this pair — it must move onto the target's follow.
   const [movingSourceRelease] = db.insert(release).values({
-    followId: sourceFollow.id, title: "Brust-only Book", provider: "t", providerRef: "brust-only-1",
+    followId: sourceFollow.id, title: "Brust-only Book", provider: "t", providerRef: "brust-only-1", matchKey: "brust-only-book",
   }).returning().all();
 
   mergeCreators(db, mignola.id, brust.id);

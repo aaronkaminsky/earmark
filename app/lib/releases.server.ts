@@ -132,6 +132,8 @@ async function checkFollow(
       title: c.title,
       provider: c.provider,
       providerRef: c.externalId,
+      matchKey: matchKey(c.title, c.authors[0]),
+      origin: opts.backlist ? "backlist" : "sweep",
       publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
       language: resolveCandidateLanguage(c),
       rawData: JSON.stringify(c),

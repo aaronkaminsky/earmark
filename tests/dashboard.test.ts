@@ -95,9 +95,9 @@ test("non-English releases are excluded from the dashboard count and list", () =
   const [f] = db.select().from(follow).all();
   const base = { followId: f.id, provider: "stub", state: "new" as const };
   db.insert(release).values([
-    { ...base, title: "English One", providerRef: "R-EN", language: "en" },
-    { ...base, title: "Unknown Language", providerRef: "R-NULL", language: null },
-    { ...base, title: "Der Wüstenplanet", providerRef: "R-DE", language: "de" },
+    { ...base, title: "English One", providerRef: "R-EN", language: "en", matchKey: "english one" },
+    { ...base, title: "Unknown Language", providerRef: "R-NULL", language: null, matchKey: "unknown language" },
+    { ...base, title: "Der Wüstenplanet", providerRef: "R-DE", language: "de", matchKey: "der wustenplanet" },
   ]).run();
 
   // "en" and NULL both count; only the German one is excluded

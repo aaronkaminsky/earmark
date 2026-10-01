@@ -171,13 +171,13 @@ test("add links the surfacing series; add_library does not", async () => {
   const [f] = db.select().from(follow).where(eq(follow.targetId, seriesId)).all();
 
   const [linkRelease] = db.insert(release).values({
-    followId: f.id, title: "Heretics of Dune", provider: "stub", providerRef: "HD-1",
+    followId: f.id, title: "Heretics of Dune", provider: "stub", providerRef: "HD-1", matchKey: "heretics of dune",
     rawData: JSON.stringify({
       provider: "stub", externalId: "HD-1", title: "Heretics of Dune", authors: ["Frank Herbert"], isbns: [],
     }),
   }).returning().all();
   const [libraryOnlyRelease] = db.insert(release).values({
-    followId: f.id, title: "Chapterhouse Dune", provider: "stub", providerRef: "CD-1",
+    followId: f.id, title: "Chapterhouse Dune", provider: "stub", providerRef: "CD-1", matchKey: "chapterhouse dune",
     rawData: JSON.stringify({
       provider: "stub", externalId: "CD-1", title: "Chapterhouse Dune", authors: ["Frank Herbert"], isbns: [],
     }),
@@ -255,7 +255,7 @@ test("non-English releases are hidden by default and revealed with ?lang=all", a
   const [f] = db.select().from(follow).where(eq(follow.targetId, seriesId)).all();
   db.insert(release).values({
     followId: f.id, title: "Der Wüstenplanet", provider: "stub",
-    providerRef: "DE-1", language: "de",
+    providerRef: "DE-1", language: "de", matchKey: "der wustenplanet 1",
   }).run();
 
   const { loader } = await import("../app/routes/_app.releases");
@@ -277,7 +277,7 @@ test("actions taken from the show-all view redirect back to ?lang=all", async ()
   const [f] = getDb().select().from(follow).where(eq(follow.targetId, seriesId)).all();
   const [r] = getDb().insert(release).values({
     followId: f.id, title: "Der Wüstenplanet", provider: "stub",
-    providerRef: "DE-2", language: "de",
+    providerRef: "DE-2", language: "de", matchKey: "der wustenplanet 2",
   }).returning().all();
 
   const res = await post({ intent: "dismiss_selected", releaseId: String(r.id) }, "http://x/releases?lang=all");

@@ -823,6 +823,54 @@ test("a backlist pass is not bounded by the recency floor", async () => {
   expect(db.select().from(release).all().map((r) => r.title)).toContain("Old Backlist Book");
 });
 
+test("a stale copy of a title does not block the genuinely new one in the same sweep", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const year = new Date().getUTCFullYear();
+  // Providers are swept in a fixed order and all of the first one's candidates are
+  // evaluated before any of the second's, so an under-dated copy arriving first must not
+  // consume the title-dedup slot that the correctly-dated edition needs.
+  const understated: WorkCandidate = {
+    provider: "alpha", externalId: "A-OLD", title: "Contested Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: 2019,
+  };
+  const correctlyDated: WorkCandidate = {
+    provider: "beta", externalId: "B-NEW", title: "Contested Title", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: year,
+  };
+
+  await runReleaseCheck(db, [stub([understated]), stub([correctlyDated])]);
+
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].publicationDate).toBe(String(year));
+});
+
+test("a dismissal survives the same book arriving from a different provider", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const year = new Date().getUTCFullYear();
+  // The reason release is keyed on match_key rather than (provider, provider_ref): a
+  // dismissal has to mean "I decided no" about the BOOK, not about one provider's copy.
+  const fromOpenLibrary: WorkCandidate = {
+    provider: "openlibrary", externalId: "OL-9", title: "Ghost Story", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: year,
+  };
+  const fromGoogleBooks: WorkCandidate = {
+    provider: "googlebooks", externalId: "GB-77", title: "Ghost Story", authors: ["Jim Butcher"],
+    isbns: [], firstPublicationYear: year,
+  };
+  await runReleaseCheck(db, [stub([fromOpenLibrary])]);
+  const [first] = db.select().from(release).all();
+  dismissReleases(db, [first.id]);
+
+  await runReleaseCheck(db, [stub([fromGoogleBooks])]);
+
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].state).toBe("dismissed");
+});
+
 test("the same book seen on a later run under a different provider stays one row", async () => {
   const db = createTestDb();
   seedDresden(db);

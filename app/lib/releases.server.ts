@@ -114,19 +114,25 @@ async function checkFollow(
     if (seen.has(ref)) continue;
     seen.add(ref);
     if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    // The routine sweep asks "did anything NEW come out?", so a book first published
+    // before the floor is not enqueued. A backlist pass is a deliberate request for old
+    // books and bypasses this. An unknown year fails open, matching ENGLISH_OR_UNKNOWN.
+    //
+    // This MUST run before the seenTitles claim below. Providers are swept in a fixed
+    // order and every candidate from the first is evaluated before any from the second,
+    // so if one provider under-dates a title the other dates correctly, checking recency
+    // later would let the stale copy burn the title slot and silently drop the genuinely
+    // new edition -- the exact loss this guard exists to prevent.
+    if (!opts.backlist) {
+      const year = c.firstPublicationYear;
+      if (year !== undefined && year !== null && year < recencyFloor()) continue;
+    }
     const titleKey = normalizeSeriesName(stripParentheticals(c.title));
     if (seenTitles.has(titleKey)) continue;
     seenTitles.add(titleKey);
     if (findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))) continue;
     const stripped = stripParentheticals(c.title);
     if (stripped !== c.title && findWorkByMatchKey(db, matchKey(stripped, c.authors[0]))) continue;
-    // The routine sweep asks "did anything NEW come out?", so a book first published
-    // before the floor is not enqueued. A backlist pass is a deliberate request for old
-    // books and bypasses this. An unknown year fails open, matching ENGLISH_OR_UNKNOWN.
-    if (!opts.backlist) {
-      const year = c.firstPublicationYear;
-      if (year !== undefined && year !== null && year < recencyFloor()) continue;
-    }
     const res = db.insert(release).values({
       followId: f.id,
       title: c.title,

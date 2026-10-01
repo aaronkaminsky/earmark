@@ -275,16 +275,17 @@ export function mergeCreators(db: Db, targetId: number, sourceId: number): void 
       if (sourceFollow) {
         // release.followId has no ON DELETE clause and foreign_keys is ON, so the source
         // follow can't just be deleted out from under its releases. Repoint them onto the
-        // target's follow row instead, per-row like the work_creator loop above: release_ref
-        // is unique on (followId, provider, providerRef), so a row the target already holds
-        // is dropped rather than repointed into a collision.
-        const targetRefs = new Set(
-          db.select({ provider: release.provider, providerRef: release.providerRef }).from(release)
+        // target's follow row instead, per-row like the work_creator loop above: release_match
+        // is unique on (followId, matchKey), so a row the target already holds for the same
+        // book — even one that arrived through a different provider — is dropped rather than
+        // repointed into a collision.
+        const targetKeys = new Set(
+          db.select({ matchKey: release.matchKey }).from(release)
             .where(eq(release.followId, targetFollow.id)).all()
-            .map((r) => `${r.provider}|${r.providerRef}`),
+            .map((r) => r.matchKey),
         );
         for (const r of db.select().from(release).where(eq(release.followId, sourceFollow.id)).all()) {
-          if (targetRefs.has(`${r.provider}|${r.providerRef}`)) {
+          if (targetKeys.has(r.matchKey)) {
             db.delete(release).where(eq(release.id, r.id)).run();
           } else {
             db.update(release).set({ followId: targetFollow.id }).where(eq(release.id, r.id)).run();

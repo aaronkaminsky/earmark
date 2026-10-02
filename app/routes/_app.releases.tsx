@@ -16,7 +16,10 @@ import {
 import type { AddStatus, InboxCandidate } from "../lib/releases.server";
 import { getProviders } from "../providers/index.server";
 
-type InboxGroup = { followId: number; seriesId: number; seriesName: string; rows: InboxCandidate[] };
+type InboxGroup = {
+  followId: number; targetType: "series" | "creator"; targetId: number;
+  targetName: string; rows: InboxCandidate[];
+};
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -26,15 +29,18 @@ export async function loader({ request }: Route.LoaderArgs) {
   const foreign = all.filter((r) => isNonEnglish(r.language));
   const visible = showAll ? all : all.filter((r) => !isNonEnglish(r.language));
 
-  const byFollow = new Map<number, { followId: number; seriesId: number; seriesName: string; rows: typeof visible }>();
+  const byFollow = new Map<number, InboxGroup>();
   for (const r of visible) {
     if (!byFollow.has(r.followId)) {
-      byFollow.set(r.followId, { followId: r.followId, seriesId: r.seriesId, seriesName: r.seriesName, rows: [] });
+      byFollow.set(r.followId, {
+        followId: r.followId, targetType: r.targetType, targetId: r.targetId,
+        targetName: r.targetName, rows: [],
+      });
     }
     byFollow.get(r.followId)!.rows.push(r);
   }
   const groups = [...byFollow.values()].sort(
-    (a, b) => b.rows.length - a.rows.length || a.seriesName.localeCompare(b.seriesName),
+    (a, b) => b.rows.length - a.rows.length || a.targetName.localeCompare(b.targetName),
   );
 
   return { groups, hiddenCount: foreign.length, showAll, lastCheckedAt: lastReleaseCheckAt(db) };
@@ -102,8 +108,11 @@ function GroupBlock({ group }: { group: InboxGroup }) {
   return (
     <section className="mb-6">
       <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
-        <Link to={`/series/${group.seriesId}`} className="hover:text-orange-600 dark:hover:text-orange-400">
-          {group.seriesName}
+        <Link
+          to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
+          className="hover:text-orange-600 dark:hover:text-orange-400"
+        >
+          {group.targetName}
         </Link>{" "}
         <span className="font-normal text-gray-500 dark:text-gray-400">({group.rows.length})</span>
       </h2>
@@ -117,7 +126,7 @@ function GroupBlock({ group }: { group: InboxGroup }) {
             ref={(el) => { if (el) el.indeterminate = checked > 0 && !allChecked; }}
             checked={allChecked}
             onChange={() => setSelected(allChecked ? new Set() : new Set(ids))}
-            aria-label={`Select all in ${group.seriesName}`}
+            aria-label={`Select all in ${group.targetName}`}
           />
           Select all
         </label>

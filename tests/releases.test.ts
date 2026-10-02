@@ -4,6 +4,7 @@ import { createTestDb } from "../app/db/client.server";
 import { creator, follow, jobRun, libraryEntry, release, series, seriesWork, workCreator } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "../app/lib/follows.server";
+import { matchKey } from "../app/lib/normalize";
 import {
   addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
   isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, maybeStartBackgroundReleaseCheck, newReleaseCount,
@@ -643,7 +644,7 @@ test("listInboxCandidates returns only actionable rows, with follow and author",
   expect(rows.every((r) => r.state === "new" || r.state === "seen")).toBe(true);
   for (const r of rows) {
     expect(r.followId).toBeGreaterThan(0);
-    expect(r.seriesId).toBe(sid);
+    expect(r.targetId).toBe(sid);
     expect(r.author).toBe("Jim Butcher");
   }
 });
@@ -1080,4 +1081,41 @@ test("sweep rows are marked origin 'sweep' and backlist rows 'backlist'", async 
   const rows = db.select().from(release).all();
   expect(rows.find((r) => r.title === "New One")?.origin).toBe("sweep");
   expect(rows.find((r) => r.title === "Old One")?.origin).toBe("backlist");
+});
+
+test("listInboxCandidates returns both series-headed and creator-headed rows", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  const year = new Date().getUTCFullYear();
+
+  await runReleaseCheck(db, [stub([
+    { provider: "stub", externalId: "IN-1", title: "Twelve Months", authors: ["Jim Butcher"],
+      isbns: [], seriesName: "The Dresden Files", firstPublicationYear: year },
+    { provider: "stub", externalId: "IN-2", title: "A Lone Standalone", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: year },
+  ])]);
+
+  const rows = listInboxCandidates(db);
+  const byType = new Map(rows.map((r) => [r.targetType, r]));
+  expect(byType.get("series")?.targetName).toBe("The Dresden Files");
+  expect(byType.get("series")?.targetId).toBe(sid);
+  expect(byType.get("creator")?.targetName).toBe("Jim Butcher");
+  expect(byType.get("creator")?.targetId).toBe(butcher.id);
+});
+
+test("listInboxCandidates drops no row when a follow's target name is missing", () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values({
+    followId: f.id, title: "Orphan Row", provider: "stub", providerRef: "OR-1",
+    matchKey: matchKey("Orphan Row"), state: "new",
+  }).run();
+  db.update(follow).set({ targetId: 999999 }).where(eq(follow.id, f.id)).run();
+
+  // A LEFT JOIN must be used, not an inner one: a row whose target vanished still needs
+  // triaging, and silently hiding it would leave work the user can never see or clear.
+  expect(listInboxCandidates(db).map((r) => r.title)).toContain("Orphan Row");
 });

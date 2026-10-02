@@ -349,7 +349,8 @@ export function latestNewReleases(db: Db, limit = 5) {
 export type InboxCandidate = {
   id: number; title: string; publicationDate: string | null; provider: string;
   language: string | null; state: "new" | "seen";
-  followId: number; seriesId: number; seriesName: string; author: string | null;
+  followId: number; targetType: "series" | "creator"; targetId: number; targetName: string;
+  author: string | null;
 };
 
 /**
@@ -360,11 +361,13 @@ export type InboxCandidate = {
 export function listInboxCandidates(db: Db): InboxCandidate[] {
   return db.$client.prepare(
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
-            f.id followId, s.id seriesId, s.name seriesName,
+            f.id followId, f.target_type targetType, f.target_id targetId,
+            COALESCE(s.name, c.name, '(unknown)') targetName,
             json_extract(r.raw_data, '$.authors[0]') author
      FROM release r
-     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
-     JOIN series s ON s.id = f.target_id
+     JOIN follow f ON f.id = r.follow_id
+     LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
+     LEFT JOIN creator c ON f.target_type = 'creator' AND c.id = f.target_id
      WHERE r.state IN ('new','seen')
      ORDER BY r.publication_date IS NULL, r.publication_date DESC,
               r.created_at DESC, r.id DESC`,

@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
-import { follow, release, series, seriesWork, work } from "../app/db/schema";
+import { creator, follow, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
@@ -291,4 +291,27 @@ test("actions taken from the default view redirect back to the default view", as
   seedFollowedDune();
   const res = await post({ intent: "dismiss_selected" }, "http://x/releases");
   expect(res.headers.get("Location")).toBe("/releases");
+});
+
+test("the inbox groups a creator follow under the creator's name and links to the creator", async () => {
+  const db = getDb();
+  const [c] = db.insert(creator).values({ name: "Followed Author" }).returning().all();
+  const [f] = db.insert(follow).values({
+    targetType: "creator", targetId: c.id, status: "active",
+  }).returning().all();
+  db.insert(release).values({
+    followId: f.id, title: "Authored Thing", provider: "stub", providerRef: "AT-1",
+    matchKey: matchKey("Authored Thing", "Followed Author"), state: "new",
+    rawData: JSON.stringify({
+      provider: "stub", externalId: "AT-1", title: "Authored Thing",
+      authors: ["Followed Author"], isbns: [],
+    }),
+  }).run();
+
+  const { loader } = await import("../app/routes/_app.releases");
+  const def = await (loader as any)({ request: await authedRequest("http://x/releases") });
+  const group = def.groups.find((g: any) => g.followId === f.id);
+  expect(group.targetType).toBe("creator");
+  expect(group.targetName).toBe("Followed Author");
+  expect(group.targetId).toBe(c.id);
 });

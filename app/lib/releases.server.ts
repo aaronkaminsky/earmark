@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
@@ -82,14 +82,30 @@ function isSeriesEntry(
 
 async function checkFollow(
   db: Db,
-  f: { id: number; targetId: number },
+  f: { id: number; targetType: string; targetId: number },
   providers: MetadataProvider[],
   opts: { backlist?: boolean; initialState?: "new" | "seen" } = {},
 ): Promise<CheckResult> {
-  const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
-  if (!s) return { found: 0, unavailable: [] };
-  const authors = seriesAuthors(db, s.id);
-  const knownTitles = seriesWorkTitles(db, s.id);
+  // A series follow asks "anything new in this series?" and filters candidates through
+  // isSeriesEntry, which guesses at membership because no provider exposes it. A creator
+  // follow asks "anything new by this person?", which needs no guessing -- so it accepts
+  // everything the shared loop below does not reject for recency or for already being owned.
+  let authors: string[];
+  let knownTitles: string[];
+  let accept: (c: WorkCandidate) => boolean;
+  if (f.targetType === "creator") {
+    const [c] = db.select().from(creator).where(eq(creator.id, f.targetId)).all();
+    if (!c) return { found: 0, unavailable: [] };
+    authors = [c.name];
+    knownTitles = [];
+    accept = () => true;
+  } else {
+    const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
+    if (!s) return { found: 0, unavailable: [] };
+    authors = seriesAuthors(db, s.id);
+    knownTitles = seriesWorkTitles(db, s.id);
+    accept = (c) => isSeriesEntry(c, s, authors, knownTitles);
+  }
   const candidates: WorkCandidate[] = [];
   const unavailable = new UnavailableProviders();
   let attempts = 0;
@@ -113,7 +129,7 @@ async function checkFollow(
     const ref = `${c.provider}|${c.externalId}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
-    if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    if (!accept(c)) continue;
     // The routine sweep asks "did anything NEW come out?", so a book first published
     // before the floor is not enqueued. A backlist pass is a deliberate request for old
     // books and bypasses this. An unknown year fails open, matching ENGLISH_OR_UNKNOWN.
@@ -161,7 +177,7 @@ export async function runReleaseCheck(
   try {
     const active = opts.onlyStale
       ? staleActiveFollows(db)
-      : activeSeriesFollows(db);
+      : activeFollows(db);
     for (const f of active) {
       try {
         const result = await checkFollow(db, f, providers);
@@ -193,14 +209,13 @@ export function lastReleaseCheckAt(db: Db): string | null {
 
 const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
-function activeSeriesFollows(db: Db) {
-  return db.select().from(follow)
-    .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
+function activeFollows(db: Db) {
+  return db.select().from(follow).where(eq(follow.status, "active")).all();
 }
 
 function staleActiveFollows(db: Db) {
   const cutoff = new Date(Date.now() - CHECK_INTERVAL_MS).toISOString();
-  return activeSeriesFollows(db)
+  return activeFollows(db)
     .filter((f) => !f.lastCheckedAt || f.lastCheckedAt < cutoff);
 }
 

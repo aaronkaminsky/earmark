@@ -5,6 +5,7 @@ import { follow, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
 import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
+import { matchKey } from "../app/lib/normalize";
 import { latestNewReleases, newReleaseCount, runReleaseCheck } from "../app/lib/releases.server";
 import type { WorkCandidate } from "../app/providers/types";
 
@@ -95,9 +96,9 @@ test("non-English releases are excluded from the dashboard count and list", () =
   const [f] = db.select().from(follow).all();
   const base = { followId: f.id, provider: "stub", state: "new" as const };
   db.insert(release).values([
-    { ...base, title: "English One", providerRef: "R-EN", language: "en" },
-    { ...base, title: "Unknown Language", providerRef: "R-NULL", language: null },
-    { ...base, title: "Der Wüstenplanet", providerRef: "R-DE", language: "de" },
+    { ...base, title: "English One", providerRef: "R-EN", language: "en", matchKey: matchKey("English One") },
+    { ...base, title: "Unknown Language", providerRef: "R-NULL", language: null, matchKey: matchKey("Unknown Language") },
+    { ...base, title: "Der Wüstenplanet", providerRef: "R-DE", language: "de", matchKey: matchKey("Der Wüstenplanet") },
   ]).run();
 
   // "en" and NULL both count; only the German one is excluded

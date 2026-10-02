@@ -5,6 +5,7 @@ import { getDb } from "../app/db/client.server";
 import { follow, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { matchKey } from "../app/lib/normalize";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -172,12 +173,14 @@ test("add links the surfacing series; add_library does not", async () => {
 
   const [linkRelease] = db.insert(release).values({
     followId: f.id, title: "Heretics of Dune", provider: "stub", providerRef: "HD-1",
+    matchKey: matchKey("Heretics of Dune", "Frank Herbert"),
     rawData: JSON.stringify({
       provider: "stub", externalId: "HD-1", title: "Heretics of Dune", authors: ["Frank Herbert"], isbns: [],
     }),
   }).returning().all();
   const [libraryOnlyRelease] = db.insert(release).values({
     followId: f.id, title: "Chapterhouse Dune", provider: "stub", providerRef: "CD-1",
+    matchKey: matchKey("Chapterhouse Dune", "Frank Herbert"),
     rawData: JSON.stringify({
       provider: "stub", externalId: "CD-1", title: "Chapterhouse Dune", authors: ["Frank Herbert"], isbns: [],
     }),
@@ -255,7 +258,7 @@ test("non-English releases are hidden by default and revealed with ?lang=all", a
   const [f] = db.select().from(follow).where(eq(follow.targetId, seriesId)).all();
   db.insert(release).values({
     followId: f.id, title: "Der Wüstenplanet", provider: "stub",
-    providerRef: "DE-1", language: "de",
+    providerRef: "DE-1", language: "de", matchKey: matchKey("Der Wüstenplanet"),
   }).run();
 
   const { loader } = await import("../app/routes/_app.releases");
@@ -276,8 +279,8 @@ test("actions taken from the show-all view redirect back to ?lang=all", async ()
   const seriesId = seedFollowedDune();
   const [f] = getDb().select().from(follow).where(eq(follow.targetId, seriesId)).all();
   const [r] = getDb().insert(release).values({
-    followId: f.id, title: "Der Wüstenplanet", provider: "stub",
-    providerRef: "DE-2", language: "de",
+    followId: f.id, title: "Der Herr des Wüstenplaneten", provider: "stub",
+    providerRef: "DE-2", language: "de", matchKey: matchKey("Der Herr des Wüstenplaneten"),
   }).returning().all();
 
   const res = await post({ intent: "dismiss_selected", releaseId: String(r.id) }, "http://x/releases?lang=all");

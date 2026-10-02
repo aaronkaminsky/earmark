@@ -278,6 +278,34 @@ test("mergeSeries drops a redundant source release when the target already holds
   expect(snap.movedReleaseIds).toBeNull();
 });
 
+test("mergeSeries drops a redundant source release that collides on match_key despite a different provider", () => {
+  const db = createTestDb();
+  db.insert(series).values({ name: "MK Target" }).run();
+  db.insert(series).values({ name: "MK Source" }).run();
+  const [t] = db.select().from(series).where(eq(series.name, "MK Target")).all();
+  const [s] = db.select().from(series).where(eq(series.name, "MK Source")).all();
+  const [tf] = db.insert(follow).values({ targetType: "series", targetId: t.id }).returning().all();
+  const [sf] = db.insert(follow).values({ targetType: "series", targetId: s.id }).returning().all();
+  // Same book (same match_key), seen through two different providers. The old
+  // (provider, providerRef) collision check would miss this pair entirely and try to
+  // repoint the source row straight into a UNIQUE-constraint collision on (follow_id,
+  // match_key).
+  const [targetRelease] = db.insert(release)
+    .values({ followId: tf.id, title: "Shared Book", provider: "openlibrary", providerRef: "OL-1", matchKey: "shared book|author" })
+    .returning().all();
+  db.insert(release).values({ followId: sf.id, title: "Shared Book", provider: "googlebooks", providerRef: "GB-1", matchKey: "shared book|author" }).run();
+
+  mergeSeries(db, t.id, s.id);
+
+  const releases = db.select().from(release).all();
+  expect(releases).toHaveLength(1);
+  expect(releases[0].id).toBe(targetRelease.id);
+  expect(releases[0].followId).toBe(tf.id);
+
+  const [snap] = db.select().from(seriesMergeUndo).all();
+  expect(snap.movedReleaseIds).toBeNull();
+});
+
 function attachAuthor(db: ReturnType<typeof createTestDb>, workId: number, name: string) {
   db.insert(creator).values({ name }).onConflictDoNothing().run();
   const [c] = db.select().from(creator).where(eq(creator.name, name)).all();

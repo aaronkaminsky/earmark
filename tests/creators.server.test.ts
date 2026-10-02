@@ -366,15 +366,15 @@ test("mergeCreators repoints the colliding source follow's releases instead of d
   // The target already holds this (provider, providerRef) pair — the source's row for it
   // is redundant and must be dropped, not repointed into a UNIQUE-constraint collision.
   db.insert(release).values({
-    followId: targetFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+    followId: targetFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1", matchKey: "shared-book",
   }).run();
   const [collidingSourceRelease] = db.insert(release).values({
-    followId: sourceFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1",
+    followId: sourceFollow.id, title: "Shared Book", provider: "t", providerRef: "shared-1", matchKey: "shared-book",
   }).returning().all();
 
   // The target does NOT have this pair — it must move onto the target's follow.
   const [movingSourceRelease] = db.insert(release).values({
-    followId: sourceFollow.id, title: "Brust-only Book", provider: "t", providerRef: "brust-only-1",
+    followId: sourceFollow.id, title: "Brust-only Book", provider: "t", providerRef: "brust-only-1", matchKey: "brust-only-book",
   }).returning().all();
 
   mergeCreators(db, mignola.id, brust.id);
@@ -383,6 +383,30 @@ test("mergeCreators repoints the colliding source follow's releases instead of d
   expect(allReleases.find((r) => r.id === collidingSourceRelease.id)).toBeUndefined();
   const moved = allReleases.find((r) => r.id === movingSourceRelease.id);
   expect(moved?.followId).toBe(targetFollow.id);
+});
+
+test("mergeCreators drops a source release that collides on match_key despite a different provider", () => {
+  const db = createTestDb();
+  const { mignola, brust } = seed(db);
+  const [targetFollow] = db.insert(follow).values({ targetType: "creator", targetId: mignola.id, status: "active" }).returning().all();
+  const [sourceFollow] = db.insert(follow).values({ targetType: "creator", targetId: brust.id, status: "archived" }).returning().all();
+
+  // Same book (same match_key), seen through two different providers. The old
+  // (provider, providerRef) collision check would miss this pair entirely and try to
+  // repoint the source row straight into a UNIQUE-constraint collision on (follow_id,
+  // match_key).
+  const [targetRelease] = db.insert(release).values({
+    followId: targetFollow.id, title: "Foo", provider: "openlibrary", providerRef: "OL-1", matchKey: "foo|shared author",
+  }).returning().all();
+  const [collidingSourceRelease] = db.insert(release).values({
+    followId: sourceFollow.id, title: "Foo", provider: "googlebooks", providerRef: "GB-1", matchKey: "foo|shared author",
+  }).returning().all();
+
+  mergeCreators(db, mignola.id, brust.id);
+
+  const allReleases = db.select().from(release).all();
+  expect(allReleases.find((r) => r.id === collidingSourceRelease.id)).toBeUndefined();
+  expect(allReleases.find((r) => r.id === targetRelease.id)?.followId).toBe(targetFollow.id);
 });
 
 test("mergeCreators collapses a suppression both creators have rather than colliding", () => {

@@ -77,13 +77,13 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
         deletedFollowLastCheckedAt = sourceFollow.lastCheckedAt;
         const sourceReleases = db.select().from(release)
           .where(eq(release.followId, sourceFollow.id)).all();
-        const targetRefs = new Set(
-          db.select({ provider: release.provider, providerRef: release.providerRef }).from(release)
+        const targetKeys = new Set(
+          db.select({ matchKey: release.matchKey }).from(release)
             .where(eq(release.followId, targetFollow.id)).all()
-            .map((r) => `${r.provider}|${r.providerRef}`),
+            .map((r) => r.matchKey),
         );
         for (const r of sourceReleases) {
-          if (targetRefs.has(`${r.provider}|${r.providerRef}`)) {
+          if (targetKeys.has(r.matchKey)) {
             // The target already holds a row for this exact book (e.g. the two
             // follows share an author): the target's row is the one that
             // continues to exist, so drop the now-redundant source row rather

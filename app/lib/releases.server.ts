@@ -8,6 +8,7 @@ import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catal
 import { getSeriesFollow, setSeriesFollowStatus } from "./follows.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
+import { recencyFloor } from "./recency";
 
 export type ReleaseCheckStats = {
   checked: number; found: number; failures: number; degraded: number;
@@ -113,6 +114,19 @@ async function checkFollow(
     if (seen.has(ref)) continue;
     seen.add(ref);
     if (!isSeriesEntry(c, s, authors, knownTitles)) continue;
+    // The routine sweep asks "did anything NEW come out?", so a book first published
+    // before the floor is not enqueued. A backlist pass is a deliberate request for old
+    // books and bypasses this. An unknown year fails open, matching ENGLISH_OR_UNKNOWN.
+    //
+    // This MUST run before the seenTitles claim below. Providers are swept in a fixed
+    // order and every candidate from the first is evaluated before any from the second,
+    // so if one provider under-dates a title the other dates correctly, checking recency
+    // later would let the stale copy burn the title slot and silently drop the genuinely
+    // new edition -- the exact loss this guard exists to prevent.
+    if (!opts.backlist) {
+      const year = c.firstPublicationYear;
+      if (year !== undefined && year !== null && year < recencyFloor()) continue;
+    }
     const titleKey = normalizeSeriesName(stripParentheticals(c.title));
     if (seenTitles.has(titleKey)) continue;
     seenTitles.add(titleKey);
@@ -124,6 +138,8 @@ async function checkFollow(
       title: c.title,
       provider: c.provider,
       providerRef: c.externalId,
+      matchKey: matchKey(c.title, c.authors[0]),
+      origin: opts.backlist ? "backlist" : "sweep",
       publicationDate: c.firstPublicationYear ? String(c.firstPublicationYear) : null,
       language: resolveCandidateLanguage(c),
       rawData: JSON.stringify(c),

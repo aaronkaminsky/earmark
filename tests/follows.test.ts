@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { follow, followSuppression, series } from "../app/db/schema";
+import { creator, follow, followSuppression, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
-  getSeriesFollow, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion,
+  getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus,
+  suggestedFollows, suppressSeriesSuggestion,
 } from "../app/lib/follows.server";
 
 function seed(db: ReturnType<typeof createTestDb>, seriesName: string, readCount: number) {
@@ -66,4 +67,29 @@ test("suggestedFollows skips a suppressed series and suppression is idempotent",
   expect(db.select().from(followSuppression).all()).toHaveLength(1);
   expect(db.select().from(follow).all()).toHaveLength(0);
   expect(big).toBeGreaterThan(0);
+});
+
+test("setCreatorFollowStatus creates then updates one row", () => {
+  const db = createTestDb();
+  const [c] = db.insert(creator).values({ name: "Followed Author" }).returning().all();
+
+  setCreatorFollowStatus(db, c.id, "active");
+  expect(getCreatorFollow(db, c.id)?.status).toBe("active");
+
+  setCreatorFollowStatus(db, c.id, "archived");
+  expect(getCreatorFollow(db, c.id)?.status).toBe("archived");
+  expect(db.select().from(follow).all().filter((f) => f.targetType === "creator")).toHaveLength(1);
+});
+
+test("a creator follow and a series follow with the same numeric id are distinct", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "Shared Id Series" }).returning().all();
+  const [c] = db.insert(creator).values({ name: "Shared Id Creator" }).returning().all();
+  // Both tables autoincrement from 1, so a creator and a series routinely share an id.
+  // follow is keyed (target_type, target_id), and this proves the type half is load-bearing.
+  setSeriesFollowStatus(db, s.id, "active");
+  setCreatorFollowStatus(db, c.id, "archived");
+
+  expect(getSeriesFollow(db, s.id)?.status).toBe("active");
+  expect(getCreatorFollow(db, c.id)?.status).toBe("archived");
 });

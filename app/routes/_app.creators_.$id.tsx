@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.creators_.$id";
 import { Button } from "../components/Button";
@@ -6,16 +7,23 @@ import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
+import { creator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { creatorDetail, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
+import { FOLLOW_STATUSES, getCreatorFollow, setCreatorFollowStatus, type FollowStatus } from "../lib/follows.server";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
-  const detail = creatorDetail(getDb(), Number(params.id));
+  const db = getDb();
+  const id = Number(params.id);
+  const detail = creatorDetail(db, id);
   if (!detail) throw new Response("creator not found", { status: 404 });
   const url = new URL(request.url);
   const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
-  return { creator: detail, mergeCandidates: creatorsOtherThan(getDb(), Number(params.id), mergeQ), mergeQ };
+  return {
+    creator: detail, mergeCandidates: creatorsOtherThan(db, id, mergeQ), mergeQ,
+    follow: getCreatorFollow(db, id),
+  };
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -24,6 +32,17 @@ export async function action({ request, params }: Route.ActionArgs) {
   const form = await request.formData();
   const intent = String(form.get("intent"));
   const id = Number(params.id);
+
+  if (intent === "follow") {
+    const status = String(form.get("status"));
+    if (!(FOLLOW_STATUSES as readonly string[]).includes(status)) {
+      throw new Response("bad status", { status: 400 });
+    }
+    const [row] = db.select().from(creator).where(eq(creator.id, id)).all();
+    if (!row) throw new Response("creator not found", { status: 404 });
+    setCreatorFollowStatus(db, id, status as FollowStatus);
+    return redirect(`/creators/${id}`);
+  }
 
   if (intent === "rename") {
     try {
@@ -63,12 +82,32 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function CreatorPage() {
-  const { creator, mergeCandidates, mergeQ } = useLoaderData<typeof loader>();
+  const { creator, mergeCandidates, mergeQ, follow } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader title={creator.name} />
 
       <div className="mb-6 flex flex-wrap gap-3">
+        <Form method="post" className="flex items-center gap-2">
+          <input type="hidden" name="intent" value="follow" />
+          {follow?.status === "active" ? (
+            <>
+              <input type="hidden" name="status" value="archived" />
+              <Button type="submit" variant="secondary">Archive</Button>
+            </>
+          ) : follow ? (
+            <>
+              <input type="hidden" name="status" value="active" />
+              <Button type="submit" variant="secondary">Resume watching</Button>
+            </>
+          ) : (
+            <>
+              <input type="hidden" name="status" value="active" />
+              <Button type="submit">Follow</Button>
+            </>
+          )}
+        </Form>
+
         <Form method="post" className="flex items-center gap-2">
           <input type="hidden" name="intent" value="rename" />
           <Input name="name" defaultValue={creator.name} aria-label="Creator name" />

@@ -87,6 +87,7 @@ test("a creator follow and a series follow with the same numeric id are distinct
   const [c] = db.insert(creator).values({ name: "Shared Id Creator" }).returning().all();
   // Both tables autoincrement from 1, so a creator and a series routinely share an id.
   // follow is keyed (target_type, target_id), and this proves the type half is load-bearing.
+  expect(s.id).toBe(c.id);
   setSeriesFollowStatus(db, s.id, "active");
   setCreatorFollowStatus(db, c.id, "archived");
 
@@ -109,6 +110,13 @@ test("listCreatorFollows returns active creator follows only, by name", () => {
 test("listCreatorFollows does not return series follows", () => {
   const db = createTestDb();
   const [s] = db.insert(series).values({ name: "A Series" }).returning().all();
+  const [c] = db.insert(creator).values({ name: "A Creator" }).returning().all();
+  // Both tables autoincrement from 1, so these ids collide -- which is exactly what makes
+  // the target_type filter load-bearing. Without it, JOIN creator ON c.id = f.target_id
+  // matches this SERIES follow and lists it as an author. Asserting the collision keeps the
+  // test honest: if the ids ever stopped colliding it would fail here rather than silently
+  // going back to proving nothing.
+  expect(s.id).toBe(c.id);
   setSeriesFollowStatus(db, s.id, "active");
 
   expect(listCreatorFollows(db)).toHaveLength(0);

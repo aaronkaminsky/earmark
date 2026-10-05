@@ -337,13 +337,14 @@ export function newReleaseCount(db: Db): number {
 
 export function latestNewReleases(db: Db, limit = 5) {
   return db.$client.prepare(
-    `SELECT r.id, r.title, s.name seriesName
+    `SELECT r.id, r.title, COALESCE(s.name, c.name, '(unknown)') targetName
      FROM release r
-     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
-     JOIN series s ON s.id = f.target_id
+     JOIN follow f ON f.id = r.follow_id
+     LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
+     LEFT JOIN creator c ON f.target_type = 'creator' AND c.id = f.target_id
      WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}
      ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
-  ).all(limit) as { id: number; title: string; seriesName: string }[];
+  ).all(limit) as { id: number; title: string; targetName: string }[];
 }
 
 export type InboxCandidate = {

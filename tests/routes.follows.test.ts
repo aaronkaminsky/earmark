@@ -1,9 +1,9 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { follow, series } from "../app/db/schema";
+import { creator, follow, series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
-import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { setCreatorFollowStatus, setSeriesFollowStatus } from "../app/lib/follows.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -58,4 +58,15 @@ test("app layout loader exposes new-release count", async () => {
   const { loader } = await import("../app/routes/_app");
   const data = await (loader as any)({ request: await authedRequest("http://x/") });
   expect(typeof data.newReleases).toBe("number");
+});
+
+test("the follows page lists creator follows alongside series follows", async () => {
+  const db = getDb();
+  const [c] = db.insert(creator).values({ name: "Listed Author" }).returning().all();
+  setCreatorFollowStatus(db, c.id, "active");
+
+  const { loader } = await import("../app/routes/_app.follows");
+  const def = await (loader as any)({ request: await authedRequest("http://x/follows") });
+
+  expect(def.creatorRows.map((r: any) => r.creatorName)).toContain("Listed Author");
 });

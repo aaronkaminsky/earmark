@@ -3,7 +3,7 @@ import { createTestDb } from "../app/db/client.server";
 import { creator, follow, followSuppression, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import {
-  getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus,
+  getCreatorFollow, getSeriesFollow, listCreatorFollows, setCreatorFollowStatus, setSeriesFollowStatus,
   suggestedFollows, suppressSeriesSuggestion,
 } from "../app/lib/follows.server";
 
@@ -92,4 +92,24 @@ test("a creator follow and a series follow with the same numeric id are distinct
 
   expect(getSeriesFollow(db, s.id)?.status).toBe("active");
   expect(getCreatorFollow(db, c.id)?.status).toBe("archived");
+});
+
+test("listCreatorFollows returns active creator follows only, by name", () => {
+  const db = createTestDb();
+  const [zoe] = db.insert(creator).values({ name: "Zoe Author" }).returning().all();
+  const [amy] = db.insert(creator).values({ name: "Amy Author" }).returning().all();
+  const [gone] = db.insert(creator).values({ name: "Archived Author" }).returning().all();
+  setCreatorFollowStatus(db, zoe.id, "active");
+  setCreatorFollowStatus(db, amy.id, "active");
+  setCreatorFollowStatus(db, gone.id, "archived");
+
+  expect(listCreatorFollows(db).map((r) => r.creatorName)).toEqual(["Amy Author", "Zoe Author"]);
+});
+
+test("listCreatorFollows does not return series follows", () => {
+  const db = createTestDb();
+  const [s] = db.insert(series).values({ name: "A Series" }).returning().all();
+  setSeriesFollowStatus(db, s.id, "active");
+
+  expect(listCreatorFollows(db)).toHaveLength(0);
 });

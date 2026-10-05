@@ -134,3 +134,49 @@ test("merge one creator into another", async ({ page }) => {
 
   await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(0);
 });
+
+test("follow an author, then see their group in the triage inbox", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  // The creators index renders a TABLE, not a list, so reach the row by its link role —
+  // the same way the "browse creators, open one, rename it" spec above already does it.
+  await page.click("nav >> text=Creators");
+  await page.waitForURL(/\/creators/);
+  await page.fill('input[name="q"]', "Brust");
+  await page.click("button:has-text('Search')");
+  const row = page.getByRole("link", { name: "Steven Brust", exact: true });
+  await expect(row).toBeVisible();
+  await row.click();
+  await page.waitForURL(/\/creators\/\d+/);
+  const creatorUrl = page.url();
+
+  try {
+    await page.click("button:has-text('Follow')");
+    await expect(page.locator("button", { hasText: "Archive" })).toBeVisible();
+
+    await page.goto("/follows");
+    await expect(page.locator("li", { hasText: "Steven Brust" })).toBeVisible();
+    await page.click("button:has-text('Check for new releases')");
+    await page.waitForURL(/\/releases/);
+
+    // The group header is the creator's name and links to the creator, not to a series.
+    await expect(page.locator("h2 a", { hasText: "Steven Brust" })).toBeVisible();
+  } finally {
+    // Leave the follow archived so releases.spec.ts, which runs later against the same
+    // shared database, does not inherit an extra active follow and extra inbox groups.
+    try {
+      await page.goto(creatorUrl);
+      await page.click("button:has-text('Archive')");
+    } catch {
+      // Cleanup-only failure must not replace a real assertion error above.
+    }
+  }
+
+  // An archived follow still exists, so the control offers "Resume watching" -- NOT "Follow",
+  // which appears only when no follow row exists at all. Asserting this proves the cleanup
+  // actually archived rather than silently failing.
+  await expect(page.locator("button", { hasText: "Resume watching" })).toBeVisible();
+});

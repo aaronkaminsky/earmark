@@ -218,7 +218,7 @@ export default function Releases() {
       ) : null}
       {groups.map((g) => <GroupBlock key={g.followId} group={g} />)}
       {groups.length === 0 ? (
-        <EmptyState icon={Bell} message="Nothing to triage. Follow some series, then check." className="mt-4" />
+        <EmptyState icon={Bell} message="Nothing to triage. Follow a series or an author, then check." className="mt-4" />
       ) : null}
     </div>
   );

@@ -173,43 +173,86 @@ below.
 
 ## The backlist workspace
 
-Reached from a button on the follow's page — "Find their backlist" on `/creators/:id`, and the
-existing "Find missing books" on `/series/:id`. Both run the deep pass (`backlist: true`) and insert
-with `origin = 'backlist'`, so results never touch the triage inbox.
+**Amended 2026-10-06, before implementation.** This section originally specified a workspace at
+`/follows/:id/backlist` that grouped candidates by the series they appeared to belong to. Measurement
+against the live library killed the grouping, and finding the series page already owned most of the
+machinery moved the workspace. Both changes are recorded below rather than quietly applied.
 
-The workspace is **per follow**, at `/follows/:id/backlist`, and groups candidates by the series they
-appear to belong to — matched against existing series by title prefix and volume-number pattern:
+### Why there is no grouping
 
-```
-Black Hammer (existing series, 6)
-  [x] Black Hammer Vol 3          [read         v]
-  [x] Black Hammer: Age of Doom   [want_to_read v]
-  [Confirm all into Black Hammer]   [Dismiss group]
+Measured 2026-10-06 against `data/app.db`, after accounting for the dedup migration `0010` performs:
 
-Royal City — no series yet (4)
-  [x] Royal City Vol 1            [status v]
-  [Create series 'Royal City' from selected]
+| | |
+|---|---|
+| distinct candidates awaiting triage | 734 |
+| carrying a volume marker, so groupable from the title | **57 (7.8%)** |
+| carrying none, so landing in one flat bucket | **677 (92%)** |
+| groupable *and* matching a series that already exists | 12 |
+| distinct guessed series names | 33, the largest holding 6 |
 
-Standalone / unsorted (9)
-  [ ] The Underwater Welder       [read v]   series [none v]
+The original mockup showed three tidy series groups beside a small "Standalone / unsorted" bucket.
+Reality inverts that: a handful of groups of six and under, beside a bucket of 677. Grouping would
+add machinery that organises 7.8% of the work while the rest lands in a flat list regardless.
 
-[Check all]  [Add selected]  [Dismiss selected]
-```
+The bucket is not junk, which is what makes the heuristic hopeless rather than merely weak. It holds
+real books (*Frogcatchers*, *Blue Remembered Earth*, *Doctor Star & The Kingdom of Lost Tomorrows*),
+foreign editions (*Buffy contre les vampires*, *A tumba abierta*), merchandise (*Revelation Space
+Spaceship Display*), and genuine series entries whose titles do not say so — *Bullet That Missed :
+(the Thursday Murder Club 3)*. This is the same wall the rest of this design hit twice: titles do not
+reliably encode series membership, and no provider exposes it.
 
-Each row carries a library status, following the inbox's established rule that the status applies to
-every action that adds a book, not only to "add to library only". Row and bulk actions reuse the
-inbox's existing add / add-to-series / dismiss paths.
+**Instead: a flat list with a filter box.** Chronological, with a text filter that narrows by title.
+Typing "Black Hammer" and bulk-assigning the matches gets the grouping benefit on demand, driven by
+the reader's knowledge rather than by a heuristic that cannot see what it needs to see.
 
-**This widens an existing type.** `addReleaseToLibrary` takes `AddStatus`, which is
-`want_to_read | in_progress | read` — the three states a *new release* can sensibly have. A backlist
-is retrospective, so it needs `abandoned` and `excluded` as well. The workspace offers the full
-`LIBRARY_STATUSES` vocabulary from `app/lib/library-status.ts`, and `AddStatus` is replaced by
-`LibraryStatus` at that call site rather than a second parallel status type being introduced. The
-inbox keeps offering only the three, the way `SCAN_STATUSES` already narrows the same vocabulary for
-a different context.
+### Where it lives
 
-"Managed" is not a flag. A backlist is finished when its rows are all `added` or `dismissed`, at
-which point the workspace is empty and only recency-bounded candidates arrive, in the inbox.
+**On `/creators/:id`, inline, mirroring what `/series/:id` already does — not a new route.**
+
+The series page already owns this workflow: `seriesCandidates` lists its follow's candidates, the
+`add_candidates` and `dismiss_candidates` intents act on them against a `releaseIdsForSeries`
+allowlist, and "Find missing books" runs the deep pass. What is missing is the creator half. Adding a
+symmetric inline list to the creator page keeps the two pages parallel and leaves the series page's
+behaviour, its e2e coverage, and its cross-series authorization test untouched.
+
+A shared `/follows/:id/backlist` route was considered and rejected: it would either duplicate the
+series page's triage UI or require deleting working, tested UI to avoid the duplication.
+
+### What it does
+
+- **"Find their backlist"** on `/creators/:id` runs the deep pass for that creator — `backlist: true`,
+  `initialState: "seen"` — creating the follow if absent, exactly as `checkSeriesNow` does for a
+  series. Results carry `origin = 'backlist'`.
+- The list shows that creator's `new` and `seen` candidates, newest first, with a title filter.
+- Each row carries a **library status** from the full `LIBRARY_STATUSES` vocabulary, and the status
+  applies to every action that adds the book, not only to "add to library only".
+- **Check-all** toggles the visible rows, so filtering then checking all is the bulk-assign path.
+- Row and bulk actions reuse the inbox's existing intents rather than inventing new ones:
+  `add_library` (into the library, no series), `add_elsewhere` (into the library, then redirect to
+  the work page so its series picker can place it), and dismissal. **There is no inline series
+  dropdown** — `add_elsewhere` already routes series assignment through the work page's picker, which
+  is the established path and the one place that logic should live.
+
+### Backlist rows never reach the triage inbox
+
+`origin` has been written since slice 1 and read by nothing, so a backlist pass currently floods the
+inbox — including the existing "Find missing books" flow. `listInboxCandidates` gains
+`origin = 'sweep'`. This is a behaviour change to the series flow as well as the new creator one, and
+it is the intended one: a deliberate deep pass belongs in the workspace that asked for it, not in the
+queue of things that arrived on their own. No test depends on the current leak.
+
+### Widening a type
+
+`addReleaseToLibrary` takes `AddStatus`, which is `want_to_read | in_progress | read` — the three
+states a *new release* can sensibly have. A backlist is retrospective, so it needs `abandoned` and
+`excluded` too. `AddStatus` is replaced by `LibraryStatus` at that call site rather than a second
+parallel status type being introduced. The inbox keeps offering only the three, the way
+`SCAN_STATUSES` already narrows the same vocabulary for a different context.
+
+### Done is empty
+
+"Managed" is not a flag. A backlist is finished when its rows are all `added` or `dismissed`, at which
+point the list is empty and only recency-bounded candidates arrive, in the inbox.
 
 ## Retiring the existing pile
 

@@ -176,3 +176,38 @@ test("follow an author, see them listed, then archive", async ({ page }) => {
   // which appears only when no follow row exists. This also proves the cleanup actually ran.
   await expect(page.locator("button", { hasText: "Resume watching" })).toBeVisible();
 });
+
+test("pull an author's backlist, filter it, and dismiss a row", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  await page.click("nav >> text=Creators");
+  await page.waitForURL(/\/creators/);
+  await page.fill('input[name="q"]', "Herbert");
+  await page.click("button:has-text('Search')");
+  const row = page.getByRole("link", { name: "Frank Herbert", exact: true });
+  await expect(row).toBeVisible();
+  await row.click();
+  await page.waitForURL(/\/creators\/\d+/);
+
+  await page.click("button:has-text('Find their backlist')");
+  await expect(page.getByRole("button", { name: "Dismiss selected" })).toBeVisible();
+
+  // The filter narrows by title. "God Emperor of Dune" is the one duneBook still unowned by
+  // the time this file runs -- core-loop.spec.ts already added the other three.
+  await page.fill('input[name="backlistQ"]', "god emperor");
+  await page.click("button:has-text('Filter backlist')");
+  const target = page.locator("li", { hasText: "God Emperor of Dune" });
+  await expect(target).toBeVisible();
+
+  await target.locator('input[type="checkbox"]').check();
+  await page.click("button:has-text('Dismiss selected')");
+  await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toHaveCount(0);
+
+  // Still "Resume watching", not "Archive": pulling a backlist deliberately does NOT reactivate
+  // a follow you archived (checkCreatorNow only creates one when absent). If that ever changes,
+  // this assertion is the thing that should notice.
+  await expect(page.locator("button", { hasText: "Resume watching" })).toBeVisible();
+});

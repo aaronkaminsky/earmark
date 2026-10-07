@@ -6,9 +6,10 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import {
-  addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
-  isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, maybeStartBackgroundReleaseCheck, newReleaseCount,
-  releaseIdsForSeries, runReleaseCheck, seriesCandidates,
+  addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkCreatorNow, checkSeriesNow,
+  creatorCandidates, dismissReleases, isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates,
+  maybeStartBackgroundReleaseCheck, newReleaseCount, releaseIdsForCreator, releaseIdsForSeries, runReleaseCheck,
+  seriesCandidates,
 } from "../app/lib/releases.server";
 import { fixtureProvider } from "../app/providers/fixture.server";
 import { ProviderUnavailableError } from "../app/providers/http.server";
@@ -1118,4 +1119,100 @@ test("listInboxCandidates drops no row when a follow's target name is missing", 
   // A LEFT JOIN must be used, not an inner one: a row whose target vanished still needs
   // triaging, and silently hiding it would leave work the user can never see or clear.
   expect(listInboxCandidates(db).map((r) => r.title)).toContain("Orphan Row");
+});
+
+test("checkCreatorNow pulls old books a routine sweep would skip", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "BL-1", title: "A Very Old Standalone",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1998,
+  };
+
+  const result = await checkCreatorNow(db, butcher.id, [stub([old])]);
+
+  expect(result.followCreated).toBe(true);
+  const rows = db.select().from(release).all().filter((r) => r.title === "A Very Old Standalone");
+  expect(rows).toHaveLength(1);
+  expect(rows[0].origin).toBe("backlist");
+  expect(rows[0].state).toBe("seen");
+});
+
+test("checkCreatorNow reuses an existing follow rather than reporting one created", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "BL-2", title: "Another Old One",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 1999,
+  };
+
+  const result = await checkCreatorNow(db, butcher.id, [stub([old])]);
+
+  expect(result.followCreated).toBe(false);
+  expect(db.select().from(follow).all().filter((f) => f.targetType === "creator")).toHaveLength(1);
+});
+
+test("checkCreatorNow throws on an unknown creator", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  await expect(checkCreatorNow(db, 999999, [stub([])])).rejects.toThrow("creator not found");
+});
+
+test("creatorCandidates lists that creator's pending rows, newest first", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  await checkCreatorNow(db, butcher.id, [stub([
+    { provider: "stub", externalId: "BL-3", title: "Older Book", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: 1990 },
+    { provider: "stub", externalId: "BL-4", title: "Newer Book", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: 2005 },
+  ])]);
+
+  expect(creatorCandidates(db, butcher.id).map((c) => c.title)).toEqual(["Newer Book", "Older Book"]);
+});
+
+test("creatorCandidates does not leak another follow's rows", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  // A SERIES candidate for the same author. The creator list must not show it, and a passing
+  // assertion here requires the query to key off the creator follow rather than the author.
+  await checkSeriesNow(db, sid, [stub([
+    { provider: "stub", externalId: "SR-1", title: "Series Side Book", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: 1991 },
+  ])]);
+  await checkCreatorNow(db, butcher.id, [stub([
+    { provider: "stub", externalId: "CR-1", title: "Creator Side Book", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: 1992 },
+  ])]);
+
+  expect(creatorCandidates(db, butcher.id).map((c) => c.title)).toEqual(["Creator Side Book"]);
+  expect(releaseIdsForCreator(db, butcher.id)).toHaveLength(1);
+});
+
+test("the inbox shows sweep rows and hides backlist rows", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const year = new Date().getUTCFullYear();
+  // A routine sweep row, which belongs in the inbox.
+  await runReleaseCheck(db, [stub([
+    { provider: "stub", externalId: "SW-1", title: "Swept In", authors: ["Jim Butcher"],
+      isbns: [], seriesName: "The Dresden Files", firstPublicationYear: year },
+  ])]);
+  // A deliberate deep pass, which belongs only on the page that asked for it.
+  await checkSeriesNow(db, sid, [stub([
+    { provider: "stub", externalId: "BL-5", title: "Pulled Backlist", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: 1995 },
+  ])]);
+
+  const titles = listInboxCandidates(db).map((r) => r.title);
+  expect(titles).toContain("Swept In");
+  expect(titles).not.toContain("Pulled Backlist");
+  // Positive control on the other side: the backlist row exists and is pending, so its absence
+  // from the inbox is the origin filter working rather than the row never having been created.
+  expect(seriesCandidates(db, sid).map((c) => c.title)).toContain("Pulled Backlist");
 });

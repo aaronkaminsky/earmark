@@ -5,7 +5,7 @@ import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
-import { getSeriesFollow, setSeriesFollowStatus } from "./follows.server";
+import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
 import { recencyFloor } from "./recency";
@@ -290,6 +290,29 @@ export async function checkSeriesNow(
   return { ...result, followCreated };
 }
 
+/**
+ * The deliberate deep pass for a creator: everything this person has published, not just what
+ * cleared the recency floor. Mirrors checkSeriesNow, including creating the follow when absent
+ * so "find their backlist" works on a creator you have not followed yet.
+ */
+export async function checkCreatorNow(
+  db: Db,
+  creatorId: number,
+  providers: MetadataProvider[],
+): Promise<CheckResult & { followCreated: boolean }> {
+  const [c] = db.select().from(creator).where(eq(creator.id, creatorId)).all();
+  if (!c) throw new Error("creator not found");
+  let f = getCreatorFollow(db, creatorId);
+  let followCreated = false;
+  if (!f) {
+    setCreatorFollowStatus(db, creatorId, "active");
+    f = getCreatorFollow(db, creatorId)!;
+    followCreated = true;
+  }
+  const result = await checkFollow(db, f, providers, { backlist: true, initialState: "seen" });
+  return { ...result, followCreated };
+}
+
 export function seriesCandidates(db: Db, seriesId: number) {
   return db.$client.prepare(
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state
@@ -305,6 +328,28 @@ export function seriesCandidates(db: Db, seriesId: number) {
 
 export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
   return seriesCandidates(db, seriesId).map((c) => c.id);
+}
+
+/**
+ * A creator follow's pending candidates. Deliberately NOT filtered by origin, mirroring
+ * seriesCandidates: this page shows everything still awaiting a decision for this author,
+ * whether a sweep or a backlist pass found it. The origin filter exists on the inbox side.
+ */
+export function creatorCandidates(db: Db, creatorId: number) {
+  return db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state
+     FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'creator'
+     WHERE f.target_id = ? AND r.state IN ('new', 'seen')
+     ORDER BY r.publication_date IS NULL, r.publication_date DESC, r.title COLLATE NOCASE`,
+  ).all(creatorId) as {
+    id: number; title: string; publicationDate: string | null;
+    provider: string; language: string | null; state: string;
+  }[];
+}
+
+export function releaseIdsForCreator(db: Db, creatorId: number): number[] {
+  return creatorCandidates(db, creatorId).map((c) => c.id);
 }
 
 export function addReleasesToSeries(db: Db, releaseIds: number[]): void {
@@ -359,6 +404,11 @@ export type InboxCandidate = {
  * the table as the record of what was decided, but leave the page — acting on a row is what
  * makes it disappear, which is the difference between an inbox and a log.
  */
+/**
+ * The triage inbox: candidates that arrived on their own and still await a decision. A backlist
+ * pass is a deliberate request made on a follow's own page, so its rows are triaged there and
+ * never here -- that is what origin distinguishes.
+ */
 export function listInboxCandidates(db: Db): InboxCandidate[] {
   return db.$client.prepare(
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
@@ -369,7 +419,7 @@ export function listInboxCandidates(db: Db): InboxCandidate[] {
      JOIN follow f ON f.id = r.follow_id
      LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
      LEFT JOIN creator c ON f.target_type = 'creator' AND c.id = f.target_id
-     WHERE r.state IN ('new','seen')
+     WHERE r.state IN ('new','seen') AND r.origin = 'sweep'
      ORDER BY r.publication_date IS NULL, r.publication_date DESC,
               r.created_at DESC, r.id DESC`,
   ).all() as InboxCandidate[];

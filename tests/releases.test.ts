@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { creator, follow, jobRun, libraryEntry, release, series, seriesWork, workCreator } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
+import { getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "../app/lib/follows.server";
+import { matchKey } from "../app/lib/normalize";
 import {
   addReleaseToLibrary, addReleasesToSeries, AllProvidersFailedError, checkSeriesNow, dismissReleases,
   isReleaseCheckStale, lastReleaseCheckAt, listInboxCandidates, maybeStartBackgroundReleaseCheck, newReleaseCount,
@@ -643,7 +644,7 @@ test("listInboxCandidates returns only actionable rows, with follow and author",
   expect(rows.every((r) => r.state === "new" || r.state === "seen")).toBe(true);
   for (const r of rows) {
     expect(r.followId).toBeGreaterThan(0);
-    expect(r.seriesId).toBe(sid);
+    expect(r.targetId).toBe(sid);
     expect(r.author).toBe("Jim Butcher");
   }
 });
@@ -944,6 +945,125 @@ test("a deleted candidate IS re-enqueued by a later backlist pass", async () => 
   expect(db.select().from(release).all()).toHaveLength(1);
 });
 
+test("a creator follow surfaces a candidate that isSeriesEntry would have rejected", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  // isSeriesEntry rejects this outright on collectionRe, so only the creator branch's
+  // accept-everything predicate can let it through -- which is what makes this test
+  // distinguish the two branches rather than merely prove creator follows are swept.
+  const collection: WorkCandidate = {
+    provider: "stub", externalId: "SA-1", title: "A Butcher Collection",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+
+  await runReleaseCheck(db, [stub([collection])]);
+
+  const creatorFollow = db.select().from(follow).all().find((f) => f.targetType === "creator")!;
+  expect(db.select().from(release).all().filter((r) => r.followId === creatorFollow.id).map((r) => r.title))
+    .toContain("A Butcher Collection");
+});
+
+test("a creator follow is still bounded by the recency floor", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  const old: WorkCandidate = {
+    provider: "stub", externalId: "SA-OLD", title: "An Old Standalone",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: 2019,
+  };
+  // Positive control: only the creator branch can enqueue a collection title, so if that
+  // branch is gone this assertion fails and the test cannot pass by accident.
+  const control: WorkCandidate = {
+    provider: "stub", externalId: "SA-CTL", title: "A Recent Butcher Collection",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+
+  await runReleaseCheck(db, [stub([old, control])]);
+
+  const creatorFollow = db.select().from(follow).all().find((f) => f.targetType === "creator")!;
+  const titles = db.select().from(release).all()
+    .filter((r) => r.followId === creatorFollow.id).map((r) => r.title);
+  expect(titles).toContain("A Recent Butcher Collection");
+  expect(titles).not.toContain("An Old Standalone");
+});
+
+test("a creator follow does not enqueue a book already in the library", async () => {
+  const db = createTestDb();
+  seedDresden(db);  // seeds "Storm Front" and "Fool Moon" as read
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  const owned: WorkCandidate = {
+    provider: "stub", externalId: "SF-AGAIN", title: "Storm Front",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+  // Positive control: only the creator branch can enqueue a collection title, so if that
+  // branch is gone this assertion fails and the test cannot pass by accident.
+  const control: WorkCandidate = {
+    provider: "stub", externalId: "SA-CTL", title: "A Butcher Collection",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+
+  await runReleaseCheck(db, [stub([owned, control])]);
+
+  const creatorFollow = db.select().from(follow).all().find((f) => f.targetType === "creator")!;
+  const titles = db.select().from(release).all()
+    .filter((r) => r.followId === creatorFollow.id).map((r) => r.title);
+  expect(titles).toContain("A Butcher Collection");
+  expect(titles).not.toContain("Storm Front");
+});
+
+test("an archived creator follow is not swept", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "archived");
+  const collection: WorkCandidate = {
+    provider: "stub", externalId: "SA-2", title: "A Butcher Collection",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+
+  // Phase 1: archived -> nothing swept.
+  await runReleaseCheck(db, [stub([collection])]);
+  const creatorFollow = db.select().from(follow).all().find((f) => f.targetType === "creator")!;
+  expect(db.select().from(release).all().filter((r) => r.followId === creatorFollow.id)).toHaveLength(0);
+
+  // Phase 2: the SAME follow, now active, does sweep the same candidate -- which proves
+  // phase 1's emptiness came from the archived status and not from the sweep being broken.
+  setCreatorFollowStatus(db, butcher.id, "active");
+  await runReleaseCheck(db, [stub([collection])]);
+  expect(db.select().from(release).all().filter((r) => r.followId === creatorFollow.id)).toHaveLength(1);
+});
+
+test("a creator follow whose creator was deleted is skipped without throwing", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  db.insert(follow).values({ targetType: "creator", targetId: 999999, status: "active" }).run();
+  const orphanCandidate: WorkCandidate = {
+    provider: "stub", externalId: "SA-3", title: "Orphan Follow Book",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+  // Positive control on the real (non-orphan) creator follow: a run where nothing actually
+  // works -- e.g. the creator branch reverted so every creator follow resolves as a missing
+  // series and returns early -- must not pass merely because the orphan was harmlessly skipped.
+  const control: WorkCandidate = {
+    provider: "stub", externalId: "SA-CTL", title: "A Butcher Collection",
+    authors: ["Jim Butcher"], isbns: [], firstPublicationYear: new Date().getUTCFullYear(),
+  };
+
+  const stats = await runReleaseCheck(db, [stub([orphanCandidate, control])]);
+
+  expect(stats.failures).toBe(0);
+  const creatorFollow = db.select().from(follow).all()
+    .find((f) => f.targetType === "creator" && f.targetId === butcher.id)!;
+  expect(db.select().from(release).all().filter((r) => r.followId === creatorFollow.id).map((r) => r.title))
+    .toContain("A Butcher Collection");
+});
+
 test("sweep rows are marked origin 'sweep' and backlist rows 'backlist'", async () => {
   const db = createTestDb();
   const sid = seedDresden(db);
@@ -961,4 +1081,41 @@ test("sweep rows are marked origin 'sweep' and backlist rows 'backlist'", async 
   const rows = db.select().from(release).all();
   expect(rows.find((r) => r.title === "New One")?.origin).toBe("sweep");
   expect(rows.find((r) => r.title === "Old One")?.origin).toBe("backlist");
+});
+
+test("listInboxCandidates returns both series-headed and creator-headed rows", async () => {
+  const db = createTestDb();
+  const sid = seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  setCreatorFollowStatus(db, butcher.id, "active");
+  const year = new Date().getUTCFullYear();
+
+  await runReleaseCheck(db, [stub([
+    { provider: "stub", externalId: "IN-1", title: "Twelve Months", authors: ["Jim Butcher"],
+      isbns: [], seriesName: "The Dresden Files", firstPublicationYear: year },
+    { provider: "stub", externalId: "IN-2", title: "A Lone Standalone", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: year },
+  ])]);
+
+  const rows = listInboxCandidates(db);
+  const byType = new Map(rows.map((r) => [r.targetType, r]));
+  expect(byType.get("series")?.targetName).toBe("The Dresden Files");
+  expect(byType.get("series")?.targetId).toBe(sid);
+  expect(byType.get("creator")?.targetName).toBe("Jim Butcher");
+  expect(byType.get("creator")?.targetId).toBe(butcher.id);
+});
+
+test("listInboxCandidates drops no row when a follow's target name is missing", () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values({
+    followId: f.id, title: "Orphan Row", provider: "stub", providerRef: "OR-1",
+    matchKey: matchKey("Orphan Row"), state: "new",
+  }).run();
+  db.update(follow).set({ targetId: 999999 }).where(eq(follow.id, f.id)).run();
+
+  // A LEFT JOIN must be used, not an inner one: a row whose target vanished still needs
+  // triaging, and silently hiding it would leave work the user can never see or clear.
+  expect(listInboxCandidates(db).map((r) => r.title)).toContain("Orphan Row");
 });

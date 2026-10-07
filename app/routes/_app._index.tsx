@@ -129,7 +129,7 @@ export default function Library() {
             </h2>
             <ul className="space-y-1.5 text-sm">
               {widgets.releases.latest.map((r) => (
-                <li key={r.id}>{r.title} — <span className="text-gray-500 dark:text-gray-400">{r.seriesName}</span></li>
+                <li key={r.id}>{r.title} — <span className="text-gray-500 dark:text-gray-400">{r.targetName}</span></li>
               ))}
             </ul>
           </Card>

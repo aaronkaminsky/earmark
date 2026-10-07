@@ -21,6 +21,22 @@ export function setSeriesFollowStatus(db: Db, seriesId: number, status: FollowSt
   }
 }
 
+export function getCreatorFollow(db: Db, creatorId: number) {
+  const [row] = db.select().from(follow)
+    .where(and(eq(follow.targetType, "creator"), eq(follow.targetId, creatorId))).all();
+  return row ?? null;
+}
+
+export function setCreatorFollowStatus(db: Db, creatorId: number, status: FollowStatus): void {
+  const existing = getCreatorFollow(db, creatorId);
+  if (existing) {
+    db.update(follow).set({ status, updatedAt: new Date().toISOString() })
+      .where(eq(follow.id, existing.id)).run();
+  } else {
+    db.insert(follow).values({ targetType: "creator", targetId: creatorId, status }).run();
+  }
+}
+
 export function listSeriesFollows(db: Db) {
   return db.$client.prepare(
     `SELECT f.id, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
@@ -28,6 +44,15 @@ export function listSeriesFollows(db: Db) {
      WHERE f.target_type = 'series' AND f.status = 'active'
      ORDER BY s.name`,
   ).all() as { id: number; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
+}
+
+export function listCreatorFollows(db: Db) {
+  return db.$client.prepare(
+    `SELECT f.id, f.last_checked_at lastCheckedAt, c.id creatorId, c.name creatorName
+     FROM follow f JOIN creator c ON c.id = f.target_id
+     WHERE f.target_type = 'creator' AND f.status = 'active'
+     ORDER BY c.name`,
+  ).all() as { id: number; lastCheckedAt: string | null; creatorId: number; creatorName: string }[];
 }
 
 export function suggestedFollows(db: Db, limit = 5) {

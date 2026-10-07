@@ -134,3 +134,45 @@ test("merge one creator into another", async ({ page }) => {
 
   await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(0);
 });
+
+test("follow an author, see them listed, then archive", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  // Frank Herbert exists by now because core-loop.spec.ts imports Dune, and core-loop is the
+  // only spec that runs before this file. Steven Brust is created by series-pickers.spec.ts,
+  // which runs LATER -- hence Herbert, matching the other tests in this file.
+  // Deliberately no "check for new releases" here: a creator follow on Herbert would enqueue
+  // "God Emperor of Dune" under a second group, and releases.spec.ts asserts on exactly one
+  // row with that title. The creator-headed inbox group is covered by the route test instead.
+  await page.click("nav >> text=Creators");
+  await page.waitForURL(/\/creators/);
+  await page.fill('input[name="q"]', "Herbert");
+  await page.click("button:has-text('Search')");
+  const row = page.getByRole("link", { name: "Frank Herbert", exact: true });
+  await expect(row).toBeVisible();
+  await row.click();
+  await page.waitForURL(/\/creators\/\d+/);
+  const creatorUrl = page.url();
+
+  try {
+    await page.click("button:has-text('Follow')");
+    await expect(page.locator("button", { hasText: "Archive" })).toBeVisible();
+
+    await page.goto("/follows");
+    await expect(page.locator("li", { hasText: "Frank Herbert" })).toBeVisible();
+  } finally {
+    try {
+      await page.goto(creatorUrl);
+      await page.click("button:has-text('Archive')");
+    } catch {
+      // Cleanup-only failure must not replace a real assertion error above.
+    }
+  }
+
+  // An archived follow still exists, so the control offers "Resume watching" -- not "Follow",
+  // which appears only when no follow row exists. This also proves the cleanup actually ran.
+  await expect(page.locator("button", { hasText: "Resume watching" })).toBeVisible();
+});

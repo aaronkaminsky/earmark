@@ -8,14 +8,14 @@ import { PageHeader } from "../components/PageHeader";
 import { getDb } from "../db/client.server";
 import { follow } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { FOLLOW_STATUSES, listSeriesFollows, type FollowStatus } from "../lib/follows.server";
+import { FOLLOW_STATUSES, listCreatorFollows, listSeriesFollows, type FollowStatus } from "../lib/follows.server";
 import { lastReleaseCheckAt, runReleaseCheck } from "../lib/releases.server";
 import { getProviders } from "../providers/index.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  return { rows: listSeriesFollows(db), lastCheckedAt: lastReleaseCheckAt(db) };
+  return { rows: listSeriesFollows(db), creatorRows: listCreatorFollows(db), lastCheckedAt: lastReleaseCheckAt(db) };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -40,7 +40,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Follows() {
-  const { rows, lastCheckedAt } = useLoaderData<typeof loader>();
+  const { rows, creatorRows, lastCheckedAt } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
@@ -74,9 +74,33 @@ export default function Follows() {
           </li>
         ))}
       </ul>
-      {rows.length === 0 ? (
+      {creatorRows.length > 0 ? (
         <>
-          <EmptyState icon={Star} message="No active follows. Follow a series from its page." className="mt-4" />
+          <h2 className="mt-6 mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Authors</h2>
+          <ul className="space-y-2">
+            {creatorRows.map((r) => (
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
+              >
+                <span>
+                  <Link to={`/creators/${r.creatorId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.creatorName}</Link>
+                  {r.lastCheckedAt ? <span className="ml-2 text-gray-500 dark:text-gray-400">checked {r.lastCheckedAt.slice(0, 10)}</span> : null}
+                </span>
+                <Form method="post">
+                  <input type="hidden" name="intent" value="status" />
+                  <input type="hidden" name="followId" value={r.id} />
+                  <input type="hidden" name="status" value="archived" />
+                  <Button type="submit" variant="secondary">Archive</Button>
+                </Form>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {rows.length === 0 && creatorRows.length === 0 ? (
+        <>
+          <EmptyState icon={Star} message="No active follows. Follow a series or an author from its page." className="mt-4" />
           <p className="mt-2 text-center text-sm">
             <Link to="/series?follow=archived" className="text-orange-600 hover:underline dark:text-orange-400">
               See archived follows

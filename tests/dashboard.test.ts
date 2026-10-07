@@ -1,10 +1,10 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { follow, release, series } from "../app/db/schema";
+import { creator, follow, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
-import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
+import { setCreatorFollowStatus, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import { latestNewReleases, newReleaseCount, runReleaseCheck } from "../app/lib/releases.server";
 import type { WorkCandidate } from "../app/providers/types";
@@ -114,4 +114,20 @@ test("dashboard dismiss suppresses a suggestion without creating a follow", asyn
 
   expect(suggestedFollows(db).map((s) => s.seriesId)).not.toContain(sid);
   expect(db.select().from(follow).all()).toHaveLength(0);
+});
+
+test("a creator-follow release counts and appears in the dashboard's new-releases list", () => {
+  const db = createTestDb();
+  const [c] = db.insert(creator).values({ name: "Dashboard Author" }).returning().all();
+  setCreatorFollowStatus(db, c.id, "active");
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values({
+    followId: f.id, title: "Authored Thing", provider: "stub", providerRef: "DA-1",
+    matchKey: matchKey("Authored Thing", "Dashboard Author"), state: "new",
+  }).run();
+
+  expect(newReleaseCount(db)).toBe(1);
+  const rows = latestNewReleases(db);
+  expect(rows.map((r) => r.title)).toContain("Authored Thing");
+  expect(rows.find((r) => r.title === "Authored Thing")?.targetName).toBe("Dashboard Author");
 });

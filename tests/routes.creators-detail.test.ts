@@ -1,8 +1,9 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { creator, work, workCreator } from "../app/db/schema";
+import { creator, follow, work, workCreator } from "../app/db/schema";
 import { creatorDetail } from "../app/lib/creators.server";
+import { getCreatorFollow } from "../app/lib/follows.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -150,4 +151,39 @@ test("creator detail loader offers merge candidates and honours mergeQ", async (
     params: { id: String(target.id) },
   });
   expect(filtered.mergeCandidates.rows.map((r: any) => r.name)).toEqual(["Candidate Alpha"]);
+});
+
+test("follow intent follows, archives, and resumes a creator", async () => {
+  const db = getDb();
+  const [c] = db.insert(creator).values({ name: "Button Author" }).returning().all();
+
+  const res = await post(c.id, { intent: "follow", status: "active" });
+  expect(res.status).toBe(302);
+  expect(getCreatorFollow(db, c.id)?.status).toBe("active");
+
+  const { loader } = await import("../app/routes/_app.creators_.$id");
+  const def = await (loader as any)({
+    request: await authedRequest(`http://x/creators/${c.id}`), params: { id: String(c.id) },
+  });
+  expect(def.follow?.status).toBe("active");
+
+  await post(c.id, { intent: "follow", status: "archived" });
+  expect(getCreatorFollow(db, c.id)?.status).toBe("archived");
+
+  await post(c.id, { intent: "follow", status: "active" });
+  expect(getCreatorFollow(db, c.id)?.status).toBe("active");
+  expect(db.select().from(follow).all().filter((f) => f.targetType === "creator")).toHaveLength(1);
+});
+
+test("follow intent rejects a bad status and an unknown creator", async () => {
+  const db = getDb();
+  const [c] = db.insert(creator).values({ name: "Guard Author" }).returning().all();
+
+  let bad: any;
+  try { await post(c.id, { intent: "follow", status: "nonsense" }); } catch (e) { bad = e; }
+  expect(bad.status).toBe(400);
+
+  let notFound: any;
+  try { await post(999999, { intent: "follow", status: "active" }); } catch (e) { notFound = e; }
+  expect(notFound.status).toBe(404);
 });

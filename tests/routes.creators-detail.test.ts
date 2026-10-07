@@ -1,9 +1,10 @@
 import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { creator, follow, work, workCreator } from "../app/db/schema";
+import { creator, follow, release, work, workCreator } from "../app/db/schema";
 import { creatorDetail } from "../app/lib/creators.server";
 import { getCreatorFollow } from "../app/lib/follows.server";
+import { matchKey } from "../app/lib/normalize";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -186,4 +187,101 @@ test("follow intent rejects a bad status and an unknown creator", async () => {
   let notFound: any;
   try { await post(999999, { intent: "follow", status: "active" }); } catch (e) { notFound = e; }
   expect(notFound.status).toBe(404);
+});
+
+test("the loader returns this creator's candidates and the filter it was given", async () => {
+  const db = getDb();
+  const [c] = db.insert(creator).values({ name: "Backlist Author" }).returning().all();
+  const [f] = db.insert(follow).values({
+    targetType: "creator", targetId: c.id, status: "active",
+  }).returning().all();
+  for (const title of ["Alpha Book", "Beta Book"]) {
+    db.insert(release).values({
+      followId: f.id, title, provider: "stub", providerRef: `BK-${title}`,
+      matchKey: matchKey(title, "Backlist Author"), state: "seen", origin: "backlist",
+      rawData: JSON.stringify({
+        provider: "stub", externalId: `BK-${title}`, title,
+        authors: ["Backlist Author"], isbns: [],
+      }),
+    }).run();
+  }
+
+  const { loader } = await import("../app/routes/_app.creators_.$id");
+  const all = await (loader as any)({
+    request: await authedRequest(`http://x/creators/${c.id}`), params: { id: String(c.id) },
+  });
+  expect(all.candidates.map((r: any) => r.title).sort()).toEqual(["Alpha Book", "Beta Book"]);
+
+  const filtered = await (loader as any)({
+    request: await authedRequest(`http://x/creators/${c.id}?backlistQ=alpha`),
+    params: { id: String(c.id) },
+  });
+  expect(filtered.backlistQ).toBe("alpha");
+  expect(filtered.candidates.map((r: any) => r.title)).toEqual(["Alpha Book"]);
+});
+
+test("dismiss_candidates clears selected rows and rejects another creator's id", async () => {
+  const db = getDb();
+  const [mine] = db.insert(creator).values({ name: "Mine Author" }).returning().all();
+  const [theirs] = db.insert(creator).values({ name: "Theirs Author" }).returning().all();
+  const [fm] = db.insert(follow).values({
+    targetType: "creator", targetId: mine.id, status: "active",
+  }).returning().all();
+  const [ft] = db.insert(follow).values({
+    targetType: "creator", targetId: theirs.id, status: "active",
+  }).returning().all();
+  const [rm] = db.insert(release).values({
+    followId: fm.id, title: "Mine Book", provider: "stub", providerRef: "MB-1",
+    matchKey: matchKey("Mine Book", "Mine Author"), state: "seen", origin: "backlist",
+  }).returning().all();
+  const [rt] = db.insert(release).values({
+    followId: ft.id, title: "Theirs Book", provider: "stub", providerRef: "TB-1",
+    matchKey: matchKey("Theirs Book", "Theirs Author"), state: "seen", origin: "backlist",
+  }).returning().all();
+
+  // Acting on your own row works.
+  await post(mine.id, { intent: "dismiss_candidates", releaseId: String(rm.id) });
+  expect(db.select().from(release).all().find((r) => r.id === rm.id)?.state).toBe("dismissed");
+
+  // Acting on someone else's does not, and leaves it untouched.
+  let caught: any;
+  try { await post(mine.id, { intent: "dismiss_candidates", releaseId: String(rt.id) }); } catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+  expect(db.select().from(release).all().find((r) => r.id === rt.id)?.state).toBe("seen");
+});
+
+test("add_backlist adds with a retrospective status and rejects one that is not a status", async () => {
+  const db = getDb();
+  const [c] = db.insert(creator).values({ name: "Adder Author" }).returning().all();
+  const [f] = db.insert(follow).values({
+    targetType: "creator", targetId: c.id, status: "active",
+  }).returning().all();
+  const [r] = db.insert(release).values({
+    followId: f.id, title: "Gave Up On This", provider: "stub", providerRef: "GU-1",
+    matchKey: matchKey("Gave Up On This", "Adder Author"), state: "seen", origin: "backlist",
+    rawData: JSON.stringify({
+      provider: "stub", externalId: "GU-1", title: "Gave Up On This",
+      authors: ["Adder Author"], isbns: [],
+    }),
+  }).returning().all();
+  // A second, still-pending release: the "nonsense" attempt below must hit it so the allowlist
+  // check (which would otherwise exclude `r` once it flips to "added") cannot be what produces
+  // the 400 — only the status guard can.
+  const [r2] = db.insert(release).values({
+    followId: f.id, title: "Also Pending", provider: "stub", providerRef: "GU-2",
+    matchKey: matchKey("Also Pending", "Adder Author"), state: "seen", origin: "backlist",
+    rawData: JSON.stringify({
+      provider: "stub", externalId: "GU-2", title: "Also Pending",
+      authors: ["Adder Author"], isbns: [],
+    }),
+  }).returning().all();
+
+  await post(c.id, { intent: "add_backlist", releaseId: String(r.id), status: "abandoned" });
+  const added = db.select().from(release).all().find((x) => x.id === r.id)!;
+  expect(added.state).toBe("added");
+
+  let caught: any;
+  try { await post(c.id, { intent: "add_backlist", releaseId: String(r2.id), status: "nonsense" }); } catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+  expect(db.select().from(release).all().find((x) => x.id === r2.id)?.state).toBe("seen");
 });

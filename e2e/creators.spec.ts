@@ -191,32 +191,23 @@ test("pull an author's backlist, filter it, and dismiss a row", async ({ page })
   await expect(row).toBeVisible();
   await row.click();
   await page.waitForURL(/\/creators\/\d+/);
-  const creatorUrl = page.url();
 
-  try {
-    await page.click("button:has-text('Find their backlist')");
-    await expect(page.getByRole("button", { name: "Dismiss selected" })).toBeVisible();
+  await page.click("button:has-text('Find their backlist')");
+  await expect(page.getByRole("button", { name: "Dismiss selected" })).toBeVisible();
 
-    // The filter narrows by title. "God Emperor of Dune" is the one duneBook still unowned by
-    // the time this file runs -- core-loop.spec.ts already added the other three.
-    await page.fill('input[name="backlistQ"]', "god emperor");
-    await page.click("button:has-text('Filter backlist')");
-    const target = page.locator("li", { hasText: "God Emperor of Dune" });
-    await expect(target).toBeVisible();
+  // The filter narrows by title. "God Emperor of Dune" is the one duneBook still unowned by
+  // the time this file runs -- core-loop.spec.ts already added the other three.
+  await page.fill('input[name="backlistQ"]', "god emperor");
+  await page.click("button:has-text('Filter backlist')");
+  const target = page.locator("li", { hasText: "God Emperor of Dune" });
+  await expect(target).toBeVisible();
 
-    await target.locator('input[type="checkbox"]').check();
-    await page.click("button:has-text('Dismiss selected')");
-    await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toHaveCount(0);
-  } finally {
-    // Leave no active creator follow behind: releases.spec.ts runs later against the same shared
-    // database, and an extra active follow would add groups to the inbox it asserts on.
-    try {
-      await page.goto(creatorUrl);
-      await page.click("button:has-text('Archive')");
-    } catch {
-      // Cleanup-only failure must not replace a real assertion error above.
-    }
-  }
+  await target.locator('input[type="checkbox"]').check();
+  await page.click("button:has-text('Dismiss selected')");
+  await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toHaveCount(0);
 
+  // Still "Resume watching", not "Archive": pulling a backlist deliberately does NOT reactivate
+  // a follow you archived (checkCreatorNow only creates one when absent). If that ever changes,
+  // this assertion is the thing that should notice.
   await expect(page.locator("button", { hasText: "Resume watching" })).toBeVisible();
 });

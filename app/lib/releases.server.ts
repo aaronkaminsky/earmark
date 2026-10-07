@@ -6,6 +6,7 @@ import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
+import type { LibraryStatus } from "./import.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
 import { recencyFloor } from "./recency";
@@ -237,12 +238,10 @@ export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProv
   return true;
 }
 
-export type AddStatus = "want_to_read" | "in_progress" | "read";
-
 export function addReleaseToLibrary(
   db: Db,
   releaseId: number,
-  opts: { status: AddStatus; linkSeries: boolean; preserveExistingStatus?: boolean },
+  opts: { status: LibraryStatus; linkSeries: boolean; preserveExistingStatus?: boolean },
 ): number {
   const [r] = db.select().from(release).where(eq(release.id, releaseId)).all();
   if (!r) throw new Error("release not found");

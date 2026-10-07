@@ -13,7 +13,8 @@ import { isNonEnglish } from "../lib/language";
 import {
   addReleaseToLibrary, dismissReleases, lastReleaseCheckAt, listInboxCandidates, runReleaseCheck,
 } from "../lib/releases.server";
-import type { AddStatus, InboxCandidate } from "../lib/releases.server";
+import type { InboxCandidate } from "../lib/releases.server";
+import type { LibraryStatus } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
 
 type InboxGroup = {
@@ -46,6 +47,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { groups, hiddenCount: foreign.length, showAll, lastCheckedAt: lastReleaseCheckAt(db) };
 }
 
+// Narrower than addReleaseToLibrary accepts: a candidate that just arrived cannot sensibly be
+// "abandoned" or "excluded". The creator backlist offers the full vocabulary, because a backlist
+// is retrospective -- the same way SCAN_STATUSES narrows this vocabulary for a different context.
 const ADD_STATUSES = ["want_to_read", "in_progress", "read"] as const;
 
 export async function action({ request }: Route.ActionArgs) {
@@ -80,7 +84,7 @@ export async function action({ request }: Route.ActionArgs) {
     const linkSeries = intent === "add";
     let workId: number;
     try {
-      workId = addReleaseToLibrary(db, releaseId, { status: status as AddStatus, linkSeries });
+      workId = addReleaseToLibrary(db, releaseId, { status: status as LibraryStatus, linkSeries });
     } catch {
       throw new Response("release not found", { status: 404 });
     }

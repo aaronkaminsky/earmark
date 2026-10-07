@@ -315,3 +315,23 @@ test("the inbox groups a creator follow under the creator's name and links to th
   expect(group.targetName).toBe("Followed Author");
   expect(group.targetId).toBe(c.id);
 });
+
+test("the inbox rejects a status it does not offer, even though the library accepts it", async () => {
+  const seriesId = seedFollowedDune();
+  const db = getDb();
+  const [f] = db.select().from(follow).where(eq(follow.targetId, seriesId)).all();
+  const [r] = db.insert(release).values({
+    followId: f.id, title: "Status Guard Book", provider: "stub", providerRef: "SG-1",
+    matchKey: matchKey("Status Guard Book", "Frank Herbert"), state: "new",
+    rawData: JSON.stringify({
+      provider: "stub", externalId: "SG-1", title: "Status Guard Book",
+      authors: ["Frank Herbert"], isbns: [],
+    }),
+  }).returning().all();
+
+  // "excluded" is a real LibraryStatus and addReleaseToLibrary now accepts it -- but the inbox
+  // deliberately does not offer it, so the route must still refuse.
+  let caught: any;
+  try { await post({ intent: "add_library", releaseId: String(r.id), status: "excluded" }); } catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+});

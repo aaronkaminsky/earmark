@@ -1216,3 +1216,19 @@ test("the inbox shows sweep rows and hides backlist rows", async () => {
   // from the inbox is the origin filter working rather than the row never having been created.
   expect(seriesCandidates(db, sid).map((c) => c.title)).toContain("Pulled Backlist");
 });
+
+test("addReleaseToLibrary accepts the retrospective statuses a backlist needs", async () => {
+  const db = createTestDb();
+  seedDresden(db);
+  const [butcher] = db.select().from(creator).all().filter((c) => c.name === "Jim Butcher");
+  await checkCreatorNow(db, butcher.id, [stub([
+    { provider: "stub", externalId: "AB-1", title: "Abandoned Book", authors: ["Jim Butcher"],
+      isbns: [], firstPublicationYear: 1997 },
+  ])]);
+  const [row] = creatorCandidates(db, butcher.id);
+
+  const workId = addReleaseToLibrary(db, row.id, { status: "abandoned", linkSeries: false });
+
+  expect(db.select().from(libraryEntry).all().find((e) => e.workId === workId)?.status)
+    .toBe("abandoned");
+});

@@ -232,8 +232,37 @@ function isReleaseCheckRunning(db: Db): boolean {
   return !!row;
 }
 
+/**
+ * Minimum gap between background sweeps, whatever their outcome.
+ *
+ * Without this, a follow that can never be checked -- every provider failing, or its target
+ * row deleted -- stays stale for ever, so every dashboard load more than ten minutes after
+ * the last one started another sweep. With `onlyStale: true` that sweep re-checked exactly
+ * the broken follow and nothing else, burning provider quota indefinitely.
+ *
+ * An hour is not a failure backoff: per-follow staleness is seven days, so triggering more
+ * often than hourly buys nothing even when everything is healthy. Deliberately NOT fixed by
+ * stamping `lastCheckedAt` on failure, which would have widened a failing follow's retry gap
+ * from minutes to seven days -- and the routine sweep only asks for each author's newest 25
+ * per provider, so a wider gap risks newly published books falling off the end of that window
+ * before anything sees them.
+ */
+const BACKGROUND_CHECK_COOLDOWN_MS = 60 * 60 * 1000;
+
+function finishedRecently(db: Db): boolean {
+  const cutoff = new Date(Date.now() - BACKGROUND_CHECK_COOLDOWN_MS).toISOString();
+  // Any terminal status counts. A run whose follows all failed is still recorded `done`, and a
+  // run that threw is `failed`; letting either retry immediately reproduces the thrash.
+  const [row] = db.$client.prepare(
+    `SELECT 1 x FROM job_run
+     WHERE type = 'release_check' AND finished_at IS NOT NULL AND finished_at > ?
+     LIMIT 1`,
+  ).all(cutoff) as { x: number }[];
+  return !!row;
+}
+
 export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[]): boolean {
-  if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db)) return false;
+  if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db) || finishedRecently(db)) return false;
   void runReleaseCheck(db, providers, { onlyStale: true }).catch((e) => console.error("release check failed:", e));
   return true;
 }

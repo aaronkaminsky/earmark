@@ -82,6 +82,8 @@ there, and a scan costs single-digit cents.
 - add shortcuts to add a want-to-read book to my san jose public library queue (requires authentication)
 - after adding a book to a series from the Releases page, the page re-draws and moves you to the top instead of keeping your place in the list
 - the Releases page should allow accordian or expand/collapse of the series, as well as a expand all/collapse all button.  It should start all collapsed to it is easier to see the list of series to be cleared
+- for series we should add an icon for followed series that have un-read books, to distinguish from active series where all books are read
+- add a button for an unread book to take me to the sjpl and/or google store page for it (to check out or buy)
 
 
 ## Non-Functional

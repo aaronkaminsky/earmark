@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { Library, ShoppingCart } from "lucide-react";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.works.$id";
 import { Badge } from "../components/Badge";
@@ -159,6 +160,9 @@ export async function action({ request, params }: Route.ActionArgs) {
 export default function WorkPage() {
   const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ } = useLoaderData<typeof loader>();
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
+  // Title plus one creator: enough to disambiguate in a catalogue search without over-
+  // constraining it, and SJPL has no public API so this is a plain keyword query.
+  const borrowQuery = [w.title, creators[0]?.name].filter(Boolean).join(" ");
   return (
     <div>
       <PageHeader title={w.title} />
@@ -223,6 +227,30 @@ export default function WorkPage() {
             </p>
           ))}
           {entry ? <Badge tone={entry.status}>{entry.status}</Badge> : null}
+          {/* Narrower than the series list's unread badge, on purpose: these links help you
+              GET a book, so they show only when you do not have it yet. A book you are
+              part-way through counts as unfinished there but is already in your hands, and a
+              borrow link on it would be noise. */}
+          {!entry || entry.status === "want_to_read" ? (
+            <span className="inline-flex items-center gap-2 pt-1">
+              <a
+                href={`https://sjpl.bibliocommons.com/v2/search?query=${encodeURIComponent(borrowQuery)}&searchType=keyword`}
+                target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-orange-600 dark:text-gray-400 dark:hover:text-orange-400"
+                aria-label={`Find ${w.title} in the San Jose Public Library catalogue`}
+              >
+                <Library className="h-3.5 w-3.5" aria-hidden="true" /> Borrow
+              </a>
+              <a
+                href={`https://www.google.com/search?tbm=bks&q=${encodeURIComponent(borrowQuery)}`}
+                target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-orange-600 dark:text-gray-400 dark:hover:text-orange-400"
+                aria-label={`Find ${w.title} on Google Books`}
+              >
+                <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" /> Buy
+              </a>
+            </span>
+          ) : null}
           <Form method="get" className="flex flex-wrap items-center gap-2 pt-1">
             <Input
               name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"

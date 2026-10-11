@@ -9,6 +9,23 @@ function likeContains(term: string): string {
   return `%${term.replace(/[\\%_]/g, "\\$&")}%`;
 }
 
+/**
+ * How many of a series' works are still unfinished — no library entry at all, or one marked
+ * `want_to_read` or `in_progress`.
+ *
+ * Deliberately WIDER than `seriesProgress`'s `nextUnreadWorkId`, which stops at the first work
+ * that is unentered or `want_to_read` and so ignores `in_progress`. The two answer different
+ * questions: that one is "what do I read next", this one is "how much of this is left", and a
+ * book you are part-way through is still left. `abandoned` and `excluded` are excluded from
+ * both, since neither is ever going to be finished and counting them would keep a series
+ * flagged for ever.
+ *
+ * Counts `sw.work_id` rather than `*` so a series with no works at all comes back as 0, not 1.
+ */
+const UNFINISHED_COUNT =
+  `count(CASE WHEN le.status IS NULL OR le.status IN ('want_to_read', 'in_progress')
+              THEN sw.work_id END)`;
+
 const FOLLOW_STATUS_RANK =
   "CASE f.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END";
 
@@ -357,14 +374,19 @@ export function listAllSeries(
   }[opts.sort ?? "name"] ?? "s.name COLLATE NOCASE";
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   return db.$client.prepare(
-    `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus
+    `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus,
+            ${UNFINISHED_COUNT} unreadCount
      FROM series s
      LEFT JOIN series_work sw ON sw.series_id = s.id
+     LEFT JOIN library_entry le ON le.work_id = sw.work_id
      LEFT JOIN follow f ON f.target_type = 'series' AND f.target_id = s.id
      WHERE 1=1 ${qFilter} ${followFilter}
      GROUP BY s.id
      ORDER BY ${sortCol} ${dir}, s.name COLLATE NOCASE`,
-  ).all(...params) as { id: number; name: string; mediaType: string; workCount: number; followStatus: string | null }[];
+  ).all(...params) as {
+    id: number; name: string; mediaType: string; workCount: number;
+    followStatus: string | null; unreadCount: number;
+  }[];
 }
 
 export function mergeDuplicateSeries(db: Db): number {

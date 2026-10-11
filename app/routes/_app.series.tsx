@@ -90,6 +90,12 @@ export default function SeriesList() {
                   <td className="px-4 py-2 tabular-nums">{r.workCount}</td>
                   <td className="px-4 py-2">
                     {r.followStatus ? <Badge tone={r.followStatus}>{r.followStatus}</Badge> : <span className="text-gray-400">not followed</span>}
+                    {/* Only for follows you are actively watching: the question this answers is
+                        "which of the series I am keeping up with still have something left",
+                        so an archived or unfollowed series showing a count would be noise. */}
+                    {r.followStatus === "active" && r.unreadCount > 0 ? (
+                      <> <Badge tone="neutral">{r.unreadCount} unread</Badge></>
+                    ) : null}
                   </td>
                 </tr>
               );

@@ -43,3 +43,17 @@ export function fixtureVision(): boolean {
 export function scansDir(): string {
   return process.env.SCANS_DIR || "data/scans";
 }
+
+export function backupDir(): string {
+  return process.env.BACKUP_DIR || "data/backups";
+}
+
+/** Like defaultVisionModel(), a typo here falls back rather than stopping the backup. */
+function retentionCount(name: string, fallback: number): number {
+  const v = process.env[name]?.trim();
+  return v && /^\d+$/.test(v) ? Number(v) : fallback;
+}
+
+export function backupRetention(): { daily: number; monthly: number } {
+  return { daily: retentionCount("BACKUP_KEEP_DAILY", 14), monthly: retentionCount("BACKUP_KEEP_MONTHLY", 12) };
+}

@@ -10,6 +10,9 @@ afterEach(() => {
   delete process.env.VISION_MODEL;
   delete process.env.FIXTURE_VISION;
   delete process.env.SCANS_DIR;
+  delete process.env.BACKUP_DIR;
+  delete process.env.BACKUP_KEEP_DAILY;
+  delete process.env.BACKUP_KEEP_MONTHLY;
 });
 
 test("databasePath defaults to data/app.db", async () => {
@@ -96,4 +99,33 @@ test("scansDir defaults beside the database and honours env", async () => {
   expect(scansDir()).toBe("data/scans");
   process.env.SCANS_DIR = "/tmp/scans";
   expect(scansDir()).toBe("/tmp/scans");
+});
+
+test("backupDir defaults to data/backups and honors env", async () => {
+  const { backupDir } = await import("../app/lib/config.server");
+  expect(backupDir()).toBe("data/backups");
+  process.env.BACKUP_DIR = "/Volumes/x/backups";
+  expect(backupDir()).toBe("/Volumes/x/backups");
+});
+
+test("backupRetention defaults to 14 daily and 12 monthly", async () => {
+  const { backupRetention } = await import("../app/lib/config.server");
+  expect(backupRetention()).toEqual({ daily: 14, monthly: 12 });
+});
+
+test("backupRetention honors env, including 0 to turn a tier off", async () => {
+  process.env.BACKUP_KEEP_DAILY = "7";
+  process.env.BACKUP_KEEP_MONTHLY = "0";
+  const { backupRetention } = await import("../app/lib/config.server");
+  expect(backupRetention()).toEqual({ daily: 7, monthly: 0 });
+});
+
+test("backupRetention falls back per tier on a value that is not a non-negative integer", async () => {
+  const { backupRetention } = await import("../app/lib/config.server");
+  process.env.BACKUP_KEEP_DAILY = "abc";
+  process.env.BACKUP_KEEP_MONTHLY = "-3";
+  expect(backupRetention()).toEqual({ daily: 14, monthly: 12 });
+  process.env.BACKUP_KEEP_DAILY = "2.5";
+  process.env.BACKUP_KEEP_MONTHLY = "";
+  expect(backupRetention()).toEqual({ daily: 14, monthly: 12 });
 });

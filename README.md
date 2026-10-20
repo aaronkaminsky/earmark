@@ -98,6 +98,10 @@ mode: recent writes live in a sibling `app.db-wal` file until they are checkpoin
 
 ### Automatic nightly backups
 
+The automated backup covers the `npm` setup on this Mac. Under Docker the library lives in the
+`appdata` volume (`/data/app.db` inside the container), which the host agent does not see, so back
+it up with `sqlite3 /data/app.db ".backup ..."` inside the container instead.
+
 ```bash
 npm run backup                          # take one now
 scripts/install-backup-agent.sh         # run it daily at 03:00 via launchd
@@ -107,7 +111,8 @@ scripts/install-backup-agent.sh --uninstall
 Each run uses SQLite's online backup API (safe while the app is running), checks the copy with
 `PRAGMA integrity_check` and matching `work` / `library_entry` row counts, and only then gives it
 its final name, `app-YYYYMMDD-HHMMSS.db`. A copy that fails the check is deleted and the run exits
-non-zero. Every run appends one line to `backup.log` in the backup directory.
+non-zero. Each scheduled run appends one line to `backup.log` in the backup directory;
+`npm run backup` prints the same line to the terminal.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -122,6 +127,8 @@ Notes on the launchd agent:
 
 - It always runs from the main checkout, even if you install it from a worktree.
 - `BACKUP_DIR` for the scheduled job is read from `.env`, not your shell.
+- The log path is fixed when the installer runs, so re-run the installer after changing `BACKUP_DIR`
+  in `.env`.
 - It pins the `node` that is on your PATH at install time. Re-run the installer after switching
   node versions.
 - If `BACKUP_DIR` is under `~/Documents`, `~/Desktop` or `~/Downloads`, macOS privacy controls will

@@ -92,19 +92,51 @@ The spec and implementation plan live under `docs/superpowers/`:
 
 ## Backups
 
-The database is a single SQLite file (`DATABASE_PATH`, default
-`data/app.db`; `/data/app.db` inside the Docker volume), but it runs in WAL
-mode: recent writes live in a sibling `data/app.db-wal` file until they are
-checkpointed into the main file. Copying `app.db` on its own can therefore
-silently lose them — the `-wal` file has been observed at several MB.
+The database is a single SQLite file (`DATABASE_PATH`, default `data/app.db`) running in WAL
+mode: recent writes live in a sibling `app.db-wal` file until they are checkpointed. Copying
+`app.db` on its own can therefore silently lose them.
 
-To take a backup you can restore from, either:
+### Automatic nightly backups
 
-- run `sqlite3 data/app.db ".backup 'app-backup.db'"` — safe to run while
-  the app is up, and it writes one complete, self-contained file; or
-- stop the app, run `sqlite3 data/app.db "PRAGMA wal_checkpoint(TRUNCATE);"`
-  to fold the WAL back in, then copy `data/app.db`.
+```bash
+npm run backup                          # take one now
+scripts/install-backup-agent.sh         # run it daily at 03:00 via launchd
+scripts/install-backup-agent.sh --uninstall
+```
 
-`/export` in the app downloads your library as JSON or CSV. That is useful
-for reading your data elsewhere, but it is not a restore path: `/import`
-only accepts SJPL-shaped JSONL, so an export cannot be loaded back in.
+Each run uses SQLite's online backup API (safe while the app is running), checks the copy with
+`PRAGMA integrity_check` and matching `work` / `library_entry` row counts, and only then gives it
+its final name, `app-YYYYMMDD-HHMMSS.db`. A copy that fails the check is deleted and the run exits
+non-zero. Every run appends one line to `backup.log` in the backup directory.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BACKUP_DIR` | `data/backups` | Where snapshots go. Point it at a synced folder (Dropbox, etc.) for an off-machine copy. |
+| `BACKUP_KEEP_DAILY` | `14` | The newest N snapshots are kept. |
+| `BACKUP_KEEP_MONTHLY` | `12` | The earliest snapshot of each of the newest N months is also kept, so damage you notice late can still be undone. |
+
+Pruning only ever deletes files named like `app-YYYYMMDD-HHMMSS.db`; anything else in the
+directory is left alone. launchd runs a missed 03:00 job when the Mac next wakes.
+
+Notes on the launchd agent:
+
+- It always runs from the main checkout, even if you install it from a worktree.
+- It pins the `node` that is on your PATH at install time. Re-run the installer after switching
+  node versions.
+- If `BACKUP_DIR` is under `~/Documents`, `~/Desktop` or `~/Downloads`, macOS privacy controls will
+  block it until that `node` binary is granted access in System Settings → Privacy & Security.
+
+### Restoring
+
+1. Stop the app.
+2. Copy the snapshot over the database: `cp data/backups/app-20261019-030000.db data/app.db`
+3. Delete the stale WAL files: `rm -f data/app.db-wal data/app.db-shm`
+4. Start the app.
+
+### Manual alternative
+
+`sqlite3 data/app.db ".backup 'app-backup.db'"` takes a one-off backup that is just as safe.
+
+`/export` in the app downloads your library as JSON or CSV. That is useful for reading your data
+elsewhere, but it is not a restore path: `/import` only accepts SJPL-shaped JSONL, so an export
+cannot be loaded back in.

@@ -121,6 +121,7 @@ directory is left alone. launchd runs a missed 03:00 job when the Mac next wakes
 Notes on the launchd agent:
 
 - It always runs from the main checkout, even if you install it from a worktree.
+- `BACKUP_DIR` for the scheduled job is read from `.env`, not your shell.
 - It pins the `node` that is on your PATH at install time. Re-run the installer after switching
   node versions.
 - If `BACKUP_DIR` is under `~/Documents`, `~/Desktop` or `~/Downloads`, macOS privacy controls will

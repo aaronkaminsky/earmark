@@ -19,13 +19,32 @@ fi
 REPO="$(cd "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)/.." && pwd -P)"
 # launchd has no user PATH, so pin the node that is current now. better-sqlite3's native module
 # is built for this node, so re-run this script after switching node versions.
-NODE="$(command -v node)" || { echo "node not found on PATH" >&2; exit 1; }
+NODE="$(node -p process.execPath)" || { echo "node not found on PATH" >&2; exit 1; }
 
-# The log goes beside the snapshots. Read BACKUP_DIR the way the script will: env, then .env.
-BACKUP_DIR="${BACKUP_DIR:-}"
-if [[ -z "$BACKUP_DIR" && -f "$REPO/.env" ]]; then
-  BACKUP_DIR="$(sed -n 's/^BACKUP_DIR=\([^#[:space:]]*\).*/\1/p' "$REPO/.env" | tail -1)"
-fi
+# BEGIN read_backup_dir
+# Prints BACKUP_DIR from an .env file: last assignment wins, optional leading `export `,
+# matching quotes taken verbatim, otherwise cut at an inline ` #` comment and trimmed.
+read_backup_dir() {
+  local file=$1 line val
+  [[ -f "$file" ]] || return 0
+  line="$(grep -E '^[[:space:]]*(export[[:space:]]+)?BACKUP_DIR=' "$file" | tail -1)" || true
+  [[ -n "$line" ]] || return 0
+  val="${line#*BACKUP_DIR=}"
+  val="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val" =~ ^\"([^\"]*)\" ]]; then
+    val="${BASH_REMATCH[1]}"
+  elif [[ "$val" =~ ^\'([^\']*)\' ]]; then
+    val="${BASH_REMATCH[1]}"
+  else
+    val="${val%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+  fi
+  printf '%s\n' "$val"
+}
+# END read_backup_dir
+
+# The log goes beside the snapshots. The launchd job has no shell env, so only .env reaches it.
+BACKUP_DIR="$(read_backup_dir "$REPO/.env")"
 BACKUP_DIR="${BACKUP_DIR:-data/backups}"
 [[ "$BACKUP_DIR" == /* ]] || BACKUP_DIR="$REPO/$BACKUP_DIR"
 LOG="$BACKUP_DIR/backup.log"
@@ -66,6 +85,15 @@ fi
 mkdir -p "$BACKUP_DIR" "$(dirname "$PLIST")"
 plist > "$PLIST"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+# bootout can return before removal completes; bootstrapping too early fails with I/O error 5.
+for _ in $(seq 25); do
+  launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break
+  sleep 0.2
+done
+if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+  echo "timed out waiting for $LABEL to unload; try again" >&2
+  exit 1
+fi
 launchctl bootstrap "$DOMAIN" "$PLIST"
 echo "installed $LABEL: daily at 03:00, repo $REPO, log $LOG"
 echo "run one now with: launchctl kickstart $DOMAIN/$LABEL"

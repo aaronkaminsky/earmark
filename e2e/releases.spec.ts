@@ -31,6 +31,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
+  await page.getByRole("button", { name: "Expand all" }).click();
 
   const row = page.locator("li", { hasText: "God Emperor of Dune" });
   await expect(row).toBeVisible();
@@ -71,6 +72,7 @@ test("select all, untick one, dismiss the rest", async ({ page }) => {
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
+  await page.getByRole("button", { name: "Expand all" }).click();
 
   const group = page.locator("section").filter({ has: page.getByRole("link", { name: "Triage Chronicles", exact: true }) });
   // Each row also carries a hidden releaseId field for its own per-row add form, so scope to

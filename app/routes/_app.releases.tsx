@@ -1,5 +1,5 @@
 import { Bell, Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.releases";
 import { Badge } from "../components/Badge";
@@ -21,6 +21,31 @@ type InboxGroup = {
   followId: number; targetType: "series" | "creator"; targetId: number;
   targetName: string; rows: InboxCandidate[];
 };
+
+const OPEN_KEY = "releases:open-groups";
+
+// False until the first client render has hydrated. A Releases mounting during hydration must
+// render exactly what the server did (all collapsed), so it reads storage in an effect; one
+// mounting later -- a client-side Back to this page -- reads it during render, so that
+// <ScrollRestoration> restores against a page whose groups are already open.
+let hydrated = false;
+
+function readOpen(): Set<number> {
+  try {
+    const parsed: unknown = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "[]");
+    return new Set(Array.isArray(parsed) ? parsed.filter((n): n is number => Number.isInteger(n)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeOpen(ids: number[]) {
+  try {
+    sessionStorage.setItem(OPEN_KEY, JSON.stringify(ids));
+  } catch {
+    // Storage unavailable: the page still works, it just forgets which groups were open.
+  }
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -94,7 +119,9 @@ export async function action({ request }: Route.ActionArgs) {
   throw new Response("bad intent", { status: 400 });
 }
 
-function GroupBlock({ group }: { group: InboxGroup }) {
+function GroupBlock({ group, open, onOpenChange }: {
+  group: InboxGroup; open: boolean; onOpenChange: (open: boolean) => void;
+}) {
   const ids = group.rows.map((r) => r.id);
   const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const selected = new Set([...selectedRaw].filter((id) => ids.includes(id)));
@@ -111,86 +138,109 @@ function GroupBlock({ group }: { group: InboxGroup }) {
 
   return (
     <section className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
-        <Link
-          to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
-          className="hover:text-orange-600 dark:hover:text-orange-400"
-        >
-          {group.targetName}
-        </Link>{" "}
-        <span className="font-normal text-gray-500 dark:text-gray-400">({group.rows.length})</span>
-      </h2>
+      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
+        <summary className="mb-2 cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">
+          <h2 className="inline">
+            <Link
+              to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
+              className="hover:text-orange-600 dark:hover:text-orange-400"
+            >
+              {group.targetName}
+            </Link>{" "}
+            <span className="font-normal text-gray-500 dark:text-gray-400">({group.rows.length})</span>
+          </h2>
+        </summary>
 
-      <Form method="post" id={bulkId} className="mb-2 flex flex-wrap items-center gap-3">
-        <input type="hidden" name="intent" value="dismiss_selected" />
-        <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-orange-600"
-            ref={(el) => { if (el) el.indeterminate = checked > 0 && !allChecked; }}
-            checked={allChecked}
-            onChange={() => setSelected(allChecked ? new Set() : new Set(ids))}
-            aria-label={`Select all in ${group.targetName}`}
-          />
-          Select all
-        </label>
-        <Button type="submit" variant="secondary" size="sm" disabled={checked === 0}>
-          {checked ? `Dismiss ${checked} selected` : "Dismiss selected"}
-        </Button>
-      </Form>
+        <Form method="post" id={bulkId} className="mb-2 flex flex-wrap items-center gap-3">
+          <input type="hidden" name="intent" value="dismiss_selected" />
+          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-orange-600"
+              ref={(el) => { if (el) el.indeterminate = checked > 0 && !allChecked; }}
+              checked={allChecked}
+              onChange={() => setSelected(allChecked ? new Set() : new Set(ids))}
+              aria-label={`Select all in ${group.targetName}`}
+            />
+            Select all
+          </label>
+          <Button type="submit" variant="secondary" size="sm" disabled={checked === 0}>
+            {checked ? `Dismiss ${checked} selected` : "Dismiss selected"}
+          </Button>
+        </Form>
 
-      <ul className="space-y-2 text-sm">
-        {group.rows.map((r) => (
-          <li
-            key={r.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
-          >
-            <label className="flex flex-1 items-center gap-2">
-              <input
-                type="checkbox" name="releaseId" value={r.id} form={bulkId}
-                className="h-4 w-4 accent-orange-600"
-                checked={selected.has(r.id)}
-                onChange={() => toggle(r.id)}
-                aria-label={`Select ${r.title}`}
-              />
-              <span>
-                <strong className="font-medium">{r.title}</strong>
-                {r.publicationDate ? ` (${r.publicationDate})` : ""}
-                {r.author ? ` · ${r.author}` : ""}
-                {" · "}{r.provider}
-                {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
-                {" "}
-                <a
-                  href={`https://www.google.com/search?q=${encodeURIComponent(`${r.title} ${r.author ?? ""}`.trim())}`}
-                  target="_blank" rel="noreferrer"
-                  className="text-gray-400 hover:text-orange-600 dark:hover:text-orange-400"
-                  aria-label={`Search the web for ${r.title}`}
-                >
-                  <Search className="inline h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-              </span>
-            </label>
+        <ul className="space-y-2 text-sm">
+          {group.rows.map((r) => (
+            <li
+              key={r.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
+            >
+              <label className="flex flex-1 items-center gap-2">
+                <input
+                  type="checkbox" name="releaseId" value={r.id} form={bulkId}
+                  className="h-4 w-4 accent-orange-600"
+                  checked={selected.has(r.id)}
+                  onChange={() => toggle(r.id)}
+                  aria-label={`Select ${r.title}`}
+                />
+                <span>
+                  <strong className="font-medium">{r.title}</strong>
+                  {r.publicationDate ? ` (${r.publicationDate})` : ""}
+                  {r.author ? ` · ${r.author}` : ""}
+                  {" · "}{r.provider}
+                  {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
+                  {" "}
+                  <a
+                    href={`https://www.google.com/search?q=${encodeURIComponent(`${r.title} ${r.author ?? ""}`.trim())}`}
+                    target="_blank" rel="noreferrer"
+                    className="text-gray-400 hover:text-orange-600 dark:hover:text-orange-400"
+                    aria-label={`Search the web for ${r.title}`}
+                  >
+                    <Search className="inline h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </span>
+              </label>
 
-            <Form method="post" className="flex flex-wrap items-center gap-2">
-              <input type="hidden" name="releaseId" value={r.id} />
-              <Select name="status" defaultValue="want_to_read" aria-label={`Status for ${r.title}`}>
-                <option value="want_to_read">want to read</option>
-                <option value="in_progress">in progress</option>
-                <option value="read">read</option>
-              </Select>
-              <Button type="submit" name="intent" value="add" size="sm">Add to series</Button>
-              <Button type="submit" name="intent" value="add_library" variant="secondary" size="sm">Library only</Button>
-              <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>
-            </Form>
-          </li>
-        ))}
-      </ul>
+              <Form method="post" className="flex flex-wrap items-center gap-2">
+                <input type="hidden" name="releaseId" value={r.id} />
+                <Select name="status" defaultValue="want_to_read" aria-label={`Status for ${r.title}`}>
+                  <option value="want_to_read">want to read</option>
+                  <option value="in_progress">in progress</option>
+                  <option value="read">read</option>
+                </Select>
+                <Button type="submit" name="intent" value="add" size="sm">Add to series</Button>
+                <Button type="submit" name="intent" value="add_library" variant="secondary" size="sm">Library only</Button>
+                <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>
+              </Form>
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }
 
 export default function Releases() {
   const { groups, hiddenCount, showAll, lastCheckedAt } = useLoaderData<typeof loader>();
+  const groupIds = groups.map((g) => g.followId);
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => (hydrated ? readOpen() : new Set()));
+  const [scripted, setScripted] = useState(hydrated);
+  useEffect(() => {
+    if (hydrated) return;
+    hydrated = true;
+    setOpen(readOpen());
+    setScripted(true);
+  }, []);
+  useEffect(() => {
+    if (scripted) writeOpen([...open].filter((id) => groupIds.includes(id)));
+  }, [open, scripted, groupIds.join(",")]);
+  const setGroupOpen = (id: number, isOpen: boolean) => setOpen((prev) => {
+    if (prev.has(id) === isOpen) return prev;
+    const next = new Set(prev);
+    if (isOpen) next.add(id);
+    else next.delete(id);
+    return next;
+  });
   return (
     <div>
       <PageHeader
@@ -220,7 +270,30 @@ export default function Releases() {
           )}
         </p>
       ) : null}
-      {groups.map((g) => <GroupBlock key={g.followId} group={g} />)}
+      {scripted && groups.length > 0 ? (
+        <div className="mb-3 flex gap-2">
+          <Button
+            type="button" variant="secondary" size="sm"
+            disabled={groupIds.every((id) => open.has(id))}
+            onClick={() => setOpen(new Set(groupIds))}
+          >
+            Expand all
+          </Button>
+          <Button
+            type="button" variant="secondary" size="sm"
+            disabled={!groupIds.some((id) => open.has(id))}
+            onClick={() => setOpen(new Set())}
+          >
+            Collapse all
+          </Button>
+        </div>
+      ) : null}
+      {groups.map((g) => (
+        <GroupBlock
+          key={g.followId} group={g}
+          open={open.has(g.followId)} onOpenChange={(isOpen) => setGroupOpen(g.followId, isOpen)}
+        />
+      ))}
       {groups.length === 0 ? (
         <EmptyState icon={Bell} message="Nothing to triage. Follow a series or an author, then check." className="mt-4" />
       ) : null}

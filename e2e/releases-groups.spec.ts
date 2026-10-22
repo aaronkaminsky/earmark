@@ -45,6 +45,7 @@ test.describe.serial("releases groups", () => {
     await page.getByRole("button", { name: "Collapse all" }).click();
     await expect(rows.first()).toBeHidden();
 
+    await expect(page.getByRole("button", { name: "Expand all" })).toBeVisible();
     await toggleShelf(page);
     await expect(rows.first()).toBeVisible();
     await shelfGroup(page).locator("li", { hasText: "Shelf Two" }).getByRole("button", { name: "Library only" }).click();
@@ -57,6 +58,7 @@ test.describe.serial("releases groups", () => {
     await page.goto("/releases");
     const rows = shelfGroup(page).locator("li");
     await expect(rows.first()).toBeHidden();
+    await expect(page.getByRole("button", { name: "Expand all" })).toBeVisible();
     await toggleShelf(page);
     await expect(rows.first()).toBeVisible();
 

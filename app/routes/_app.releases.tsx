@@ -138,7 +138,7 @@ function GroupBlock({ group, open, onOpenChange }: {
 
   return (
     <section className="mb-6">
-      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
+      <details data-follow-id={group.followId} open={open}onToggle={(e) => onOpenChange(e.currentTarget.open)}>
         <summary className="mb-2 cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">
           <h2 className="inline">
             <Link
@@ -228,7 +228,11 @@ export default function Releases() {
   useEffect(() => {
     if (hydrated) return;
     hydrated = true;
-    setOpen(readOpen());
+    // A group opened by a click before hydration is open in the DOM but unknown to state (no
+    // onToggle was attached yet), so adopt it rather than let state and DOM disagree.
+    const adopted = [...document.querySelectorAll<HTMLDetailsElement>("details[data-follow-id][open]")]
+      .map((d) => Number(d.dataset.followId));
+    setOpen(new Set([...readOpen(), ...adopted]));
     setScripted(true);
   }, []);
   useEffect(() => {

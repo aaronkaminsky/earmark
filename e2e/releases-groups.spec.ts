@@ -69,4 +69,24 @@ test.describe.serial("releases groups", () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toBeVisible();
   });
+
+  test("adding a book further down the page keeps the scroll position", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await login(page);
+    await page.goto("/releases");
+    await page.getByRole("button", { name: "Expand all" }).click();
+
+    const rows = shelfGroup(page).locator("li");
+    await expect(rows).toHaveCount(3);
+    const last = rows.last();
+    await last.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(0);
+
+    await last.getByRole("button", { name: "Library only" }).click();
+    await expect(rows).toHaveCount(2);
+    // Not "equal": the page is one row shorter, so the browser may clamp the offset. The bug
+    // being fixed is a jump to 0.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
 });

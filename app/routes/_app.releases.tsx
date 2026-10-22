@@ -138,7 +138,7 @@ function GroupBlock({ group, open, onOpenChange }: {
 
   return (
     <section className="mb-6">
-      <details data-follow-id={group.followId} open={open}onToggle={(e) => onOpenChange(e.currentTarget.open)}>
+      <details data-follow-id={group.followId} open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
         <summary className="mb-2 cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">
           <h2 className="inline">
             <Link
@@ -151,7 +151,7 @@ function GroupBlock({ group, open, onOpenChange }: {
           </h2>
         </summary>
 
-        <Form method="post" id={bulkId} className="mb-2 flex flex-wrap items-center gap-3">
+        <Form method="post" id={bulkId} preventScrollReset className="mb-2 flex flex-wrap items-center gap-3">
           <input type="hidden" name="intent" value="dismiss_selected" />
           <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             <input
@@ -201,7 +201,7 @@ function GroupBlock({ group, open, onOpenChange }: {
                 </span>
               </label>
 
-              <Form method="post" className="flex flex-wrap items-center gap-2">
+              <Form method="post" preventScrollReset className="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="releaseId" value={r.id} />
                 <Select name="status" defaultValue="want_to_read" aria-label={`Status for ${r.title}`}>
                   <option value="want_to_read">want to read</option>

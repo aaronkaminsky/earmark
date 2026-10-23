@@ -139,7 +139,9 @@ function GroupBlock({ group, open, onOpenChange }: {
 
   return (
     <section className="mb-6">
-      <details data-follow-id={group.followId} open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
+      {/* suppressHydrationWarning: a group opened natively before hydration differs in `open`; the
+          adoption effect in Releases reconciles state, so the dev-only warning is noise. */}
+      <details data-follow-id={group.followId} suppressHydrationWarning open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
         <summary className="mb-2 cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">
           <h2 className="inline">
             <Link

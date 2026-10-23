@@ -65,7 +65,8 @@ test.describe.serial("releases groups", () => {
 
     const shelfThree = shelfGroup(page).locator("li", { hasText: "Shelf Three" });
     await shelfThree.scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(0);
     await shelfThree.getByRole("button", { name: "Other series…" }).click();
     await page.waitForURL(/\/works\/\d+/);
     // The book's page opens at the top, not at the Releases page's offset.
@@ -74,6 +75,8 @@ test.describe.serial("releases groups", () => {
     await page.waitForURL(/\/releases$/);
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toBeVisible();
+    // The page has one row fewer than before, so allow for clamping.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before / 2);
   });
 
   test("adding a book further down the page keeps the scroll position", async ({ page }) => {
@@ -93,6 +96,16 @@ test.describe.serial("releases groups", () => {
     await expect(rows).toHaveCount(2);
     // Not "equal": the page is one row shorter, so the browser may clamp the offset. The bug
     // being fixed is a jump to 0.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+    // The bulk-dismiss form keeps the scroll position too.
+    const remaining = await rows.count();
+    const target = rows.last();
+    await target.getByRole("checkbox").check();
+    await target.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await shelfGroup(page).getByRole("button", { name: "Dismiss 1 selected" }).click();
+    await expect(rows).toHaveCount(remaining - 1);
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 });

@@ -31,6 +31,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
+  await expect(page.getByRole("link", { name: "Dune Chronicles", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Expand all" }).click();
 
   const row = page.locator("li", { hasText: "God Emperor of Dune" });
@@ -72,6 +73,7 @@ test("select all, untick one, dismiss the rest", async ({ page }) => {
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
+  await expect(page.getByRole("link", { name: "Triage Chronicles", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Expand all" }).click();
 
   const group = page.locator("section").filter({ has: page.getByRole("link", { name: "Triage Chronicles", exact: true }) });

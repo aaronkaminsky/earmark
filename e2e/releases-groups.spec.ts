@@ -41,6 +41,9 @@ test.describe.serial("releases groups", () => {
     // The series link lives outside <summary> and is reachable while the group is collapsed.
     await expect(shelfGroup(page).locator("summary").getByRole("link")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Open Shelf Saga", exact: true })).toBeVisible();
+    // It precedes <details> in the DOM, so Tab reaches it before an expanded group's rows.
+    expect(await shelfGroup(page).evaluate((section) =>
+      section.firstElementChild?.matches("a") && section.firstElementChild.nextElementSibling?.matches("details"))).toBe(true);
 
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(rows.first()).toBeVisible();

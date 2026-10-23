@@ -139,6 +139,17 @@ function GroupBlock({ group, open, onOpenChange }: {
 
   return (
     <section className="relative mb-6">
+      {/* Outside <summary>: a link inside it is interactive content inside a button, which some
+          screen readers flatten. Positioned on the header row so it is reachable while collapsed,
+          and placed before <details> so Tab reaches it before an expanded group's rows. leading-5
+          matches the text-sm summary's line height so the two sit on one baseline. */}
+      <Link
+        to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
+        aria-label={`Open ${group.targetName}`}
+        className="absolute right-0 top-0 text-xs leading-5 font-medium text-orange-600 hover:underline dark:text-orange-400"
+      >
+        Open →
+      </Link>
       {/* suppressHydrationWarning: a group opened natively before hydration differs in `open`; the
           adoption effect in Releases reconciles state, so the dev-only warning is noise. */}
       <details data-follow-id={group.followId} suppressHydrationWarning open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
@@ -225,15 +236,6 @@ function GroupBlock({ group, open, onOpenChange }: {
           ))}
         </ul>
       </details>
-      {/* Outside <summary>: a link inside it is interactive content inside a button, which some
-          screen readers flatten. Positioned on the header row so it is reachable while collapsed. */}
-      <Link
-        to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
-        aria-label={`Open ${group.targetName}`}
-        className="absolute right-0 top-0 text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
-      >
-        Open →
-      </Link>
     </section>
   );
 }

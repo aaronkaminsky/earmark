@@ -10,9 +10,8 @@ async function login(page: Page) {
 }
 
 const shelfGroup = (page: Page) =>
-  page.locator("section").filter({ has: page.getByRole("link", { name: "Shelf Saga", exact: true }) });
-// Clicking the summary's count, not its link: the link navigates instead of toggling.
-const toggleShelf = (page: Page) => shelfGroup(page).locator("summary").getByText(/^\(\d+\)$/).click();
+  page.locator("section").filter({ has: page.getByRole("link", { name: "Open Shelf Saga", exact: true }) });
+const toggleShelf = (page: Page) => shelfGroup(page).locator("summary").click();
 
 // Serial: the first test imports and follows Shelf Saga; the later ones triage its remaining rows.
 test.describe.serial("releases groups", () => {
@@ -39,6 +38,9 @@ test.describe.serial("releases groups", () => {
     const rows = shelfGroup(page).locator("li");
     await expect(rows).toHaveCount(5);
     await expect(rows.first()).toBeHidden();
+    // The series link lives outside <summary> and is reachable while the group is collapsed.
+    await expect(shelfGroup(page).locator("summary").getByRole("link")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Open Shelf Saga", exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(rows.first()).toBeVisible();

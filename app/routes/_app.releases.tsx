@@ -138,18 +138,13 @@ function GroupBlock({ group, open, onOpenChange }: {
   const bulkId = `bulk-${group.followId}`;
 
   return (
-    <section className="mb-6">
+    <section className="relative mb-6">
       {/* suppressHydrationWarning: a group opened natively before hydration differs in `open`; the
           adoption effect in Releases reconciles state, so the dev-only warning is noise. */}
       <details data-follow-id={group.followId} suppressHydrationWarning open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
-        <summary className="mb-2 cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">
+        <summary className="mb-2 cursor-pointer pr-16 text-sm font-semibold text-gray-900 dark:text-gray-100">
           <h2 className="inline">
-            <Link
-              to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
-              className="hover:text-orange-600 dark:hover:text-orange-400"
-            >
-              {group.targetName}
-            </Link>{" "}
+            {group.targetName}{" "}
             <span className="font-normal text-gray-500 dark:text-gray-400">({group.rows.length})</span>
           </h2>
         </summary>
@@ -230,6 +225,15 @@ function GroupBlock({ group, open, onOpenChange }: {
           ))}
         </ul>
       </details>
+      {/* Outside <summary>: a link inside it is interactive content inside a button, which some
+          screen readers flatten. Positioned on the header row so it is reachable while collapsed. */}
+      <Link
+        to={group.targetType === "creator" ? `/creators/${group.targetId}` : `/series/${group.targetId}`}
+        aria-label={`Open ${group.targetName}`}
+        className="absolute right-0 top-0 text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+      >
+        Open →
+      </Link>
     </section>
   );
 }

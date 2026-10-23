@@ -31,7 +31,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
-  await expect(page.getByRole("link", { name: "Dune Chronicles", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Dune Chronicles", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Expand all" }).click();
 
   const row = page.locator("li", { hasText: "God Emperor of Dune" });
@@ -73,10 +73,10 @@ test("select all, untick one, dismiss the rest", async ({ page }) => {
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
-  await expect(page.getByRole("link", { name: "Triage Chronicles", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Triage Chronicles", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Expand all" }).click();
 
-  const group = page.locator("section").filter({ has: page.getByRole("link", { name: "Triage Chronicles", exact: true }) });
+  const group = page.locator("section").filter({ has: page.getByRole("link", { name: "Open Triage Chronicles", exact: true }) });
   // Each row also carries a hidden releaseId field for its own per-row add form, so scope to
   // the checkbox specifically rather than every input sharing this name.
   const boxes = group.locator('input[type="checkbox"][name="releaseId"]');

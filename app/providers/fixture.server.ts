@@ -24,6 +24,12 @@ const triageBooks: WorkCandidate[] = [
   { provider: "fixture", externalId: "F-TR2", title: "Triage Reckoning", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 2 },
   { provider: "fixture", externalId: "F-TR3", title: "Triage Ascendant", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 3 },
 ];
+// Reserved for e2e/releases-groups.spec.ts: one book is imported and the other five arrive as
+// candidates — enough rows to make a short viewport scroll, independent of other specs' data.
+const shelfBooks: WorkCandidate[] = ["One", "Two", "Three", "Four", "Five", "Six"].map((n, i) => ({
+  provider: "fixture", externalId: `F-SH${i + 1}`, title: `Shelf ${n}`, authors: ["Shelf Testauthor"],
+  isbns: [], seriesName: "Shelf Saga", seriesPosition: i + 1,
+}));
 
 export function fixtureProvider(): MetadataProvider {
   return {
@@ -33,10 +39,13 @@ export function fixtureProvider(): MetadataProvider {
       if (author === "Frank Herbert") return duneBooks;
       if (author === "Steven Brust") return dragaeraBooks;
       if (author === "Triage Testauthor") return triageBooks;
+      if (author === "Shelf Testauthor") return shelfBooks;
       const dragaeraMatch = dragaeraBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (dragaeraMatch) return [dragaeraMatch];
       const triageMatch = triageBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (triageMatch) return [triageMatch];
+      const shelfMatch = shelfBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (shelfMatch) return [shelfMatch];
       return [];
     },
     async lookupByIsbn(isbn) {

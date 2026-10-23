@@ -54,6 +54,7 @@ test.describe.serial("releases groups", () => {
   });
 
   test("an expanded group is still open after Other series… and Back", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
     await login(page);
     await page.goto("/releases");
     const rows = shelfGroup(page).locator("li");
@@ -62,8 +63,13 @@ test.describe.serial("releases groups", () => {
     await toggleShelf(page);
     await expect(rows.first()).toBeVisible();
 
-    await shelfGroup(page).locator("li", { hasText: "Shelf Three" }).getByRole("button", { name: "Other series…" }).click();
+    const shelfThree = shelfGroup(page).locator("li", { hasText: "Shelf Three" });
+    await shelfThree.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await shelfThree.getByRole("button", { name: "Other series…" }).click();
     await page.waitForURL(/\/works\/\d+/);
+    // The book's page opens at the top, not at the Releases page's offset.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await page.goBack();
     await page.waitForURL(/\/releases$/);
     await expect(rows).toHaveCount(3);
@@ -71,7 +77,7 @@ test.describe.serial("releases groups", () => {
   });
 
   test("adding a book further down the page keeps the scroll position", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 400 });
+    await page.setViewportSize({ width: 1280, height: 300 });
     await login(page);
     await page.goto("/releases");
     await page.getByRole("button", { name: "Expand all" }).click();
@@ -81,7 +87,7 @@ test.describe.serial("releases groups", () => {
     const last = rows.last();
     await last.scrollIntoViewIfNeeded();
     const before = await page.evaluate(() => window.scrollY);
-    expect(before).toBeGreaterThan(0);
+    expect(before).toBeGreaterThan(100);
 
     await last.getByRole("button", { name: "Library only" }).click();
     await expect(rows).toHaveCount(2);

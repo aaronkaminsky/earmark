@@ -1,6 +1,6 @@
 import { Bell, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { Form, Link, redirect, useLoaderData, useSubmit } from "react-router";
 import type { Route } from "./+types/_app.releases";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -122,6 +122,7 @@ export async function action({ request }: Route.ActionArgs) {
 function GroupBlock({ group, open, onOpenChange }: {
   group: InboxGroup; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
+  const submit = useSubmit();
   const ids = group.rows.map((r) => r.id);
   const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const selected = new Set([...selectedRaw].filter((id) => ids.includes(id)));
@@ -201,7 +202,18 @@ function GroupBlock({ group, open, onOpenChange }: {
                 </span>
               </label>
 
-              <Form method="post" preventScrollReset className="flex flex-wrap items-center gap-2">
+              <Form
+                method="post"
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                  if (!(submitter instanceof HTMLButtonElement)) return;
+                  e.preventDefault();
+                  // "Other series…" redirects to the book's page, which should open at the top, so
+                  // only the in-page adds keep the scroll position.
+                  submit(submitter, { method: "post", preventScrollReset: submitter.value !== "add_elsewhere" });
+                }}
+              >
                 <input type="hidden" name="releaseId" value={r.id} />
                 <Select name="status" defaultValue="want_to_read" aria-label={`Status for ${r.title}`}>
                   <option value="want_to_read">want to read</option>

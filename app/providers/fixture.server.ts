@@ -1,4 +1,4 @@
-import type { MetadataProvider, WorkCandidate } from "./types";
+import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -30,6 +30,20 @@ const shelfBooks: WorkCandidate[] = ["One", "Two", "Three", "Four", "Five", "Six
   provider: "fixture", externalId: `F-SH${i + 1}`, title: `Shelf ${n}`, authors: ["Shelf Testauthor"],
   isbns: [], seriesName: "Shelf Saga", seriesPosition: i + 1,
 }));
+// Reserved for e2e/hardcover.spec.ts: the only series the fixture series source knows. Book 1 is
+// imported by the spec; books 2-4 must then arrive from the series source, not author search.
+export const CANON_ISBN = "9780000000101";
+export const CANON_SERIES_ID = "9001";
+export const CANON_SLUG = "canon-saga";
+const canonBookOne: WorkCandidate = {
+  provider: "fixture", externalId: "F-CN1", title: "Canon Dawn", authors: ["Canon Testauthor"],
+  isbns: [CANON_ISBN], seriesName: "Canon Saga", seriesPosition: 1,
+};
+const canonMembers: SeriesMember[] = ["Canon Dawn", "Canon Rising", "Canon Fall", "Canon End"].map((title, i) => ({
+  externalId: `HC-CANON-${i + 1}`, title, authors: ["Canon Testauthor"], position: i + 1,
+  releaseDate: null, releaseYear: 2020 + i,
+}));
+const canonMatch = { externalId: CANON_SERIES_ID, name: "Canon Saga", slug: CANON_SLUG };
 
 export function fixtureProvider(): MetadataProvider {
   return {
@@ -46,10 +60,28 @@ export function fixtureProvider(): MetadataProvider {
       if (triageMatch) return [triageMatch];
       const shelfMatch = shelfBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (shelfMatch) return [shelfMatch];
+      if (author === "Canon Testauthor" || title?.toLowerCase() === "canon dawn") return [canonBookOne];
       return [];
     },
     async lookupByIsbn(isbn) {
+      if (isbn === CANON_ISBN) return canonBookOne;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
+    },
+  };
+}
+
+export function fixtureSeriesSource(): SeriesSource {
+  return {
+    name: "fixture",
+    async booksByIsbn(isbns) {
+      return new Map(isbns.filter((i) => i === CANON_ISBN)
+        .map((i) => [i, { bookId: "HC-CANON-1", series: [canonMatch] }]));
+    },
+    async listMembers(seriesId) {
+      return seriesId === CANON_SERIES_ID ? canonMembers : [];
+    },
+    async findSeries(ref) {
+      return ("id" in ref ? String(ref.id) === CANON_SERIES_ID : ref.slug === CANON_SLUG) ? canonMatch : null;
     },
   };
 }

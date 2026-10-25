@@ -13,6 +13,11 @@ const cooldownStrikes = new Map<string, number>();
  * a 429 that exhausted the retry ladder, a 5xx, or a call skipped because the provider is
  * already cooling down. Carries how long it will stay down so callers can say so.
  */
+/** True while the provider is in a failure cooldown (a cache hit can still be served during one). */
+export function isCoolingDown(provider: string): boolean {
+  return (cooldownUntil.get(provider) ?? 0) > Date.now();
+}
+
 export class ProviderUnavailableError extends Error {
   constructor(
     readonly provider: string,

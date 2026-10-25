@@ -1,7 +1,7 @@
 import type { Db } from "../db/client.server";
 import { hardcoverApiToken } from "../lib/config.server";
 import { canonicalMembers } from "../lib/series-match";
-import { cachedPostJson, ProviderAuthError } from "./http.server";
+import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
 import type { IsbnBook, SeriesMatch, SeriesSource } from "./types";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
@@ -38,11 +38,12 @@ async function gql<T>(db: Db, query: string, variables: Record<string, unknown>,
       minIntervalMs: MIN_INTERVAL_MS,
       ttlSeconds,
       rejectBody: (j) => {
-        const errors = (j as { errors?: { message?: string }[] }).errors;
+        const errors = (j as { errors?: { message?: string }[] } | null)?.errors;
         return errors?.length ? errors.map((e) => e.message ?? "unknown error").join("; ") : null;
       },
     }) as { data: T };
-    authRejectedAt = null;
+    // A cache hit is served even during the post-401 cooldown, so it proves nothing about the token.
+    if (!isCoolingDown(PROVIDER)) authRejectedAt = null;
     return json.data;
   } catch (e) {
     if (e instanceof ProviderAuthError) authRejectedAt = Date.now();
@@ -59,33 +60,34 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
       for (const isbn of isbns) {
         const w = isbn.length === 13 ? { isbn_13: { _eq: isbn } } : { isbn_10: { _eq: isbn } };
         // An ISBN's book never changes, and slice 2 re-reads these to find duplicates: 30 days.
-        const data = await gql<{ editions: { book: { id: number; book_series: { series: GqlSeries }[] } | null }[] }>(
+        const data = await gql<{ editions: { book: { id: number; book_series: { series: GqlSeries }[] | null } | null }[] }>(
           db, BOOK_BY_ISBN, { w }, 30 * DAY_S);
         const book = data.editions[0]?.book;
-        if (book) out.set(isbn, { bookId: String(book.id), series: book.book_series.map((b) => toMatch(b.series)) });
+        if (book) out.set(isbn, { bookId: String(book.id), series: (book.book_series ?? []).map((b) => toMatch(b.series)) });
       }
       return out;
     },
 
     async listMembers(seriesId) {
+      if (!Number.isInteger(Number(seriesId))) return [];
       const data = await gql<{ series_by_pk: { book_series: {
         position: number | null;
         book: { id: number; title: string; release_year: number | null; release_date: string | null;
           compilation: boolean | null; users_count: number | null;
-          contributions: { contribution: string | null; author: { name: string } | null }[] };
-      }[] } | null }>(db, SERIES_MEMBERS, { id: Number(seriesId) }, DAY_S);
+          contributions: { contribution: string | null; author: { name: string } | null }[] | null } | null;
+      }[] | null } | null }>(db, SERIES_MEMBERS, { id: Number(seriesId) }, DAY_S);
       if (!data.series_by_pk) return [];
-      return canonicalMembers(data.series_by_pk.book_series.map((bs) => ({
+      return canonicalMembers((data.series_by_pk.book_series ?? []).flatMap((bs) => !bs.book ? [] : [{
         position: bs.position,
         book: {
           id: bs.book.id, title: bs.book.title, releaseYear: bs.book.release_year, releaseDate: bs.book.release_date,
           compilation: !!bs.book.compilation, usersCount: bs.book.users_count ?? 0,
           // contributions also lists translators and illustrators; only authors identify the book.
-          authors: bs.book.contributions
+          authors: (bs.book.contributions ?? [])
             .filter((c) => c.contribution == null || c.contribution === "Author")
             .map((c) => c.author?.name).filter((n): n is string => !!n),
         },
-      })));
+      }]));
     },
 
     async findSeries(ref) {

@@ -17,7 +17,8 @@ test("listMembers maps the GraphQL shape, keeps authors only, and reduces to can
   const fetchMock = vi.fn().mockResolvedValue(ok({ series_by_pk: { id: 1525, name: "TMC", slug: "tmc", book_series: [
     { position: 1, book: { id: 10, title: "The Thursday Murder Club", release_year: 2020, release_date: "2020-09-03",
       compilation: false, users_count: 3384,
-      contributions: [{ contribution: null, author: { name: "Richard Osman" } }] } },
+      contributions: [{ contribution: null, author: { name: "Richard Osman" } },
+        { contribution: "Translator", author: { name: "Some Translator" } }] } },
     { position: 1, book: { id: 11, title: "Morderców tropimy", release_year: 2020, release_date: null, compilation: false,
       users_count: 2, contributions: [{ contribution: "Author", author: { name: "Richard Osman" } },
         { contribution: "Translator", author: { name: "Anna R" } }] } },
@@ -59,10 +60,70 @@ test("a GraphQL error body throws instead of returning partial data", async () =
   await expect(hardcoverSeriesSource(createTestDb()).listMembers("99")).rejects.toThrow("field not found");
 }, 15_000);
 
+const sharedDb = createTestDb();
+
+test("listMembers skips a null book, tolerates null contributions, and ignores a non-numeric id", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(ok({ series_by_pk: { id: 2, book_series: [
+    { position: 1, book: null },
+    { position: 2, book: { id: 20, title: "Solo", release_year: 2021, release_date: null, compilation: false,
+      users_count: 5, contributions: null } },
+  ] } }));
+  vi.stubGlobal("fetch", fetchMock);
+  const src = hardcoverSeriesSource(createTestDb());
+  expect(await src.listMembers("2")).toEqual([{ externalId: "20", title: "Solo", authors: [], position: 2,
+    releaseDate: null, releaseYear: 2021 }]);
+  expect(await src.listMembers("not-a-number")).toEqual([]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+}, 15_000);
+
+test("null book_series on an edition and on a series yields empty results, not a throw", async () => {
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(ok({ editions: [{ book: { id: 6, book_series: null } }] }))
+    .mockResolvedValueOnce(ok({ series_by_pk: { id: 3, book_series: null } })));
+  const src = hardcoverSeriesSource(createTestDb());
+  expect([...(await src.booksByIsbn(["9781984880970"])).values()]).toEqual([{ bookId: "6", series: [] }]);
+  expect(await src.listMembers("3")).toEqual([]);
+}, 15_000);
+
+test("a token already prefixed with Bearer is sent unchanged", async () => {
+  process.env.HARDCOVER_API_TOKEN = "Bearer abc";
+  const fetchMock = vi.fn().mockResolvedValue(ok({ series: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  await hardcoverSeriesSource(createTestDb()).findSeries({ slug: "bearer-check" });
+  expect((fetchMock.mock.calls[0][1] as RequestInit).headers).toMatchObject({ authorization: "Bearer abc" });
+}, 15_000);
+
+test("seed the cache for the later cooldown test", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ series: [{ id: 42, name: "Cached", slug: "cached-slug" }] })));
+  expect(await hardcoverSeriesSource(sharedDb).findSeries({ slug: "cached-slug" }))
+    .toEqual({ externalId: "42", name: "Cached", slug: "cached-slug" });
+}, 15_000);
+
 test("a 401 sets the auth-rejected flag and a success clears it", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("no", { status: 401 })));
   await expect(hardcoverSeriesSource(createTestDb()).listMembers("98")).rejects.toThrow();
   expect(hardcoverAuthRejected()).toBe(true);
+}, 15_000);
+
+test("a cache hit during the cooldown does not clear the auth-rejected flag", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await hardcoverSeriesSource(sharedDb).findSeries({ slug: "cached-slug" }))
+    .toEqual({ externalId: "42", name: "Cached", slug: "cached-slug" });
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(hardcoverAuthRejected()).toBe(true);
+});
+
+test("a real success after the cooldown clears the auth-rejected flag", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.now() + 7 * 3600_000);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ series: [] })));
+    await hardcoverSeriesSource(createTestDb()).findSeries({ slug: "after-cooldown" });
+    expect(hardcoverAuthRejected()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 }, 15_000);
 
 test("getSeriesSource: null without a token, fixture under FIXTURE_PROVIDERS, else hardcover", () => {
@@ -74,4 +135,6 @@ test("getSeriesSource: null without a token, fixture under FIXTURE_PROVIDERS, el
   delete process.env.FIXTURE_PROVIDERS;
   process.env.HARDCOVER_API_TOKEN = "t";
   expect(getSeriesSource(db)?.name).toBe("hardcover");
+  process.env.FIXTURE_PROVIDERS = "1";
+  expect(getSeriesSource(db)?.name).toBe("fixture");
 });

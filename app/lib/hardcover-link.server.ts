@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { externalId, series } from "../db/schema";
 import { ProviderAuthError, ProviderUnavailableError } from "../providers/http.server";
@@ -74,7 +74,9 @@ export async function resolveSeries(db: Db, source: SeriesSource, seriesId: numb
         hardcoverStatus: "matched", hardcoverCheckedAt: checkedAt }
     : { hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
         hardcoverStatus: "unmatched", hardcoverCheckedAt: checkedAt })
-    .where(eq(series.id, seriesId)).run();
+    // A user's Unlink or manual set during the lookup above must win.
+    .where(and(eq(series.id, seriesId), or(isNull(series.hardcoverStatus), inArray(series.hardcoverStatus, ["matched", "unmatched"]))))
+    .run();
 }
 
 export async function setSeriesManually(

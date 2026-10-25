@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
 import { externalId, series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
@@ -93,6 +93,10 @@ test("two library works on the same Hardcover book: the second link is a no-op",
   await resolveSeries(db, source, id);
   const links = db.select().from(externalId).where(eq(externalId.provider, "hardcover")).all();
   expect(links).toHaveLength(1);
+  const first = db.$client.prepare(
+    "SELECT work_id w FROM series_work WHERE series_id = ? ORDER BY position, work_id LIMIT 1").get(id) as { w: number };
+  expect(links[0].entityId).toBe(first.w);
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: "matched", hardcoverSeriesId: 3 });
 });
 
 test("setSeriesManually accepts a URL, sets manual, and links works", async () => {
@@ -111,7 +115,8 @@ test("setSeriesManually reports bad input and unknown series without changing an
   const { source } = stubSource({}, []);
   expect((await setSeriesManually(db, source, id, "https://example.com/x")).error).toMatch(/URL or id/);
   expect((await setSeriesManually(db, source, id, "12345")).error).toMatch(/No Hardcover series/);
-  expect(row(db, id).hardcoverStatus).toBeNull();
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: null, hardcoverSeriesId: null, hardcoverName: null,
+    hardcoverSlug: null, hardcoverCheckedAt: null });
 });
 
 test("clearSeriesMatch resets every column; unlinkSeries clears the match but remembers the choice", () => {
@@ -120,7 +125,8 @@ test("clearSeriesMatch resets every column; unlinkSeries clears the match but re
   db.update(series).set({ hardcoverSeriesId: 1, hardcoverName: "S", hardcoverSlug: "s", hardcoverStatus: "matched",
     hardcoverCheckedAt: "2026-01-01" }).where(eq(series.id, id)).run();
   unlinkSeries(db, id);
-  expect(row(db, id)).toMatchObject({ hardcoverStatus: "unlinked", hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null });
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: "unlinked", hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
+    hardcoverCheckedAt: "2026-01-01" });
   clearSeriesMatch(db, id);
   expect(row(db, id)).toMatchObject({ hardcoverStatus: null, hardcoverCheckedAt: null });
 });
@@ -129,4 +135,72 @@ test("hardcoverErrorMessage distinguishes auth, outage and other failures", () =
   expect(hardcoverErrorMessage(new ProviderAuthError("hardcover", 1, "x"))).toMatch(/rejected the API token/);
   expect(hardcoverErrorMessage(new ProviderUnavailableError("hardcover", 1, "x"))).toMatch(/unavailable/);
   expect(hardcoverErrorMessage(new Error("x"))).toMatch(/failed/);
+});
+
+test("re-matching after clearSeriesMatch looks up every work again, linked or not", async () => {
+  const db = createTestDb();
+  const id = seed(db, "The Dresden Files", [{ title: "Storm Front", isbn: "9780451457813", pos: 1 }]);
+  const { source, isbnCalls } = stubSource({ "9780451457813": { bookId: "B1", series: [dresden] } });
+  await resolveSeries(db, source, id);
+  clearSeriesMatch(db, id);
+  await resolveSeries(db, source, id);
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: "matched", hardcoverSeriesId: 990 });
+  expect(isbnCalls).toEqual(["9780451457813", "9780451457813"]);
+});
+
+test("resolveSeries leaves a manual match alone even when the works vote for a better series", async () => {
+  const db = createTestDb();
+  const id = seed(db, "The Dresden Files", [{ title: "Storm Front", isbn: "9780451457813", pos: 1 }]);
+  const a = { externalId: "5", name: "Other Series", slug: "other" };
+  const manual = stubSource({}, [a]);
+  expect(await setSeriesManually(db, manual.source, id, "5")).toEqual({ error: null });
+  const { source, isbnCalls } = stubSource({ "9780451457813": { bookId: "B1", series: [dresden] } });
+  isbnCalls.length = 0;
+  await resolveSeries(db, source, id);
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: "manual", hardcoverSeriesId: 5 });
+  expect(isbnCalls).toEqual([]);
+});
+
+test("setSeriesManually returns the outage message and changes nothing when findSeries throws", async () => {
+  const db = createTestDb();
+  const id = seed(db, "X Series", [{ title: "X", isbn: "9780000000002", pos: 1 }]);
+  const before = row(db, id);
+  const source: SeriesSource = {
+    name: "down", booksByIsbn: async () => new Map(), listMembers: async () => [],
+    findSeries: async () => { throw new ProviderUnavailableError("hardcover", 1, "x"); },
+  };
+  expect((await setSeriesManually(db, source, id, "12345")).error).toMatch(/unavailable/);
+  expect(row(db, id)).toEqual(before);
+});
+
+test("setSeriesManually keeps the match when linking the works fails", async () => {
+  const db = createTestDb();
+  const id = seed(db, "X Series", [{ title: "X", isbn: "9780000000002", pos: 1 }]);
+  const known = { externalId: "5", name: "Known", slug: "known" };
+  const source: SeriesSource = {
+    name: "flaky", booksByIsbn: async () => { throw new Error("boom"); }, listMembers: async () => [],
+    findSeries: async () => known,
+  };
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(await setSeriesManually(db, source, id, "5")).toEqual({ error: null });
+    expect(spy).toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: "manual", hardcoverSeriesId: 5 });
+});
+
+test("an unlink during resolveSeries' lookup is not overwritten", async () => {
+  const db = createTestDb();
+  const id = seed(db, "The Dresden Files", [{ title: "Storm Front", isbn: "9780451457813", pos: 1 }]);
+  const source: SeriesSource = {
+    name: "racy", listMembers: async () => [], findSeries: async () => null,
+    async booksByIsbn(isbns) {
+      unlinkSeries(db, id);
+      return new Map(isbns.map((i) => [i, { bookId: "B1", series: [dresden] }]));
+    },
+  };
+  await resolveSeries(db, source, id);
+  expect(row(db, id)).toMatchObject({ hardcoverStatus: "unlinked", hardcoverSeriesId: null });
 });

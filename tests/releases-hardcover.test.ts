@@ -1,0 +1,163 @@
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { createTestDb } from "../app/db/client.server";
+import { externalId, release, series, seriesWork } from "../app/db/schema";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
+import { unlinkSeries } from "../app/lib/hardcover-link.server";
+import { addReleaseToLibrary, checkSeriesNow, runReleaseCheck } from "../app/lib/releases.server";
+import { ProviderUnavailableError } from "../app/providers/http.server";
+import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../app/providers/types";
+
+type Db = ReturnType<typeof createTestDb>;
+const SERIES = { externalId: "77", name: "Canon Saga", slug: "canon-saga" };
+const member = (pos: number | null, title: string, year = 2001): SeriesMember =>
+  ({ externalId: `HB${pos ?? title}`, title, authors: ["Canon Author"], position: pos, releaseDate: null, releaseYear: year });
+
+function source(members: SeriesMember[], books: Record<string, string> = {}, opts: { throws?: Error } = {}) {
+  const calls = { isbn: 0, members: 0 };
+  const s: SeriesSource = {
+    name: "stub",
+    async booksByIsbn(isbns) {
+      calls.isbn++;
+      if (opts.throws) throw opts.throws;
+      return new Map(isbns.filter((i) => books[i]).map((i) => [i, { bookId: books[i], series: [SERIES] }]));
+    },
+    async listMembers() { calls.members++; if (opts.throws) throw opts.throws; return members; },
+    async findSeries() { return null; },
+  };
+  return { s, calls };
+}
+
+const authorSearch = (results: WorkCandidate[]): MetadataProvider =>
+  ({ name: "stub", async searchWorks() { return results; }, async lookupByIsbn() { return null; } });
+
+function seed(db: Db, books: { title: string; isbn: string; pos: number | null }[]) {
+  for (const b of books) {
+    const { workId } = ingestCandidate(db, { provider: "t", externalId: b.title, title: b.title, authors: ["Canon Author"],
+      isbns: [b.isbn], seriesName: "Canon Saga", seriesPosition: b.pos ?? undefined });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const id = db.select().from(series).all().find((x) => x.name === "Canon Saga")!.id;
+  setSeriesFollowStatus(db, id, "active");
+  return id;
+}
+const titles = (db: Db) => db.select().from(release).all().map((r) => r.title).sort();
+
+test("a matched series inserts exactly the missing canonical books, with no recency floor", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([member(1, "Canon One"), member(2, "Canon Two", 1999), member(3, "Canon Three")], { "9780000000011": "HB1" });
+  const stats = await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(stats.found).toBe(2);
+  expect(titles(db)).toEqual(["Canon Three", "Canon Two"]);
+  const r = db.select().from(release).all().find((x) => x.title === "Canon Two")!;
+  expect(r).toMatchObject({ provider: "hardcover", providerRef: "HB2", origin: "sweep", state: "new", publicationDate: "1999" });
+  expect(JSON.parse(r.rawData!)).toMatchObject({ provider: "hardcover", externalId: "HB2", seriesPosition: 2 });
+});
+
+test("author search is not consulted for a matched series", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([member(1, "Canon One")], { "9780000000011": "HB1" });
+  const noise: WorkCandidate = { provider: "stub", externalId: "N", title: "Unrelated Novel", authors: ["Canon Author"],
+    isbns: [], firstPublicationYear: new Date().getFullYear() };
+  await runReleaseCheck(db, [authorSearch([noise])], { seriesSource: s });
+  expect(titles(db)).toEqual([]);
+});
+
+test("owned by identity even when the library title differs", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon Vol. 2 Deluxe", isbn: "9780000000022", pos: null }]);
+  const { s } = source([member(2, "Canon Two")], { "9780000000022": "HB2" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual([]);
+});
+
+test("owned by position only through a work with no Hardcover link", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon Volume Three", isbn: "9780000000033", pos: 3 }]); // ISBN unknown to the source
+  const { s } = source([member(3, "Canon Three: The Fall")], {});
+  // Unknown ISBN means no votes: force the match as if set manually.
+  const id = db.select().from(series).all()[0].id;
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: 77, hardcoverName: "Canon Saga", hardcoverSlug: "canon-saga" })
+    .where(eq(series.id, id)).run();
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual([]);
+});
+
+test("a mis-positioned book linked to #4 does not hide a missing #5", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon Four", isbn: "9780000000044", pos: 5 }]);
+  const { s } = source([member(4, "Canon Four"), member(5, "Canon Five")], { "9780000000044": "HB4" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual(["Canon Five"]);
+});
+
+test("a dismissed release stays dismissed across checks", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([member(1, "Canon One"), member(2, "Canon Two")], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  db.update(release).set({ state: "dismissed" }).run();
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(db.select().from(release).all().map((r) => r.state)).toEqual(["dismissed"]);
+});
+
+test("resolves once, then reuses the stored match", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s, calls } = source([member(1, "Canon One")], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(calls.isbn).toBe(1); // second check: every work already linked, so no lookups
+  expect(calls.members).toBe(2);
+});
+
+test("unmatched retries only after 30 days; unlinked never calls the source", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s, calls } = source([], {});
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(db.select().from(series).get()!.hardcoverStatus).toBe("unmatched");
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(calls.isbn).toBe(1);
+  db.update(series).set({ hardcoverCheckedAt: new Date(Date.now() - 31 * 864e5).toISOString() }).run();
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(calls.isbn).toBe(2);
+  unlinkSeries(db, id);
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(calls.isbn).toBe(2);
+});
+
+test("a failing source falls back to author search and reports the outage", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([], {}, { throws: new ProviderUnavailableError("hardcover", 30_000, "down") });
+  const recent: WorkCandidate = { provider: "stub", externalId: "R", title: "Canon Two", authors: ["Canon Author"],
+    isbns: [], firstPublicationYear: new Date().getFullYear() };
+  const result = await checkSeriesNow(db, id, [authorSearch([recent])], s);
+  expect(result.unavailable).toEqual([{ provider: "hardcover", retryAfterMs: 30_000 }]);
+  expect(titles(db)).toEqual(["Canon Two"]);
+});
+
+test("adding a Hardcover release links the new work by identity", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([member(1, "Canon One"), member(2, "Canon Two")], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  const r = db.select().from(release).get()!;
+  const workId = addReleaseToLibrary(db, r.id, { status: "want_to_read", linkSeries: true });
+  expect(db.select().from(externalId).all().some((x) => x.provider === "hardcover" && x.value === "HB2" && x.entityId === workId)).toBe(true);
+  const sw = db.select().from(seriesWork).all().find((x) => x.workId === workId)!;
+  expect(sw.position).toBe(2);
+});
+
+test("checkSeriesNow uses the Hardcover path as a backlist pass", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([member(1, "Canon One"), member(2, "Canon Two")], { "9780000000011": "HB1" });
+  await checkSeriesNow(db, id, [authorSearch([])], s);
+  expect(db.select().from(release).get()).toMatchObject({ title: "Canon Two", origin: "backlist", state: "seen" });
+  expect(getSeriesFollow(db, id)?.lastCheckedAt).not.toBeNull();
+});

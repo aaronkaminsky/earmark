@@ -22,12 +22,12 @@ import {
   lastReleaseCheckAt, latestNewReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
 } from "../lib/releases.server";
 import { searchLibrary } from "../lib/search.server";
-import { getProviders } from "../providers/index.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  maybeStartBackgroundReleaseCheck(db, getProviders(db));
+  maybeStartBackgroundReleaseCheck(db, getProviders(db), getSeriesSource(db));
   const url = new URL(request.url);
   const sortParam = url.searchParams.get("sort");
   const dirParam = url.searchParams.get("dir");

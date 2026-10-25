@@ -21,7 +21,7 @@ import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
-import { getProviders } from "../providers/index.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 import { encodeUnavailable, outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
@@ -151,7 +151,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     const wasFollowed = !!getSeriesFollow(db, seriesId);
     try {
-      const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db));
+      const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db), getSeriesSource(db));
       return backToSeries(seriesId, form, {
         ...(followCreated ? { nowWatching: "1" } : {}),
         ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),

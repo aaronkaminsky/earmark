@@ -78,6 +78,13 @@
       "when": 1790818285665,
       "tag": "0010_foamy_dazzler",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1792970418096,
+      "tag": "0011_hardcover_series",
+      "breakpoints": true
     }
   ]
 }

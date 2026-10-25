@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  canonicalMembers, chooseSeries, parseHardcoverSeriesRef, type RawSeriesEntry,
+  canonicalMembers, chooseSeries, parseHardcoverSeriesRef, seriesSimilarity, type RawSeriesEntry,
 } from "../app/lib/series-match";
 
 let nextId = 1;
@@ -39,6 +39,21 @@ test("a series with no positions at all keeps every non-compilation book, unposi
   expect(out.map((m) => [m.position, m.title])).toEqual([[null, "Jhereg"], [null, "Yendi"]]);
 });
 
+test("in a series with positions, an unpositioned entry is dropped even with many readers", () => {
+  const out = canonicalMembers([e(1, "One", 10), e(2, "Two", 10), e(null, "Stray", 9999)]);
+  expect(out.map((m) => m.title)).toEqual(["One", "Two"]);
+});
+
+test("members come back in position order whatever the input order", () => {
+  const out = canonicalMembers([e(3, "Three", 10), e(1, "One", 10), e(2, "Two", 10)]);
+  expect(out.map((m) => m.position)).toEqual([1, 2, 3]);
+});
+
+test("unpositioned members come back alphabetically whatever the input order", () => {
+  const out = canonicalMembers([e(null, "Yendi", 90), e(null, "Jhereg", 104)]);
+  expect(out.map((m) => m.title)).toEqual(["Jhereg", "Yendi"]);
+});
+
 test("members carry the source's id, authors and dates", () => {
   const [m] = canonicalMembers([{
     position: 4, book: { id: 77, title: "T", releaseYear: 2027, releaseDate: "2027-05-04", compilation: false, usersCount: 5, authors: ["X"] },
@@ -70,6 +85,16 @@ test("chooseSeries: stopwords and short words are ignored", () => {
   expect(chooseSeries("The Silo trilogy", [v("Silo")])?.name).toBe("Silo");
 });
 
+test("seriesSimilarity: a trailing stopword does not lower the overlap", () => {
+  expect(seriesSimilarity("The Silo trilogy", "Silo")).toBe(1);
+  expect(seriesSimilarity("A Thursday Murder Club mystery", "Thursday Murder Club")).toBe(1);
+});
+
+test("chooseSeries: a stopword-only overlap does not outrank a real word overlap", () => {
+  expect(chooseSeries("The Murderbot Diaries", [v("The Diaries", 5), v("Murderbot Series", 1)])?.name)
+    .toBe("Murderbot Series");
+});
+
 test.each([
   ["1525", { id: 1525 }],
   [" 1525 ", { id: 1525 }],
@@ -82,7 +107,7 @@ test.each([
   expect(parseHardcoverSeriesRef(input)).toEqual(expected);
 });
 
-test.each(["", "0", "-5", "https://example.com/series/silo", "https://hardcover.app/books/silo", "Two Words"])(
+test.each(["", "0", "-5", "99999999999999999999", "https://example.com/series/silo", "https://hardcover.app/books/silo", "Two Words"])(
   "parseHardcoverSeriesRef rejects %j", (input) => {
     expect(parseHardcoverSeriesRef(input)).toBeNull();
   },

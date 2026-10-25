@@ -45,6 +45,7 @@ export function canonicalMembers(entries: RawSeriesEntry[]): SeriesMember[] {
       externalId: String(x.book.id), title: x.book.title, authors: x.book.authors,
       position: x.position, releaseDate: x.book.releaseDate, releaseYear: x.book.releaseYear,
     }))
+    // Two null positions give NaN (Infinity - Infinity), which is falsy, so the title decides.
     .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.title.localeCompare(b.title));
 }
 
@@ -86,7 +87,7 @@ export function parseHardcoverSeriesRef(input: string): { id: number } | { slug:
   const s = input.trim();
   if (/^\d+$/.test(s)) {
     const id = Number(s);
-    return id > 0 ? { id } : null;
+    return Number.isSafeInteger(id) && id > 0 ? { id } : null;
   }
   const asUrl = /^(www\.)?hardcover\.app\//i.test(s) ? `https://${s}` : s;
   let url: URL | null = null;

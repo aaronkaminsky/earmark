@@ -13,6 +13,7 @@ afterEach(() => {
   delete process.env.BACKUP_DIR;
   delete process.env.BACKUP_KEEP_DAILY;
   delete process.env.BACKUP_KEEP_MONTHLY;
+  delete process.env.HARDCOVER_API_TOKEN;
 });
 
 test("databasePath defaults to data/app.db", async () => {
@@ -128,4 +129,13 @@ test("backupRetention falls back per tier on a value that is not a non-negative 
   process.env.BACKUP_KEEP_DAILY = "2.5";
   process.env.BACKUP_KEEP_MONTHLY = "";
   expect(backupRetention()).toEqual({ daily: 14, monthly: 12 });
+});
+
+test("hardcoverApiToken reads env and treats empty as unset", async () => {
+  const { hardcoverApiToken } = await import("../app/lib/config.server");
+  expect(hardcoverApiToken()).toBeUndefined();
+  process.env.HARDCOVER_API_TOKEN = "";
+  expect(hardcoverApiToken()).toBeUndefined();
+  process.env.HARDCOVER_API_TOKEN = "tok";
+  expect(hardcoverApiToken()).toBe("tok");
 });

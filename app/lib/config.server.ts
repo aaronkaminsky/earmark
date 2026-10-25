@@ -57,3 +57,7 @@ function retentionCount(name: string, fallback: number): number {
 export function backupRetention(): { daily: number; monthly: number } {
   return { daily: retentionCount("BACKUP_KEEP_DAILY", 14), monthly: retentionCount("BACKUP_KEEP_MONTHLY", 12) };
 }
+
+export function hardcoverApiToken(): string | undefined {
+  return process.env.HARDCOVER_API_TOKEN || undefined;
+}

@@ -18,8 +18,8 @@ GraphQL at `https://api.hardcover.app/v1/graphql`, `authorization: Bearer <token
 ### `app/lib/series-match.ts`: pure, no I/O
 
 - `canonicalMembers(entries: RawSeriesEntry[]): SeriesMember[]`. Builds the canonical book list:
-  - For each whole-number `position`, keep the non-`compilation` book with the highest `users_count`. Translations and box sets share positions and have few readers.
-  - Fractional positions (novellas such as 4.5) are dropped. The library already treats those as optional.
+  - For each exact `position`, keep the non-`compilation` book with the highest `users_count`. Translations and box sets share positions and have few readers.
+  - A canonical book at a **fractional** position (novellas, prequels, short stories such as 4.5 or 0.1) is kept only if it has at least `FRACTIONAL_MIN_READERS = 100` readers. Measured on 2026-10-25 across the 26 followed series: of 84 fractional canonical books, this keeps 33. It keeps every real novel and novella (*Chasm City* 631, the Prefect Dreyfus novels, the Murderbot novellas 663–1,432, *The Slow Regard of Silent Things* 1,871). It drops every split volume (*The Name of the Wind, Book 1/2*, *Chasm City part 1/2*) and nearly every stray translation, which have 0–27 readers. What remains borderline (Reacher and Dresden short stories, the Silo serial parts) is dismissed once, like any unwanted release. Whole-number positions have no minimum.
   - If **no** entry has a position (Dragaera), keep every non-compilation book, with `position: null`.
   - Sorted by position, then title.
 - `chooseSeries(name: string, votes: SeriesVote[]): SeriesVote | null`. `votes` is every series that the library's ISBNs belong to, each with its vote count.
@@ -110,7 +110,8 @@ The loader adds `hardcover: { status, name, id } | null` and `hardcoverAuthRejec
 - `canonicalMembers`:
   - translations at the same position, so the most-read wins;
   - a compilation with the most readers is excluded;
-  - fractional positions dropped;
+  - a fractional position kept at 100 readers and dropped at 99, while a whole-number position with 3 readers is still kept;
+  - two books at the same fractional position (a split volume and the novel), so the most-read wins before the minimum applies;
   - an all-unpositioned series keeps every book.
 - `chooseSeries`:
   - the research cases: Dresden (main beats "Graphic Novels"), The Age of Madness (beats "First Law World"), Runaways (an umbrella with similarity 0 never wins), and Bioforms against "Dogs of War" (null).

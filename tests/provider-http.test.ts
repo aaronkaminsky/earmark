@@ -283,7 +283,7 @@ test("the cooldown skip throws ProviderUnavailableError naming the provider", as
 test("a 404 throws a plain Error and leaves no cooldown", async () => {
   const db = createTestDb();
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("missing", { status: 404 })));
-  const err = await cachedFetchJson(db, "typed-404", "https://x/o1", { minIntervalMs: 0 }).catch((e) => e) as ProviderAuthError;
+  const err = await cachedFetchJson(db, "typed-404", "https://x/o1", { minIntervalMs: 0 }).catch((e) => e);
   expect(err).toBeInstanceOf(Error);
   expect(err).not.toBeInstanceOf(ProviderUnavailableError);
 });
@@ -351,4 +351,22 @@ test("POST retries 429 on the ladder then succeeds", async () => {
   const out = await cachedPostJson(db, "post-429", "https://x/gql", { q: 1 }, { minIntervalMs: 0, retryDelaysMs: [0] });
   expect(out).toEqual({ ok: 1 });
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("concurrent calls to one provider are spaced by minIntervalMs", async () => {
+  const db = createTestDb();
+  const times: number[] = [];
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => {
+    times.push(Date.now());
+    return new Response(JSON.stringify({ ok: 1 }));
+  }));
+  // A warm-up call makes lastCall recent, so both concurrent callers below have to wait.
+  await cachedFetchJson(db, "throttle-race", "https://x/t0", { minIntervalMs: 200 });
+  times.length = 0;
+  await Promise.all([
+    cachedFetchJson(db, "throttle-race", "https://x/t1", { minIntervalMs: 200 }),
+    cachedFetchJson(db, "throttle-race", "https://x/t2", { minIntervalMs: 200 }),
+  ]);
+  expect(times).toHaveLength(2);
+  expect(times[1] - times[0]).toBeGreaterThanOrEqual(190);
 });

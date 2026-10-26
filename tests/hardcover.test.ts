@@ -72,7 +72,7 @@ test("listMembers skips a null book, tolerates null contributions, and ignores a
   const src = hardcoverSeriesSource(createTestDb());
   expect(await src.listMembers("2")).toEqual([{ externalId: "20", title: "Solo", authors: [], position: 2,
     releaseDate: null, releaseYear: 2021 }]);
-  expect(await src.listMembers("not-a-number")).toEqual([]);
+  expect(await src.listMembers("not-a-number")).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 }, 15_000);
 
@@ -83,6 +83,11 @@ test("null book_series on an edition and on a series yields empty results, not a
   const src = hardcoverSeriesSource(createTestDb());
   expect([...(await src.booksByIsbn(["9781984880970"])).values()]).toEqual([{ bookId: "6", series: [] }]);
   expect(await src.listMembers("3")).toEqual([]);
+}, 15_000);
+
+test("listMembers returns null for a series Hardcover no longer has", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ series_by_pk: null })));
+  expect(await hardcoverSeriesSource(createTestDb()).listMembers("404")).toBeNull();
 }, 15_000);
 
 test("a token already prefixed with Bearer is sent unchanged", async () => {
@@ -115,6 +120,7 @@ test("a cache hit during the cooldown does not clear the auth-rejected flag", as
 });
 
 test("a real success after the cooldown clears the auth-rejected flag", async () => {
+  expect(hardcoverAuthRejected()).toBe(true);
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     vi.setSystemTime(Date.now() + 7 * 3600_000);

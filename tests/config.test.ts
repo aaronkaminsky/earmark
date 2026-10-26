@@ -138,4 +138,8 @@ test("hardcoverApiToken reads env and treats empty as unset", async () => {
   expect(hardcoverApiToken()).toBeUndefined();
   process.env.HARDCOVER_API_TOKEN = "tok";
   expect(hardcoverApiToken()).toBe("tok");
+  process.env.HARDCOVER_API_TOKEN = "   ";
+  expect(hardcoverApiToken()).toBeUndefined();
+  process.env.HARDCOVER_API_TOKEN = " tok\n";
+  expect(hardcoverApiToken()).toBe("tok");
 });

@@ -199,3 +199,45 @@ test("checkSeriesNow uses the Hardcover path as a backlist pass", async () => {
   expect(db.select().from(release).get()).toMatchObject({ title: "Canon Two", origin: "backlist", state: "seen" });
   expect(getSeriesFollow(db, id)?.lastCheckedAt).not.toBeNull();
 });
+
+test("a matched series Hardcover no longer has becomes unmatched and uses author search on the same run", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s } = source([member(1, "Canon One")], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(db.select().from(series).get()!.hardcoverStatus).toBe("matched");
+  s.listMembers = async () => null;
+  const recent: WorkCandidate = { provider: "stub", externalId: "R", title: "Canon Two", authors: ["Canon Author"],
+    isbns: [], firstPublicationYear: new Date().getFullYear() };
+  await runReleaseCheck(db, [authorSearch([recent])], { seriesSource: s });
+  expect(db.select().from(series).where(eq(series.id, id)).get()).toMatchObject({
+    hardcoverStatus: "unmatched", hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null });
+  expect(db.select().from(series).get()!.hardcoverCheckedAt).not.toBeNull();
+  expect(titles(db)).toEqual(["Canon Two"]);
+});
+
+test("after unlink, the series is checked by author search again", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s, calls } = source([member(1, "Canon One"), member(2, "Canon Two")], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  unlinkSeries(db, id);
+  const recent: WorkCandidate = { provider: "stub", externalId: "R", title: "Canon Three", authors: ["Canon Author"],
+    isbns: [], firstPublicationYear: new Date().getFullYear() };
+  await runReleaseCheck(db, [authorSearch([recent])], { seriesSource: s });
+  expect(titles(db)).toEqual(["Canon Three", "Canon Two"]);
+  expect(calls.members).toBe(1);
+});
+
+test("a work added after the match is linked on the next check and owns its book by identity", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const { s, calls } = source([member(1, "Canon One")], { "9780000000011": "HB1", "9780000000022": "HB2" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  ingestCandidate(db, { provider: "t", externalId: "late", title: "Canon Vol. 2 Deluxe", authors: ["Canon Author"],
+    isbns: ["9780000000022"], seriesName: "Canon Saga" });
+  s.listMembers = async () => [member(1, "Canon One"), member(2, "Canon Two")];
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual([]);
+  expect(calls.isbn).toBe(2);
+});

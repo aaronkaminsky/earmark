@@ -69,14 +69,14 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
     },
 
     async listMembers(seriesId) {
-      if (!Number.isInteger(Number(seriesId))) return [];
+      if (!Number.isInteger(Number(seriesId))) return null;
       const data = await gql<{ series_by_pk: { book_series: {
         position: number | null;
         book: { id: number; title: string; release_year: number | null; release_date: string | null;
           compilation: boolean | null; users_count: number | null;
           contributions: { contribution: string | null; author: { name: string } | null }[] | null } | null;
       }[] | null } | null }>(db, SERIES_MEMBERS, { id: Number(seriesId) }, DAY_S);
-      if (!data.series_by_pk) return [];
+      if (!data.series_by_pk) return null;
       return canonicalMembers((data.series_by_pk.book_series ?? []).flatMap((bs) => !bs.book ? [] : [{
         position: bs.position,
         book: {

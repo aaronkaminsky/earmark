@@ -112,7 +112,15 @@ async function checkViaSeriesSource(
   const s = read();
   if ((s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
 
-  const members: SeriesMember[] = await source.listMembers(String(s.hardcoverSeriesId));
+  const members: SeriesMember[] | null = await source.listMembers(String(s.hardcoverSeriesId));
+  if (members === null) {
+    // Hardcover no longer has this series (deleted or merged): drop the match so this follow
+    // uses author search now, and re-resolves after the unmatched retry window.
+    db.update(series).set({ hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
+      hardcoverStatus: "unmatched", hardcoverCheckedAt: new Date().toISOString() })
+      .where(eq(series.id, seriesId)).run();
+    return null;
+  }
   const linkedBooks = hardcoverBookIdsInLibrary(db);
   const claimedPositions = unlinkedPositions(db, seriesId);
   let found = 0;

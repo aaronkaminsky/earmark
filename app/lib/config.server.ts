@@ -59,5 +59,5 @@ export function backupRetention(): { daily: number; monthly: number } {
 }
 
 export function hardcoverApiToken(): string | undefined {
-  return process.env.HARDCOVER_API_TOKEN || undefined;
+  return process.env.HARDCOVER_API_TOKEN?.trim() || undefined;
 }

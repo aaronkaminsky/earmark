@@ -8,16 +8,16 @@ const lastCall = new Map<string, number>();
 const cooldownUntil = new Map<string, number>();
 const cooldownStrikes = new Map<string, number>();
 
-/**
- * A failure that is about the provider rather than the query: a timeout, a network error,
- * a 429 that exhausted the retry ladder, a 5xx, or a call skipped because the provider is
- * already cooling down. Carries how long it will stay down so callers can say so.
- */
 /** True while the provider is in a failure cooldown (a cache hit can still be served during one). */
 export function isCoolingDown(provider: string): boolean {
   return (cooldownUntil.get(provider) ?? 0) > Date.now();
 }
 
+/**
+ * A failure that is about the provider rather than the query: a timeout, a network error,
+ * a 429 that exhausted the retry ladder, a 5xx, or a call skipped because the provider is
+ * already cooling down. Carries how long it will stay down so callers can say so.
+ */
 export class ProviderUnavailableError extends Error {
   constructor(
     readonly provider: string,
@@ -80,10 +80,12 @@ function coolDown(provider: string, ladder: number[]): number {
 }
 
 async function throttle(provider: string, minIntervalMs: number) {
-  const last = lastCall.get(provider) ?? 0;
-  const wait = last + minIntervalMs - Date.now();
+  // Reserve the slot synchronously, so concurrent callers queue behind each other instead of
+  // all reading the same lastCall and firing together.
+  const next = Math.max((lastCall.get(provider) ?? 0) + minIntervalMs, Date.now());
+  lastCall.set(provider, next);
+  const wait = next - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastCall.set(provider, Date.now());
 }
 
 async function cachedRequestJson(

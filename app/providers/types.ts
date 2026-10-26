@@ -39,6 +39,6 @@ export interface SeriesSource {
   /** Keyed by the ISBN passed in; ISBNs the source does not know are absent. */
   booksByIsbn(isbns: string[]): Promise<Map<string, IsbnBook>>;
   /** Canonical members only — see canonicalMembers. */
-  listMembers(seriesId: string): Promise<SeriesMember[]>;
+  listMembers(seriesId: string): Promise<SeriesMember[] | null>;
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
 }

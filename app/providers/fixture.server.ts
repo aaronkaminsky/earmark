@@ -78,7 +78,7 @@ export function fixtureSeriesSource(): SeriesSource {
         .map((i) => [i, { bookId: "HC-CANON-1", series: [canonMatch] }]));
     },
     async listMembers(seriesId) {
-      return seriesId === CANON_SERIES_ID ? [...canonMembers] : [];
+      return seriesId === CANON_SERIES_ID ? [...canonMembers] : null;
     },
     async findSeries(ref) {
       return ("id" in ref ? String(ref.id) === CANON_SERIES_ID : ref.slug === CANON_SLUG) ? canonMatch : null;

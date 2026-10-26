@@ -68,6 +68,15 @@ single-digit cents and the running total is shown on the scan page.
 `/scan` is the one page in this app that requires JavaScript: the photo is resized in your
 browser before it is sent.
 
+### Series data from Hardcover
+
+Set `HARDCOVER_API_TOKEN` (hardcover.app → Settings → API) to let followed series take their
+releases from Hardcover's series lists instead of author search. Each series is matched once
+(by your books' ISBNs and the series name) and shown on its page, where you can unlink it or
+paste a different `hardcover.app/series/…` URL. Without a token, or when Hardcover is down or
+rejects the token, series fall back to author search. The API is beta, limited to 60
+requests/minute and 5,000/day, and tokens expire — renew it in Hardcover's settings.
+
 ## Importing your borrowing history
 
 If you have an SJPL Classic Catalog "Full Display" export of your reading

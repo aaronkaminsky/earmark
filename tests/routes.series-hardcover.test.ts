@@ -38,16 +38,24 @@ async function load(id: number) {
   return (loader as any)({ request: await authedRequest(`http://x/series/${id}`), params: { id: String(id) } });
 }
 
+function setHardcover(id: number, status: "matched" | "manual") {
+  getDb().update(series).set({ hardcoverSeriesId: 9001, hardcoverName: "Canon Saga", hardcoverSlug: "canon-saga",
+    hardcoverStatus: status }).where(eq(series.id, id)).run();
+}
+
 const row = (id: number) => getDb().select().from(series).where(eq(series.id, id)).get()!;
 
 test("the loader exposes a fresh series' Hardcover state, and hides it with no source", async () => {
   const id = seedSeries("Loader Saga", "9780000000202");
   expect((await load(id)).hardcover).toEqual({ status: null, name: null, slug: null });
+  const token = process.env.HARDCOVER_API_TOKEN;
   delete process.env.FIXTURE_PROVIDERS;
+  delete process.env.HARDCOVER_API_TOKEN;
   try {
     expect((await load(id)).hardcover).toBeNull();
   } finally {
     process.env.FIXTURE_PROVIDERS = "1";
+    if (token !== undefined) process.env.HARDCOVER_API_TOKEN = token;
   }
 });
 
@@ -68,8 +76,9 @@ test("hardcover_set with a foreign URL reports the error and changes nothing", a
 
 test("hardcover_unlink marks the series unlinked", async () => {
   const id = seedSeries("Unlink Saga", "9780000000205");
+  setHardcover(id, "matched");
   await act(id, { intent: "hardcover_unlink" });
-  expect(row(id).hardcoverStatus).toBe("unlinked");
+  expect(row(id)).toMatchObject({ hardcoverStatus: "unlinked", hardcoverName: null, hardcoverSlug: null });
 });
 
 test("hardcover_match resolves by ISBN and name", async () => {
@@ -77,4 +86,30 @@ test("hardcover_match resolves by ISBN and name", async () => {
   const res = await act(id, { intent: "hardcover_match" });
   expect(res.headers.get("Location")).toBe(`/series/${id}`);
   expect(row(id)).toMatchObject({ hardcoverStatus: "matched", hardcoverName: "Canon Saga" });
+});
+
+test("hardcover_match clears a previous match before resolving", async () => {
+  const id = seedSeries("Rematch Saga", "9780000000206");
+  setHardcover(id, "manual");
+  await act(id, { intent: "hardcover_match" });
+  expect(row(id)).toMatchObject({
+    hardcoverStatus: "unmatched", hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
+  });
+});
+
+test("a Hardcover intent on an unknown series is a 404", async () => {
+  await expect(act(987654, { intent: "hardcover_unlink" })).rejects.toMatchObject({ status: 404 });
+});
+
+test("a Hardcover intent with no series source is a 400", async () => {
+  const id = seedSeries("No Source Saga", "9780000000207");
+  const token = process.env.HARDCOVER_API_TOKEN;
+  delete process.env.FIXTURE_PROVIDERS;
+  delete process.env.HARDCOVER_API_TOKEN;
+  try {
+    await expect(act(id, { intent: "hardcover_unlink" })).rejects.toMatchObject({ status: 400 });
+  } finally {
+    process.env.FIXTURE_PROVIDERS = "1";
+    if (token !== undefined) process.env.HARDCOVER_API_TOKEN = token;
+  }
 });

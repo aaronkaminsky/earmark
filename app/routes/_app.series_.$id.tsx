@@ -342,12 +342,16 @@ export default function SeriesPage() {
             <>
               <span>
                 Hardcover:{" "}
-                <a
-                  href={`https://hardcover.app/series/${p.hardcover.slug}`} target="_blank" rel="noreferrer"
-                  className="font-medium text-orange-600 hover:underline dark:text-orange-400"
-                >
-                  {p.hardcover.name}
-                </a>
+                {p.hardcover.slug ? (
+                  <a
+                    href={`https://hardcover.app/series/${p.hardcover.slug}`} target="_blank" rel="noreferrer"
+                    className="font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    {p.hardcover.name}
+                  </a>
+                ) : (
+                  <span className="font-medium">{p.hardcover.name}</span>
+                )}
                 {p.hardcover.status === "manual" ? " (set manually)" : ""}
               </span>
               <Form method="post">

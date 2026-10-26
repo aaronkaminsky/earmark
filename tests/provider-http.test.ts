@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { cachedFetchJson, ProviderUnavailableError, UnavailableProviders } from "../app/providers/http.server";
+import { cachedFetchJson, cachedPostJson, ProviderAuthError, ProviderUnavailableError, UnavailableProviders } from "../app/providers/http.server";
 
 // http.server.ts holds module-level state (lastCall, cooldownUntil, cooldownStrikes) that
 // vi.unstubAllGlobals() does not reset. Every cooldown test below therefore
@@ -300,4 +300,73 @@ test("UnavailableProviders dedupes by provider and keeps the longest wait", () =
     { provider: "googlebooks", retryAfterMs: 300_000 },
     { provider: "openlibrary", retryAfterMs: 30_000 },
   ]);
+});
+
+test("POST caches by body: same body hits the cache, a different body fetches", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: 1 })));
+  vi.stubGlobal("fetch", fetchMock);
+  await cachedPostJson(db, "post-cache", "https://x/gql", { q: 1 }, { minIntervalMs: 0, headers: { authorization: "Bearer t" } });
+  await cachedPostJson(db, "post-cache", "https://x/gql", { q: 1 }, { minIntervalMs: 0, headers: { authorization: "Bearer t" } });
+  await cachedPostJson(db, "post-cache", "https://x/gql", { q: 2 }, { minIntervalMs: 0, headers: { authorization: "Bearer t" } });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  expect(init.method).toBe("POST");
+  expect(init.body).toBe(JSON.stringify({ q: 1 }));
+  expect((init.headers as Record<string, string>).authorization).toBe("Bearer t");
+  // The credential never reaches the cache.
+  const keys = db.$client.prepare("SELECT key FROM provider_cache").all() as { key: string }[];
+  expect(keys.every((k) => !k.key.includes("Bearer"))).toBe(true);
+});
+
+test("POST 401 throws ProviderAuthError, an outage, and cools the provider down", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn().mockResolvedValue(new Response("no", { status: 401 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const err = await cachedPostJson(db, "post-auth", "https://x/gql", { q: 1 }, { minIntervalMs: 0 }).catch((e) => e) as ProviderAuthError;
+  expect(err).toBeInstanceOf(ProviderAuthError);
+  expect(err).toBeInstanceOf(ProviderUnavailableError);
+  expect(err.retryAfterMs).toBe(6 * 60 * 60 * 1000);
+  await expect(cachedPostJson(db, "post-auth", "https://x/gql", { q: 2 }, { minIntervalMs: 0 }))
+    .rejects.toBeInstanceOf(ProviderUnavailableError);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("POST rejectBody throws and caches nothing", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: [{ message: "bad field" }] }))));
+  await expect(cachedPostJson(db, "post-reject", "https://x/gql", { q: 1 }, {
+    minIntervalMs: 0,
+    rejectBody: (j) => ((j as { errors?: unknown[] }).errors?.length ? "bad field" : null),
+  })).rejects.toThrow("bad field");
+  expect(db.$client.prepare("SELECT count(*) c FROM provider_cache").get()).toMatchObject({ c: 0 });
+});
+
+test("POST retries 429 on the ladder then succeeds", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("slow", { status: 429 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: 1 })));
+  vi.stubGlobal("fetch", fetchMock);
+  const out = await cachedPostJson(db, "post-429", "https://x/gql", { q: 1 }, { minIntervalMs: 0, retryDelaysMs: [0] });
+  expect(out).toEqual({ ok: 1 });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("concurrent calls to one provider are spaced by minIntervalMs", async () => {
+  const db = createTestDb();
+  const times: number[] = [];
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => {
+    times.push(Date.now());
+    return new Response(JSON.stringify({ ok: 1 }));
+  }));
+  // A warm-up call makes lastCall recent, so both concurrent callers below have to wait.
+  await cachedFetchJson(db, "throttle-race", "https://x/t0", { minIntervalMs: 200 });
+  times.length = 0;
+  await Promise.all([
+    cachedFetchJson(db, "throttle-race", "https://x/t1", { minIntervalMs: 200 }),
+    cachedFetchJson(db, "throttle-race", "https://x/t2", { minIntervalMs: 200 }),
+  ]);
+  expect(times).toHaveLength(2);
+  expect(times[1] - times[0]).toBeGreaterThanOrEqual(190);
 });

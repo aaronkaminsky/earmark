@@ -3,9 +3,10 @@ import type { Db } from "../db/client.server";
 import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
-import type { MetadataProvider, WorkCandidate } from "../providers/types";
+import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
+import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
 import { resolveCandidateLanguage } from "./language";
 import { matchKey, normalizeSeriesName } from "./normalize";
@@ -81,12 +82,82 @@ function isSeriesEntry(
   return true;
 }
 
+/** Positions in the series held by a work with no Hardcover link — the only works allowed to
+ *  claim a position by position alone. A linked work is identified by its link instead, so a
+ *  mis-positioned linked book cannot make a missing book look owned. */
+function unlinkedPositions(db: Db, seriesId: number): Set<number> {
+  return new Set((db.$client.prepare(
+    `SELECT sw.position p FROM series_work sw
+     WHERE sw.series_id = ? AND sw.position IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM external_id x
+         WHERE x.entity_type = 'work' AND x.entity_id = sw.work_id AND x.provider = 'hardcover')`,
+  ).all(seriesId) as { p: number }[]).map((r) => r.p));
+}
+
+/**
+ * The series-source path for a series follow. Returns how many releases it inserted, or null
+ * when the series is not matched (the caller then uses author search). Throws on source errors;
+ * the caller records them and falls back.
+ */
+async function checkViaSeriesSource(
+  db: Db, f: { id: number }, seriesId: number, source: SeriesSource,
+  opts: { backlist?: boolean; initialState?: "new" | "seen" },
+): Promise<number | null> {
+  const read = () => db.select().from(series).where(eq(series.id, seriesId)).get()!;
+  const before = read();
+  const retryUnmatched = before.hardcoverStatus === "unmatched" &&
+    (!before.hardcoverCheckedAt || Date.now() - Date.parse(before.hardcoverCheckedAt) > UNMATCHED_RETRY_MS);
+  if (before.hardcoverStatus == null || retryUnmatched) await resolveSeries(db, source, seriesId);
+  else if (before.hardcoverStatus === "matched" || before.hardcoverStatus === "manual") await linkSeriesWorks(db, source, seriesId);
+  const s = read();
+  if ((s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
+
+  const members: SeriesMember[] | null = await source.listMembers(String(s.hardcoverSeriesId));
+  if (members === null) {
+    // Hardcover no longer has this series (deleted or merged): drop the match so this follow
+    // uses author search now, and re-resolves after the unmatched retry window.
+    db.update(series).set({ hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
+      hardcoverStatus: "unmatched", hardcoverCheckedAt: new Date().toISOString() })
+      .where(eq(series.id, seriesId)).run();
+    return null;
+  }
+  const linkedBooks = hardcoverBookIdsInLibrary(db);
+  const claimedPositions = unlinkedPositions(db, seriesId);
+  let found = 0;
+  for (const m of members) {
+    // Owned, in order: identity, title, position (unlinked works only); an existing release row
+    // for this follow (including a dismissed one) is the onConflictDoNothing below.
+    if (linkedBooks.has(m.externalId)) continue;
+    const author = m.authors[0];
+    if (findWorkByMatchKey(db, matchKey(m.title, author))) continue;
+    const stripped = stripParentheticals(m.title);
+    if (stripped !== m.title && findWorkByMatchKey(db, matchKey(stripped, author))) continue;
+    if (m.position != null && claimedPositions.has(m.position)) continue;
+    const candidate: WorkCandidate = {
+      provider: "hardcover", externalId: m.externalId, title: m.title, authors: m.authors, isbns: [],
+      firstPublicationYear: m.releaseYear ?? undefined, seriesName: s.name, seriesPosition: m.position ?? undefined,
+    };
+    // No recency floor: with real membership, every missing book is worth surfacing once.
+    const res = db.insert(release).values({
+      followId: f.id, title: m.title, provider: "hardcover", providerRef: m.externalId,
+      matchKey: matchKey(m.title, author), origin: opts.backlist ? "backlist" : "sweep",
+      publicationDate: m.releaseDate ?? (m.releaseYear ? String(m.releaseYear) : null),
+      language: resolveCandidateLanguage(candidate), rawData: JSON.stringify(candidate),
+      state: opts.initialState ?? "new",
+    }).onConflictDoNothing().run();
+    if (res.changes > 0) found++;
+  }
+  return found;
+}
+
 async function checkFollow(
   db: Db,
   f: { id: number; targetType: string; targetId: number },
   providers: MetadataProvider[],
   opts: { backlist?: boolean; initialState?: "new" | "seen" } = {},
+  seriesSource: SeriesSource | null = null,
 ): Promise<CheckResult> {
+  const unavailable = new UnavailableProviders();
   // A series follow asks "anything new in this series?" and filters candidates through
   // isSeriesEntry, which guesses at membership because no provider exposes it. A creator
   // follow asks "anything new by this person?", which needs no guessing -- so it accepts
@@ -103,12 +174,24 @@ async function checkFollow(
   } else {
     const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
     if (!s) return { found: 0, unavailable: [] };
+    if (seriesSource && s.hardcoverStatus !== "unlinked") {
+      try {
+        const found = await checkViaSeriesSource(db, f, s.id, seriesSource, opts);
+        if (found !== null) {
+          db.update(follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(follow.id, f.id)).run();
+          return { found, unavailable: [] };
+        }
+      } catch (e) {
+        // Any source failure falls back to author search for this follow, reported as an outage
+        // when it is one.
+        if (!unavailable.record(e)) console.error("series source failed, using author search:", e);
+      }
+    }
     authors = seriesAuthors(db, s.id);
     knownTitles = seriesWorkTitles(db, s.id);
     accept = (c) => isSeriesEntry(c, s, authors, knownTitles);
   }
   const candidates: WorkCandidate[] = [];
-  const unavailable = new UnavailableProviders();
   let attempts = 0;
   let failures = 0;
   for (const p of providers) {
@@ -171,7 +254,7 @@ async function checkFollow(
 export async function runReleaseCheck(
   db: Db,
   providers: MetadataProvider[],
-  opts: { onlyStale?: boolean } = {},
+  opts: { onlyStale?: boolean; seriesSource?: SeriesSource | null } = {},
 ): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
   const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0, degraded: 0 };
@@ -181,7 +264,7 @@ export async function runReleaseCheck(
       : activeFollows(db);
     for (const f of active) {
       try {
-        const result = await checkFollow(db, f, providers);
+        const result = await checkFollow(db, f, providers, {}, opts.seriesSource ?? null);
         stats.found += result.found;
         stats.checked++;
         if (result.unavailable.length) stats.degraded++;
@@ -261,9 +344,9 @@ function finishedRecently(db: Db): boolean {
   return !!row;
 }
 
-export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[]): boolean {
+export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[], seriesSource: SeriesSource | null = null): boolean {
   if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db) || finishedRecently(db)) return false;
-  void runReleaseCheck(db, providers, { onlyStale: true }).catch((e) => console.error("release check failed:", e));
+  void runReleaseCheck(db, providers, { onlyStale: true, seriesSource }).catch((e) => console.error("release check failed:", e));
   return true;
 }
 
@@ -304,6 +387,7 @@ export async function checkSeriesNow(
   db: Db,
   seriesId: number,
   providers: MetadataProvider[],
+  seriesSource: SeriesSource | null = null,
 ): Promise<CheckResult & { followCreated: boolean }> {
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Error("series not found");
@@ -314,7 +398,7 @@ export async function checkSeriesNow(
     f = getSeriesFollow(db, seriesId)!;
     followCreated = true;
   }
-  const result = await checkFollow(db, f, providers, { backlist: true, initialState: "seen" });
+  const result = await checkFollow(db, f, providers, { backlist: true, initialState: "seen" }, seriesSource);
   return { ...result, followCreated };
 }
 

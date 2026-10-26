@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { providerCache } from "../db/schema";
@@ -6,6 +7,11 @@ import type { UnavailableProvider } from "./outage";
 const lastCall = new Map<string, number>();
 const cooldownUntil = new Map<string, number>();
 const cooldownStrikes = new Map<string, number>();
+
+/** True while the provider is in a failure cooldown (a cache hit can still be served during one). */
+export function isCoolingDown(provider: string): boolean {
+  return (cooldownUntil.get(provider) ?? 0) > Date.now();
+}
 
 /**
  * A failure that is about the provider rather than the query: a timeout, a network error,
@@ -23,6 +29,25 @@ export class ProviderUnavailableError extends Error {
     this.name = "ProviderUnavailableError";
   }
 }
+
+/** The provider rejected our credentials (401/403). Not transient: it cools down for hours. */
+export class ProviderAuthError extends ProviderUnavailableError {
+  constructor(provider: string, retryAfterMs: number, message: string) {
+    super(provider, retryAfterMs, message);
+    this.name = "ProviderAuthError";
+  }
+}
+
+const AUTH_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const USER_AGENT = "did-I-read-that (personal tracker)";
+
+type RequestOpts = {
+  ttlSeconds?: number;
+  minIntervalMs?: number;
+  retryDelaysMs?: number[];
+  timeoutMs?: number;
+  cooldownLadderMs?: number[];
+};
 
 /** Collects ProviderUnavailableErrors across a multi-provider loop, deduped by provider. */
 export class UnavailableProviders {
@@ -55,36 +80,35 @@ function coolDown(provider: string, ladder: number[]): number {
 }
 
 async function throttle(provider: string, minIntervalMs: number) {
-  const last = lastCall.get(provider) ?? 0;
-  const wait = last + minIntervalMs - Date.now();
+  // Reserve the slot synchronously, so concurrent callers queue behind each other instead of
+  // all reading the same lastCall and firing together.
+  const next = Math.max((lastCall.get(provider) ?? 0) + minIntervalMs, Date.now());
+  lastCall.set(provider, next);
+  const wait = next - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastCall.set(provider, Date.now());
 }
 
-export async function cachedFetchJson(
+async function cachedRequestJson(
   db: Db,
   provider: string,
-  url: string,
-  opts: {
-    ttlSeconds?: number;
-    minIntervalMs?: number;
-    fetchUrl?: string;
-    retryDelaysMs?: number[];
-    timeoutMs?: number;
-    cooldownLadderMs?: number[];
-  } = {},
+  cacheKey: string,
+  requestUrl: string,
+  init: RequestInit,
+  opts: RequestOpts & { logUrl: string; authIsOutage?: boolean; rejectBody?: (json: unknown) => string | null },
 ): Promise<unknown> {
   const {
     ttlSeconds = 60 * 60 * 24 * 7,
     minIntervalMs = 1000,
-    fetchUrl,
     retryDelaysMs = [2000, 8000, 30000],
     timeoutMs = 10_000,
     cooldownLadderMs = [30_000, 120_000, 300_000],
+    logUrl,
+    authIsOutage,
+    rejectBody,
   } = opts;
   const now = new Date().toISOString();
   const hit = db.select().from(providerCache)
-    .where(and(eq(providerCache.provider, provider), eq(providerCache.key, url), gt(providerCache.expiresAt, now)))
+    .where(and(eq(providerCache.provider, provider), eq(providerCache.key, cacheKey), gt(providerCache.expiresAt, now)))
     .get();
   if (hit) return JSON.parse(hit.payload);
 
@@ -101,10 +125,7 @@ export async function cachedFetchJson(
   for (let attempt = 0; ; attempt++) {
     await throttle(provider, minIntervalMs);
     try {
-      res = await fetch(fetchUrl ?? url, {
-        headers: { "User-Agent": "did-I-read-that (personal tracker)" },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      res = await fetch(requestUrl, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
       const retryAfterMs = coolDown(provider, cooldownLadderMs);
       throw new ProviderUnavailableError(provider, retryAfterMs, `${provider} request failed: ${e}`, { cause: e });
@@ -114,22 +135,54 @@ export async function cachedFetchJson(
     await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
   }
   if (!res.ok) {
+    if (authIsOutage && (res.status === 401 || res.status === 403)) {
+      await res.body?.cancel().catch(() => {});
+      cooldownUntil.set(provider, Date.now() + AUTH_COOLDOWN_MS);
+      throw new ProviderAuthError(provider, AUTH_COOLDOWN_MS, `${provider} rejected the credentials (${res.status})`);
+    }
     const providerFault = res.status === 429 || res.status >= 500;
     const retryAfterMs = providerFault ? coolDown(provider, cooldownLadderMs) : undefined;
     await res.body?.cancel().catch(() => {});
-    const message = `${provider} ${res.status} for ${url}`;
+    const message = `${provider} ${res.status} for ${logUrl}`;
     if (retryAfterMs !== undefined) {
       throw new ProviderUnavailableError(provider, retryAfterMs, message);
     }
     throw new Error(message);
   }
   const json = await res.json();
+  const rejected = rejectBody?.(json);
+  if (rejected) throw new Error(`${provider}: ${rejected}`);
   cooldownUntil.delete(provider);
   cooldownStrikes.delete(provider);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   db.insert(providerCache)
-    .values({ provider, key: url, payload: JSON.stringify(json), expiresAt })
+    .values({ provider, key: cacheKey, payload: JSON.stringify(json), expiresAt })
     .onConflictDoUpdate({ target: [providerCache.provider, providerCache.key], set: { payload: JSON.stringify(json), expiresAt } })
     .run();
   return json;
+}
+
+export async function cachedFetchJson(
+  db: Db, provider: string, url: string, opts: RequestOpts & { fetchUrl?: string } = {},
+): Promise<unknown> {
+  // `fetchUrl` may carry an API key, so the cache key and error messages use `url`.
+  return cachedRequestJson(db, provider, url, opts.fetchUrl ?? url, { headers: { "User-Agent": USER_AGENT } }, { ...opts, logUrl: url });
+}
+
+/**
+ * POST variant for GraphQL. The cache key hashes the body, never the headers, so a credential
+ * cannot land in provider_cache. 401/403 are outages (ProviderAuthError), and `rejectBody` lets
+ * a caller refuse a 200 that carries errors so it is neither returned nor cached.
+ */
+export async function cachedPostJson(
+  db: Db, provider: string, url: string, body: unknown,
+  opts: RequestOpts & { headers?: Record<string, string>; rejectBody?: (json: unknown) => string | null } = {},
+): Promise<unknown> {
+  const payload = JSON.stringify(body);
+  const cacheKey = `POST ${url} ${createHash("sha256").update(payload).digest("hex")}`;
+  return cachedRequestJson(db, provider, cacheKey, url, {
+    method: "POST",
+    headers: { "User-Agent": USER_AGENT, "content-type": "application/json", ...opts.headers },
+    body: payload,
+  }, { ...opts, logUrl: url, authIsOutage: true });
 }

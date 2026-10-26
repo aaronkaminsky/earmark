@@ -15,7 +15,7 @@ import {
 } from "../lib/releases.server";
 import type { InboxCandidate } from "../lib/releases.server";
 import type { LibraryStatus } from "../lib/import.server";
-import { getProviders } from "../providers/index.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 
 type InboxGroup = {
   followId: number; targetType: "series" | "creator"; targetId: number;
@@ -86,7 +86,7 @@ export async function action({ request }: Route.ActionArgs) {
   const redirectTarget = lang === "all" ? "/releases?lang=all" : "/releases";
 
   if (intent === "check") {
-    await runReleaseCheck(db, getProviders(db));
+    await runReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
     return redirect(redirectTarget);
   }
 

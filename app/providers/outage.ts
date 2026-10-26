@@ -3,6 +3,7 @@ export type UnavailableProvider = { provider: string; retryAfterMs: number };
 const LABELS: Record<string, string> = {
   openlibrary: "Open Library",
   googlebooks: "Google Books",
+  hardcover: "Hardcover",
 };
 
 export function providerLabel(name: string): string {

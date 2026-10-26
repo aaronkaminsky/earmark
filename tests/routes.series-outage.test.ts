@@ -5,6 +5,7 @@ import { beforeAll, expect, test, vi } from "vitest";
 // find_missing action takes its catch branch. Scoped to this file: the happy
 // path in routes.series.test.ts needs the real fixture provider.
 vi.mock("../app/providers/index.server", () => ({
+  getSeriesSource: () => null,
   getProviders: () => [
     {
       name: "googlebooks",

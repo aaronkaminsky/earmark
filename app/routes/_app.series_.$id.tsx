@@ -12,6 +12,9 @@ import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import {
+  clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries,
+} from "../lib/hardcover-link.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
   AllProvidersFailedError, addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries,
@@ -21,7 +24,8 @@ import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
-import { getProviders } from "../providers/index.server";
+import { hardcoverAuthRejected } from "../providers/hardcover.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 import { encodeUnavailable, outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
@@ -42,6 +46,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const addAuthor = url.searchParams.get("addAuthor")?.trim() ?? "";
   const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
+  const row = db.select().from(series).where(eq(series.id, seriesId)).get();
   return {
     ...seriesProgress(db, seriesId),
     addAuthor,
@@ -55,6 +60,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     findError: url.searchParams.get("findError") === "1",
     findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
     providerNames: getProviders(db).map((p) => p.name),
+    hardcover: getSeriesSource(db) && row
+      ? { status: row.hardcoverStatus, name: row.hardcoverName, slug: row.hardcoverSlug }
+      : null,
+    hardcoverAuthRejected: hardcoverAuthRejected(),
+    hardcoverError: url.searchParams.get("hardcoverError"),
   };
 }
 
@@ -151,7 +161,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     const wasFollowed = !!getSeriesFollow(db, seriesId);
     try {
-      const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db));
+      const { unavailable, followCreated } = await checkSeriesNow(db, seriesId, getProviders(db), getSeriesSource(db));
       return backToSeries(seriesId, form, {
         ...(followCreated ? { nowWatching: "1" } : {}),
         ...(unavailable.length ? { findUnavailable: encodeUnavailable(unavailable) } : {}),
@@ -184,6 +194,31 @@ export async function action({ request, params }: Route.ActionArgs) {
     else dismissReleases(db, releaseIds);
     return backToSeries(seriesId, form);
   }
+  if (intent === "hardcover_unlink" || intent === "hardcover_match" || intent === "hardcover_set") {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
+    if (!s) throw new Response("series not found", { status: 404 });
+    const source = getSeriesSource(db);
+    if (!source) throw new Response("Hardcover is not configured", { status: 400 });
+    const back = (error: string | null) =>
+      redirect(`/series/${seriesId}${error ? `?hardcoverError=${encodeURIComponent(error)}` : ""}`);
+    if (intent === "hardcover_unlink") {
+      unlinkSeries(db, seriesId);
+      return back(null);
+    }
+    if (intent === "hardcover_match") {
+      clearSeriesMatch(db, seriesId);
+      try {
+        await resolveSeries(db, source, seriesId);
+      } catch (e) {
+        return back(hardcoverErrorMessage(e));
+      }
+      return back(null);
+    }
+    const { error } = await setSeriesManually(db, source, seriesId, String(form.get("ref") ?? ""));
+    return back(error);
+  }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");
   if (rawTargetId === null || rawTargetId === "") {
@@ -197,6 +232,16 @@ export async function action({ request, params }: Route.ActionArgs) {
     throw new Response("series not found", { status: 404 });
   }
   return redirect(`/series/${targetId}`);
+}
+
+function HardcoverSetForm() {
+  return (
+    <Form method="post" className="flex items-center gap-2">
+      <input type="hidden" name="intent" value="hardcover_set" />
+      <Input name="ref" placeholder="Hardcover series URL or id" aria-label="Hardcover series URL or id" />
+      <Button type="submit" variant="secondary" size="sm">Use this Hardcover series</Button>
+    </Form>
+  );
 }
 
 export default function SeriesPage() {
@@ -288,6 +333,51 @@ export default function SeriesPage() {
           <Button type="submit" variant="danger">Delete series</Button>
         </Form>
       </div>
+
+      {p.hardcover ? (
+        <div className="-mt-3 mb-6 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+          {p.hardcoverAuthRejected ? (
+            <span>Hardcover rejected the API token — check HARDCOVER_API_TOKEN. Using author search.</span>
+          ) : p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
+            <>
+              <span>
+                Hardcover:{" "}
+                {p.hardcover.slug ? (
+                  <a
+                    href={`https://hardcover.app/series/${p.hardcover.slug}`} target="_blank" rel="noreferrer"
+                    className="font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    {p.hardcover.name}
+                  </a>
+                ) : (
+                  <span className="font-medium">{p.hardcover.name}</span>
+                )}
+                {p.hardcover.status === "manual" ? " (set manually)" : ""}
+              </span>
+              <Form method="post">
+                <input type="hidden" name="intent" value="hardcover_unlink" />
+                <Button type="submit" variant="secondary" size="sm">Unlink</Button>
+              </Form>
+              <details>
+                <summary className="cursor-pointer text-xs">Use a different series…</summary>
+                <HardcoverSetForm />
+              </details>
+            </>
+          ) : (
+            <>
+              <span>Not matched on Hardcover · using author search</span>
+              <Form method="post">
+                <input type="hidden" name="intent" value="hardcover_match" />
+                <Button type="submit" variant="secondary" size="sm">Match now</Button>
+              </Form>
+              <HardcoverSetForm />
+            </>
+          )}
+          {p.hardcoverError ? (
+            <p role="alert" className="w-full text-xs text-red-600 dark:text-red-400">{p.hardcoverError}</p>
+          ) : null}
+        </div>
+      ) : null}
 
       <ol className="mb-6 space-y-2">
         {p.works.map((w) => (

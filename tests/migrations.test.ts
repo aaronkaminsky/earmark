@@ -67,3 +67,15 @@ test("0008 leaves active follows alone and is idempotent", () => {
   expect(second[0].status).toBe("active");
   expect(db.select().from(followSuppression).all()).toHaveLength(0);
 });
+
+test("0011 adds nullable Hardcover columns to series", () => {
+  const db = createTestDb();
+  const cols = (db.$client.prepare("PRAGMA table_info(series)").all() as { name: string; notnull: number }[]);
+  const byName = new Map(cols.map((c) => [c.name, c]));
+  for (const name of ["hardcover_series_id", "hardcover_name", "hardcover_slug", "hardcover_status", "hardcover_checked_at"]) {
+    expect(byName.get(name), name).toBeDefined();
+    expect(byName.get(name)!.notnull, name).toBe(0);
+  }
+  const [s] = db.insert(series).values({ name: "Fresh", mediaType: "book" }).returning().all();
+  expect(s.hardcoverStatus).toBeNull();
+});

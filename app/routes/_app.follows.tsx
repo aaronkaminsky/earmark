@@ -10,7 +10,7 @@ import { follow } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, listCreatorFollows, listSeriesFollows, type FollowStatus } from "../lib/follows.server";
 import { lastReleaseCheckAt, runReleaseCheck } from "../lib/releases.server";
-import { getProviders } from "../providers/index.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -24,7 +24,7 @@ export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
   const intent = String(form.get("intent"));
   if (intent === "check") {
-    await runReleaseCheck(db, getProviders(db));
+    await runReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
     return redirect("/releases");
   }
   if (intent !== "status") throw new Response("bad intent", { status: 400 });

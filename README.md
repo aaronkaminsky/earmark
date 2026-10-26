@@ -77,6 +77,8 @@ paste a different `hardcover.app/series/…` URL. Without a token, or when Hardc
 rejects the token, series fall back to author search. The API is beta, limited to 60
 requests/minute and 5,000/day, and tokens expire — renew it in Hardcover's settings.
 
+The first check after adding the token matches every followed series (a few minutes, and a manual "Check" waits for it), and fills the inbox with each series' missing books once.
+
 ## Importing your borrowing history
 
 If you have an SJPL Classic Catalog "Full Display" export of your reading

@@ -51,7 +51,7 @@ export interface SeriesSource {
   name: string;
   /** Hardcover book id for each ISBN it knows; unknown ISBNs are absent. */
   booksByIsbn(isbns: string[]): Promise<Map<string, { bookId: string; series: (SeriesMatch & { primaryBooks: number })[] }>>;
-  listMembers(seriesId: string): Promise<SeriesMember[]>; // already canonical
+  listMembers(seriesId: string): Promise<SeriesMember[] | null>; // already canonical; null = the series no longer exists
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
 }
 ```
@@ -100,12 +100,12 @@ They are columns, not a table, so `mergeSeries` and `deleteSeries` need no chang
 - `linkSeriesWorks(db, source, seriesId)`:
   - For every work in the series **without** a `hardcover` link, take its first ISBN (`isbn_13`, else `isbn_10`) and call `booksByIsbn` in one batch.
   - Insert the links with `onConflictDoNothing`.
-  - Return every series vote seen.
+  - Returns nothing. The votes come from `resolveSeries`, which makes its own lookups.
   - Works already linked are skipped, so after the first pass this costs nothing unless new works were added.
 - `resolveSeries(db, source, seriesId)`:
-  - Run `linkSeriesWorks`, then `chooseSeries(series.name, votes)`.
+  - Look up the ISBNs of **all** the series' works, not only the unlinked ones (cached, so repeats are free), linking them as it goes. A re-match after **Match now** therefore has votes. Then `chooseSeries(series.name, votes)`.
   - Store the id, name and slug with status `matched`, or status `unmatched`. Stamp `checked_at` either way.
-  - Never overwrites `manual` or `unlinked`.
+  - Never overwrites `manual` or `unlinked`. The write is guarded on the current status, so an Unlink or manual set made while the lookups ran wins.
 - `setSeriesManually(db, source, seriesId, input)`:
   - `parseHardcoverSeriesRef`, then `findSeries`.
   - On success, status `manual`, then `linkSeriesWorks`.
@@ -118,7 +118,7 @@ They are columns, not a table, so `mergeSeries` and `deleteSeries` need no chang
 `checkFollow` gains a `seriesSource: SeriesSource | null` argument, threaded from `runReleaseCheck`, `checkSeriesNow` and `maybeStartBackgroundReleaseCheck`, and from their route callers, which add `getSeriesSource(db)`. For a **series** follow, when the source is non-null and the status is not `unlinked`:
 
 1. **Resolve if needed.** That is, when the status is null, or `unmatched` with `checked_at` older than 30 days: `resolveSeries`. For `matched`/`manual`: `linkSeriesWorks`, which picks up newly added works and is cheap otherwise.
-2. **If `matched` or `manual`:** `listMembers`, then insert each member that is **not already owned**. A member counts as owned if any of these holds, checked in order:
+2. **If `matched` or `manual`:** `listMembers`. A `null` result means Hardcover no longer has the series (deleted or merged): the series is set to `unmatched` (id, name and slug cleared, `checked_at` stamped) and the follow falls through to author search on this same run. Otherwise insert each member that is **not already owned**. A member counts as owned if any of these holds, checked in order:
    1. **Identity:** a library work is linked (`external_id`) to that member's Hardcover book id.
    2. **Title:** `findWorkByMatchKey(matchKey(title, authors[0]))` hits, or the same with parentheticals stripped (the existing checks).
    3. **Position fallback:** the series has a `series_work` at that exact `position` whose work has **no** Hardcover link. A work linked to a different Hardcover book never claims a position, so a mis-positioned book cannot hide a missing one.
@@ -181,6 +181,10 @@ The loader adds `hardcover: { status, name, slug, id } | null` and `hardcoverAut
 3. Unlink, and the page shows the author-search line.
 4. "Use this Hardcover series" with the fixture's URL, and the page shows `Hardcover: Canon Saga (set manually)`.
 
+## Known limitations
+
+- A duplicate library work that lost the Hardcover link (a second work on a book already linked to another work, so its link insert was a no-op) is unlinked, so it can still claim a position by the position fallback. Slice 2's duplicate view surfaces such works.
+
 ## Out of scope for slice 1, in slice 2's spec
 
 - The per-series comparison view: every canonical position next to the library work matched to it (owned, missing, dismissed or assumed-by-position), and the library works that match nothing ("extras").
@@ -196,4 +200,4 @@ The loader adds `hardcover: { status, name, slug, id } | null` and `hardcoverAut
 - Creator follows.
 - Cleaning up existing author-search inbox rows for series that become matched; the user dismisses them as usual.
 - Open Library series as a keyless fallback.
-- Tracking against the daily cap. Linking all 98 series once is about 870 ISBN lookups (about 15 minutes at 60/minute), cached for 30 days. After that, a weekly check is about 30 requests.
+- Tracking against the daily cap. Linking all 98 series once is about 393 ISBN lookups (174 for the 26 followed series), cached for 30 days. The first sweep after adding the token is about 200 requests, about 4 minutes at 60/minute. After that, a weekly check is about 30 requests.

@@ -1,0 +1,149 @@
+// NOTE: tests 5-7 are order-dependent. Identity links are global (one Hardcover book links to one work
+// across the whole shared db), so test 7's "already linked" refusal relies on test 5 having linked
+// HC-CMP-2. Each test otherwise uses its own series name, because the db is shared across tests.
+import bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
+import { beforeAll, expect, test } from "vitest";
+import { getDb } from "../app/db/client.server";
+import { consumptionEvent, series, seriesWork, work } from "../app/db/schema";
+import { ingestCandidate } from "../app/lib/catalog.server";
+import { setSeriesFollowStatus } from "../app/lib/follows.server";
+
+beforeAll(() => {
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.SESSION_SECRET = "test-secret";
+  process.env.DATABASE_PATH = ":memory:";
+  process.env.FIXTURE_PROVIDERS = "1";
+});
+
+async function authedRequest(url: string, init?: RequestInit) {
+  const { createSessionCookie } = await import("../app/lib/auth.server");
+  const cookie = (await createSessionCookie("pw"))!;
+  return new Request(url, { ...init, headers: { ...init?.headers, Cookie: cookie } });
+}
+
+function seedCompare(name: string, opts: { follow?: boolean } = {}): number {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: `${name}-1`, title: "Compare Dawn", authors: ["Compare Testauthor"],
+    isbns: [], seriesName: name, seriesPosition: 1 });
+  ingestCandidate(db, { provider: "t", externalId: `${name}-x`, title: `${name} Rising Deluxe`, authors: ["Compare Testauthor"],
+    isbns: [], seriesName: name, seriesPosition: 9 });
+  const id = db.select().from(series).all().find((s) => s.name === name)!.id;
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: 9002, hardcoverName: "Compare Saga", hardcoverSlug: "compare-saga" })
+    .where(eq(series.id, id)).run();
+  if (opts.follow) setSeriesFollowStatus(db, id, "active");
+  return id;
+}
+
+async function act(id: number, fields: Record<string, string>): Promise<Response> {
+  const { action } = await import("../app/routes/_app.series_.$id");
+  return (action as any)({
+    request: await authedRequest(`http://x/series/${id}`, { method: "POST", body: new URLSearchParams(fields) }),
+    params: { id: String(id) },
+  });
+}
+
+async function load(id: number) {
+  const { loader } = await import("../app/routes/_app.series_.$id");
+  return (loader as any)({ request: await authedRequest(`http://x/series/${id}`), params: { id: String(id) } });
+}
+
+async function thrown(p: Promise<Response>): Promise<Response> {
+  try {
+    await p;
+  } catch (e) {
+    return e as Response;
+  }
+  throw new Error("expected the action to throw a Response");
+}
+
+const deluxeId = (id: number) =>
+  getDb().select({ id: work.id, title: work.title }).from(seriesWork).innerJoin(work, eq(work.id, seriesWork.workId))
+    .where(eq(seriesWork.seriesId, id)).all().find((w) => w.title.endsWith("Rising Deluxe"))!.id;
+
+test("the loader compares a matched series from the cache only, and gives null for an unmatched one", async () => {
+  const id = seedCompare("Compare Loader");
+  const p = await load(id);
+  expect(p.compare.rows.map((r: any) => r.kind)).toEqual(["assumed", "missing", "missing", "missing"]);
+  expect(p.compare.extras.map((w: any) => w.title)).toContain("Compare Loader Rising Deluxe");
+  expect(p.compareLoadable).toBe(false);
+  expect(p.compareError).toBeNull();
+
+  ingestCandidate(getDb(), { provider: "t", externalId: "Plain-1", title: "Plain One", authors: ["A"], isbns: [],
+    seriesName: "Compare Plain", seriesPosition: 1 });
+  const plainId = getDb().select().from(series).all().find((s) => s.name === "Compare Plain")!.id;
+  const plain = await load(plainId);
+  expect(plain.compare).toBeNull();
+  expect(plain.compareLoadable).toBe(false);
+});
+
+test("compare_add puts the missing member in the series with a read event", async () => {
+  const id = seedCompare("Compare Add");
+  const res = await act(id, { intent: "compare_add", bookId: "HC-CMP-3", status: "read" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  const db = getDb();
+  const fall = db.select({ id: work.id, position: seriesWork.position }).from(seriesWork)
+    .innerJoin(work, eq(work.id, seriesWork.workId))
+    .where(eq(seriesWork.seriesId, id)).all().find((w) => w.position === 3)!;
+  expect(db.select().from(work).where(eq(work.id, fall.id)).get()!.title).toBe("Compare Fall");
+  expect(db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, fall.id)).all()).toHaveLength(1);
+});
+
+test("compare_add with a forged book id is a 400 and writes nothing", async () => {
+  const id = seedCompare("Compare Forged");
+  const before = getDb().select().from(seriesWork).where(eq(seriesWork.seriesId, id)).all().length;
+  const res = await thrown(act(id, { intent: "compare_add", bookId: "HC-NOPE", status: "read" }));
+  expect(res.status).toBe(400);
+  expect(getDb().select().from(seriesWork).where(eq(seriesWork.seriesId, id)).all()).toHaveLength(before);
+  // positive control: a real member id is accepted on the same series
+  expect((await act(id, { intent: "compare_add", bookId: "HC-CMP-4", status: "want_to_read" })).status).toBe(302);
+  expect(getDb().select().from(seriesWork).where(eq(seriesWork.seriesId, id)).all()).toHaveLength(before + 1);
+});
+
+test("compare_dismiss needs a followed series, and the loader then shows the row dismissed", async () => {
+  const plain = seedCompare("Compare Dismiss Unfollowed");
+  expect((await thrown(act(plain, { intent: "compare_dismiss", bookId: "HC-CMP-3" }))).status).toBe(400);
+
+  const id = seedCompare("Compare Dismiss Followed", { follow: true });
+  // the shared "Compare Dawn" work belongs to the first series that created it, so row 1's kind varies
+  // with test order: compare only the dismissed row, before and after
+  const before = (await load(id)).compare.rows.map((r: any) => r.kind);
+  expect(before[2]).toBe("missing");
+  const res = await act(id, { intent: "compare_dismiss", bookId: "HC-CMP-3" });
+  expect(res.status).toBe(302);
+  const after = (await load(id)).compare.rows.map((r: any) => r.kind);
+  expect(after[2]).toBe("dismissed");
+  expect(after.filter((_: string, i: number) => i !== 2)).toEqual(before.filter((_: string, i: number) => i !== 2));
+});
+
+test("compare_pair links the Deluxe work to book 2 and the loader shows it owned with a differing position", async () => {
+  const id = seedCompare("Compare Pair");
+  const res = await act(id, { intent: "compare_pair", workId: String(deluxeId(id)), bookId: "HC-CMP-2" });
+  expect(res.status).toBe(302);
+  const row2 = (await load(id)).compare.rows[1];
+  expect(row2).toMatchObject({ kind: "owned", positionDiffers: true });
+});
+
+test("compare_position takes Hardcover's position for the linked work", async () => {
+  const id = getDb().select().from(series).all().find((s) => s.name === "Compare Pair")!.id;
+  const res = await act(id, { intent: "compare_position", workId: String(deluxeId(id)) });
+  expect(res.status).toBe(302);
+  expect((await load(id)).compare.rows[1]).toMatchObject({ kind: "owned", positionDiffers: false });
+});
+
+test("compare_link refuses a book already linked to another work, with a message on the page", async () => {
+  const id = seedCompare("Compare Link Refused");
+  const res = await act(id, { intent: "compare_link", workId: String(deluxeId(id)), bookId: "HC-CMP-2" });
+  expect(res.status).toBe(302);
+  const location = decodeURIComponent(res.headers.get("Location")!);
+  expect(location).toContain("compareError=");
+  expect(location).toContain("already linked");
+});
+
+test("compare_load fetches the list and redirects back without an error", async () => {
+  const id = seedCompare("Compare Load");
+  const res = await act(id, { intent: "compare_load" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+});

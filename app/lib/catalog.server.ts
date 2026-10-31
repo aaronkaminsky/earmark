@@ -5,6 +5,7 @@ import {
   series, seriesWork, work, workCreator,
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
+import type { LibraryStatus } from "./import.server";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string): number | null {
@@ -131,7 +132,7 @@ export function addConsumptionEvent(
  * Marking a book read (or in progress) is a statement about now, so the manual event is dated now;
  * seriesProgress orders "last read" by occurred_at, and an undated event never moves it.
  */
-export function recordManualRead(db: Db, workId: number, status: string): void {
+export function recordManualRead(db: Db, workId: number, status: LibraryStatus): void {
   if (status !== "read" && status !== "in_progress") return;
   addConsumptionEvent(db, workId, { source: "manual", occurredAt: new Date().toISOString() });
 }

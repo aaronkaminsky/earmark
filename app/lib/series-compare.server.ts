@@ -1,6 +1,6 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { externalId, release, series, seriesWork, work } from "../db/schema";
+import { externalId, libraryEntry, release, series, seriesWork, work } from "../db/schema";
 import type { SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getSeriesFollow } from "./follows.server";
@@ -29,18 +29,29 @@ export async function loadComparison(
     `SELECT w.id workId, w.title, sw.position, le.status,
             (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
              WHERE wc.work_id = w.id ORDER BY wc.rowid LIMIT 1) author,
-            (SELECT x.value FROM external_id x
-             WHERE x.entity_type = 'work' AND x.entity_id = w.id AND x.provider = 'hardcover' ORDER BY x.id LIMIT 1) linkedBookId,
             (SELECT COALESCE(e.isbn_13, e.isbn_10) FROM edition e
              WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL ORDER BY e.id LIMIT 1) isbn
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
-  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId"> & { isbn: string | null })[];
+  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId"> & { isbn: string | null })[];
+  // A work can hold Hardcover links for other series' lists too: prefer the one in this list.
+  const memberIds = new Set(members.map((m) => m.externalId));
+  const linksByWork = new Map<number, string[]>();
+  const linkRows = db.$client.prepare(
+    `SELECT x.entity_id workId, x.value FROM external_id x
+     WHERE x.entity_type = 'work' AND x.provider = 'hardcover'
+       AND x.entity_id IN (SELECT work_id FROM series_work WHERE series_id = ?) ORDER BY x.id`,
+  ).all(seriesId) as { workId: number; value: string }[];
+  for (const l of linkRows) linksByWork.set(l.workId, [...(linksByWork.get(l.workId) ?? []), l.value]);
+  const linkedBookId = (workId: number) => {
+    const all = linksByWork.get(workId) ?? [];
+    return all.find((v) => memberIds.has(v)) ?? all[0] ?? null;
+  };
   const isbns = [...new Set(rows.map((r) => r.isbn).filter((i): i is string => !!i))];
   const books = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
-  const works: LibraryWork[] = rows.map(({ isbn, ...r }) => ({ ...r, isbnBookId: isbn ? books.get(isbn)?.bookId ?? null : null }));
+  const works: LibraryWork[] = rows.map(({ isbn, ...r }) => ({ ...r, linkedBookId: linkedBookId(r.workId), isbnBookId: isbn ? books.get(isbn)?.bookId ?? null : null }));
   const f = getSeriesFollow(db, seriesId);
   const releases: ReleaseRef[] = f
     ? db.select({ id: release.id, matchKey: release.matchKey, state: release.state }).from(release)
@@ -63,7 +74,7 @@ async function memberOf(db: Db, source: SeriesSource, seriesId: number, bookId: 
   const members = await source.listMembers(String(s.hardcoverSeriesId));
   const member = members?.find((m) => m.externalId === bookId);
   if (!member) throw new CompareError("That book is not in this series' Hardcover list.", false);
-  return { s, member };
+  return { s, member, members: members! };
 }
 
 const memberKey = (m: SeriesMember) => matchKey(m.title, m.authors[0]);
@@ -90,10 +101,15 @@ export async function addSeriesMember(
   return db.transaction(() => {
     // ingestCandidate finds an existing work by link, ISBN or title before creating one, and writes
     // the identity link either way.
-    const { workId } = ingestCandidate(db, candidate);
+    const { workId, created } = ingestCandidate(db, candidate);
     db.insert(seriesWork).values({ seriesId: s.id, workId, position: member.position }).onConflictDoNothing().run();
-    upsertLibraryEntry(db, workId, { status });
-    recordManualRead(db, workId, status);
+    // A work that already exists (found by link or title, e.g. it is also in another series) and
+    // already has a library entry is the user's record: never overwrite its status or add a read event.
+    const hasEntry = !created && !!db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
+    if (!hasEntry) {
+      upsertLibraryEntry(db, workId, { status });
+      recordManualRead(db, workId, status);
+    }
     markRelease(db, s.id, member, "added");
     return workId;
   });
@@ -119,7 +135,7 @@ export async function dismissSeriesMember(db: Db, source: SeriesSource, seriesId
 export async function linkWorkToMember(
   db: Db, source: SeriesSource, seriesId: number, workId: number, bookId: string,
 ): Promise<void> {
-  const { s, member } = await memberOf(db, source, seriesId, bookId);
+  const { s, member, members } = await memberOf(db, source, seriesId, bookId);
   if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
   const holder = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
     eq(externalId.entityType, "work"), eq(externalId.value, member.externalId))).get();
@@ -128,8 +144,12 @@ export async function linkWorkToMember(
     throw new CompareError(`"${member.title}" is already linked to "${other?.title ?? "another book"}".`, true);
   }
   db.transaction(() => {
-    db.delete(externalId).where(and(eq(externalId.provider, "hardcover"), eq(externalId.entityType, "work"),
-      eq(externalId.entityId, workId), ne(externalId.value, member.externalId))).run();
+    // Only links to other books of this list are replaced; a link into another series' list stays.
+    const otherIds = members.filter((m) => m.externalId !== member.externalId).map((m) => m.externalId);
+    if (otherIds.length) {
+      db.delete(externalId).where(and(eq(externalId.provider, "hardcover"), eq(externalId.entityType, "work"),
+        eq(externalId.entityId, workId), inArray(externalId.value, otherIds))).run();
+    }
     if (!holder) {
       db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: member.externalId }).run();
     }
@@ -142,11 +162,11 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
   const s = matchedSeries(db, seriesId);
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
   if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
-  const link = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
-    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).get();
-  if (!link) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
+  const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
+    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).all();
+  if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
   const members = await source.listMembers(String(s.hardcoverSeriesId));
-  const member = members?.find((m) => m.externalId === link.value);
+  const member = members?.find((m) => links.some((l) => l.value === m.externalId));
   if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
   db.update(seriesWork).set({ position: member.position })
     .where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, workId))).run();

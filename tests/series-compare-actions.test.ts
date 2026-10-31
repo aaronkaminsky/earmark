@@ -2,11 +2,11 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
 import { consumptionEvent, externalId, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
-import { ingestCandidate } from "../app/lib/catalog.server";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import {
-  addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember,
+  addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember, loadComparison,
 } from "../app/lib/series-compare.server";
 import type { SeriesMember, SeriesSource } from "../app/providers/types";
 
@@ -110,4 +110,73 @@ test("applyMemberPosition moves only a linked work, to its member's position", a
   expect(pos(deluxe)).toBe(2);
   await expect(applyMemberPosition(db, source, id, workIdOf(db, "Act Stray"))).rejects.toBeInstanceOf(CompareError);
   expect(pos(workIdOf(db, "Act Stray"))).toBe(5);
+});
+
+function ownedElsewhere(db: Db, title: string, status: "read" | "abandoned") {
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: `o-${title}`, title, authors: ["Act Author"], isbns: [],
+    seriesName: "Other Saga", seriesPosition: 4 });
+  upsertLibraryEntry(db, workId, { status });
+  return workId;
+}
+const eventsOf = (db: Db, wid: number) => db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, wid)).all();
+const statusOf = (db: Db, wid: number) => db.select().from(libraryEntry).where(eq(libraryEntry.workId, wid)).get()!.status;
+
+test("addSeriesMember never overwrites an existing entry's status or adds a read event", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const existing = ownedElsewhere(db, "Act Two", "read");
+  const before = eventsOf(db, existing).length;
+  const got = await addSeriesMember(db, source, id, "HB2", "want_to_read");
+  expect(got).toBe(existing);
+  expect(statusOf(db, existing)).toBe("read");
+  expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, existing))).get()!.position).toBe(2);
+  expect(eventsOf(db, existing)).toHaveLength(before);
+  // positive control: a fresh member added as read does get its event
+  const fresh = await addSeriesMember(db, source, id, "HB3", "read");
+  expect(eventsOf(db, fresh)).toHaveLength(1);
+});
+
+test("addSeriesMember keeps an abandoned work abandoned when added as read", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const existing = ownedElsewhere(db, "Act Two", "abandoned");
+  await addSeriesMember(db, source, id, "HB2", "read");
+  expect(statusOf(db, existing)).toBe("abandoned");
+  expect(eventsOf(db, existing)).toHaveLength(0);
+});
+
+test("adding the same member as read twice records exactly one event", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const a = await addSeriesMember(db, source, id, "HB2", "read");
+  const b = await addSeriesMember(db, source, id, "HB2", "read");
+  expect(b).toBe(a);
+  expect(eventsOf(db, a)).toHaveLength(1);
+});
+
+test("dismissing a member with a pending release flips that release to dismissed", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  setSeriesFollowStatus(db, id, "active");
+  const f = getSeriesFollow(db, id)!;
+  db.insert(release).values({ followId: f.id, title: "Act Two", provider: "hardcover", providerRef: "HB2",
+    matchKey: matchKey("Act Two", "Act Author"), state: "new" }).run();
+  await dismissSeriesMember(db, source, id, "HB2");
+  const rows = db.select().from(release).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].state).toBe("dismissed");
+});
+
+test("linking keeps a link into another series' list, and re-pointing within this list leaves one link to it", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Act One", pos: 1 }, { title: "Act Two Deluxe", pos: 9 }]);
+  const deluxe = workIdOf(db, "Act Two Deluxe");
+  db.insert(externalId).values({ entityType: "work", entityId: deluxe, provider: "hardcover", value: "HB-OTHER" }).run();
+  await linkWorkToMember(db, source, id, deluxe, "HB3");
+  await linkWorkToMember(db, source, id, deluxe, "HB2"); // re-point within the list
+  expect(links(db).sort()).toEqual([[deluxe, "HB-OTHER"], [deluxe, "HB2"]]);
+  const c = await loadComparison(db, source, id, { cacheOnly: false });
+  expect(c!.rows.find((r) => r.member.externalId === "HB2")!.kind).toBe("owned");
+  await applyMemberPosition(db, source, id, deluxe);
+  expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, deluxe))).get()!.position).toBe(2);
 });

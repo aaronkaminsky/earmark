@@ -4,7 +4,7 @@ import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } fr
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
-import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
@@ -372,6 +372,7 @@ export function addReleaseToLibrary(
       // unless the caller asked to preserve an existing status (the bulk "add to series" path,
       // which has no status control of its own; see addReleasesToSeries).
       upsertLibraryEntry(db, workId, { status: opts.status });
+      recordManualRead(db, workId, opts.status);
     }
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();

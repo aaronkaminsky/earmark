@@ -9,7 +9,7 @@ import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFol
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
 import { resolveCandidateLanguage } from "./language";
-import { matchKey, normalizeSeriesName } from "./normalize";
+import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
 
 export type ReleaseCheckStats = {
@@ -35,10 +35,6 @@ const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
  * the dashboard list cannot drift apart.
  */
 const ENGLISH_OR_UNKNOWN = `(r.language IS NULL OR r.language = 'en')`;
-
-function stripParentheticals(title: string): string {
-  return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
-}
 
 function seriesWorkTitles(db: Db, seriesId: number): string[] {
   return (db.$client.prepare(

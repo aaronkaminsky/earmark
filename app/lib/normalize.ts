@@ -52,6 +52,10 @@ export function matchKey(title: string, author?: string): string {
     : `${normalizeSeriesName(title)}|`;
 }
 
+export function stripParentheticals(title: string): string {
+  return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function stripSeriesSuffix(title: string): string {
   return title.replace(/:\s*.+\s\d+(?:\.\d+)?\s*$/u, "").trim();
 }

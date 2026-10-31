@@ -1,0 +1,77 @@
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { createTestDb } from "../app/db/client.server";
+import { externalId, release, series } from "../app/db/schema";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
+import { matchKey } from "../app/lib/normalize";
+import { loadComparison } from "../app/lib/series-compare.server";
+import type { CacheOpts, SeriesMember, SeriesSource } from "../app/providers/types";
+
+const member = (pos: number, title: string): SeriesMember =>
+  ({ externalId: `HB${pos}`, title, authors: ["Load Author"], position: pos, releaseDate: null, releaseYear: 2001 });
+
+function stub(members: SeriesMember[] | undefined, isbnBooks: Record<string, string> = {}) {
+  const seen: CacheOpts[] = [];
+  const source: SeriesSource = {
+    name: "stub",
+    async booksByIsbn(isbns, opts = {}) {
+      seen.push(opts);
+      return new Map(isbns.filter((i) => isbnBooks[i]).map((i) => [i, { bookId: isbnBooks[i], series: [] }]));
+    },
+    async listMembers(_id, opts = {}) { seen.push(opts); return members; },
+    async findSeries() { return null; },
+  };
+  return { source, seen };
+}
+
+function seed(db: ReturnType<typeof createTestDb>, books: { title: string; isbn: string; pos: number | null }[]) {
+  for (const b of books) {
+    const { workId } = ingestCandidate(db, { provider: "t", externalId: b.title, title: b.title, authors: ["Load Author"],
+      isbns: [b.isbn], seriesName: "Load Saga", seriesPosition: b.pos ?? undefined });
+    upsertLibraryEntry(db, workId, { status: "read" });
+  }
+  const id = db.select().from(series).all().find((s) => s.name === "Load Saga")!.id;
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: 77, hardcoverName: "Load Saga", hardcoverSlug: "load-saga" })
+    .where(eq(series.id, id)).run();
+  return id;
+}
+
+test("an unmatched series is null without asking the source", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
+  db.update(series).set({ hardcoverStatus: "unmatched", hardcoverSeriesId: null }).where(eq(series.id, id)).run();
+  const { source, seen } = stub([member(1, "Load One")]);
+  expect(await loadComparison(db, source, id, { cacheOnly: true })).toBeNull();
+  expect(seen).toEqual([]);
+});
+
+test("cacheOnly is passed through, and uncached members give null", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
+  const { source, seen } = stub(undefined);
+  expect(await loadComparison(db, source, id, { cacheOnly: true })).toBeNull();
+  expect(seen).toEqual([{ cacheOnly: true }]);
+});
+
+test("works carry their link, ISBN book and the follow's release states", async () => {
+  const db = createTestDb();
+  const id = seed(db, [
+    { title: "Load One", isbn: "9780000000400", pos: 1 },
+    { title: "Load Two Special", isbn: "9780000000401", pos: null },
+    { title: "Load Stray", isbn: "9780000000402", pos: 7 },
+  ]);
+  const one = db.select().from(externalId).all().find((x) => x.value === "Load One")!.entityId;
+  db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB1" }).run();
+  setSeriesFollowStatus(db, id, "active");
+  db.insert(release).values({ followId: getSeriesFollow(db, id)!.id, title: "Load Three", provider: "hardcover",
+    providerRef: "HB3", matchKey: matchKey("Load Three", "Load Author"), state: "dismissed" }).run();
+  const { source, seen } = stub([member(1, "Load One"), member(2, "Load Two"), member(3, "Load Three"), member(4, "Load Four")],
+    { "9780000000401": "HB2" });
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  expect(c.rows.map((r) => [r.member.title, r.kind])).toEqual([
+    ["Load One", "owned"], ["Load Two", "assumed"], ["Load Three", "dismissed"], ["Load Four", "missing"],
+  ]);
+  expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
+  expect(seen.every((o) => o.cacheOnly === false)).toBe(true);
+});

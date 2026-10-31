@@ -8,6 +8,7 @@ import { Card } from "../components/Card";
 import { CoverThumb } from "../components/CoverThumb";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
@@ -438,6 +439,17 @@ export default function SeriesPage() {
         </div>
       ) : null}
 
+      {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
+      {p.compare ? (
+        <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+      ) : (
+        <>
+          {p.compareLoadable ? (
+            <Form method="post" className="mb-3">
+              <input type="hidden" name="intent" value="compare_load" />
+              <Button type="submit" variant="secondary" size="sm">Load Hardcover comparison</Button>
+            </Form>
+          ) : null}
       <ol className="mb-6 space-y-2">
         {p.works.map((w) => (
           <li key={w.workId} value={w.position ?? undefined} className="flex items-center justify-between gap-3">
@@ -472,6 +484,8 @@ export default function SeriesPage() {
         Position sets reading order (decimals like 1.5 are fine, to slot a book between two others). Books without a
         position fall back to sorting by first-publication year, then title.
       </p>
+        </>
+      )}
 
       <section className="mb-6">
         <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h2>

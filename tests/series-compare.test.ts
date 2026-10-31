@@ -72,3 +72,13 @@ test("rows follow canonical order whatever the input order, unpositioned last", 
   const c = compareSeries([m(3, "Three"), m(null, "Loose"), m(1, "One"), m(2, "Two")], [], []);
   expect(c.rows.map((r) => r.member.title)).toEqual(["One", "Two", "Three", "Loose"]);
 });
+
+test("a non-member identity never claims a member by position; an unlinked work still does", () => {
+  const c = compareSeries([m(5, "Five"), m(6, "Six"), m(7, "Seven")], [
+    w("Other Book", { linkedBookId: "BX", position: 5 }),
+    w("Six Book", { position: 6 }),
+    w("Seven Book", { isbnBookId: "BY", position: 7 }),
+  ], []);
+  expect(shape(c)).toEqual([["Five", "missing", null], ["Six", "assumed", "position"], ["Seven", "missing", null]]);
+  expect(c.extras.map((x) => x.title)).toEqual(["Other Book", "Seven Book"]);
+});

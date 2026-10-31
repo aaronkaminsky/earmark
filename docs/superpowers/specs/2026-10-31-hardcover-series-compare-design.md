@@ -101,7 +101,9 @@ It returns `null` when the members aren't cached. The page then shows today's li
 
 ## The read-event fix (2a)
 
-`addReleaseToLibrary` and `addSeriesMember` record `addConsumptionEvent(db, workId, { source: "manual" })` when the resulting status is `read` or `in_progress`. That matches `/add` (`app/routes/_app.add.tsx:84-86`). Without a read event, "last read" and "next up" in `seriesProgress` ignore the book.
+`addReleaseToLibrary` and `addSeriesMember` record `addConsumptionEvent(db, workId, { source: "manual", occurredAt: <now, ISO> })` when the resulting status is `read` or `in_progress`. The status is skipped when `preserveExistingStatus` kept an existing entry. Without a read event, "last read" and "next up" in `seriesProgress` ignore the book.
+
+**The event is dated now.** `/add` records manual events with a null `occurred_at`, and `seriesProgress` orders "last read" by `occurred_at` first, so an undated event never moves "last read" past an imported read. Marking a book read is a statement about now. `/add`'s undated behaviour is left alone here; dating it too is part of the read-dates item below.
 
 There is also a one-off backfill script, `scripts/backfill-read-events-2026-10.ts`, kept as a historical record and not idempotent. It inserts one `manual` event for every work whose library status is `read` or `in_progress` and that has no consumption event, *and* that entered the library from a release (`external_id` provider `hardcover`, or a release row in state `added`). It prints the count and the titles. The user runs it after merging, against a fresh backup.
 

@@ -370,3 +370,15 @@ test("concurrent calls to one provider are spaced by minIntervalMs", async () =>
   expect(times).toHaveLength(2);
   expect(times[1] - times[0]).toBeGreaterThanOrEqual(190);
 });
+
+test("POST cacheOnly returns null on a miss without fetching, and the payload on a hit", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: 7 })));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await cachedPostJson(db, "post-cacheonly", "https://x/gql", { q: 1 }, { minIntervalMs: 0, cacheOnly: true })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+  await cachedPostJson(db, "post-cacheonly", "https://x/gql", { q: 1 }, { minIntervalMs: 0 });
+  expect(await cachedPostJson(db, "post-cacheonly", "https://x/gql", { q: 1 }, { minIntervalMs: 0, cacheOnly: true }))
+    .toEqual({ data: 7 });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

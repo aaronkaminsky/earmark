@@ -1,4 +1,4 @@
-import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "./types";
+import type { CacheOpts, MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -73,11 +73,11 @@ export function fixtureProvider(): MetadataProvider {
 export function fixtureSeriesSource(): SeriesSource {
   return {
     name: "fixture",
-    async booksByIsbn(isbns) {
+    async booksByIsbn(isbns, _opts?: CacheOpts) {
       return new Map(isbns.filter((i) => i === CANON_ISBN)
         .map((i) => [i, { bookId: "HC-CANON-1", series: [canonMatch] }]));
     },
-    async listMembers(seriesId) {
+    async listMembers(seriesId, _opts?: CacheOpts) {
       return seriesId === CANON_SERIES_ID ? [...canonMembers] : null;
     },
     async findSeries(ref) {

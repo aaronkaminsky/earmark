@@ -75,3 +75,38 @@ test("works carry their link, ISBN book and the follow's release states", async 
   expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
   expect(seen.every((o) => o.cacheOnly === false)).toBe(true);
 });
+
+test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", async () => {
+  const db = createTestDb();
+  const id = seed(db, [
+    { title: "Load One", isbn: "9780000000410", pos: 1 },
+    { title: "Load Zed", isbn: "9780000000411", pos: null },
+  ]);
+  const { source, seen } = stub([member(1, "Load One")], { "9780000000410": "HB1" });
+  const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
+  expect(seen).toEqual([{ cacheOnly: true }, { cacheOnly: true }]);
+  expect(c.rows.map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
+    ["Load One", "assumed", "isbn"],
+  ]);
+  expect(c.extras.map((x) => x.title)).toEqual(["Load Zed"]);
+});
+
+test("a release on another follow does not mark this series' member", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000420", pos: 1 }]);
+  setSeriesFollowStatus(db, id, "active");
+  db.insert(release).values({ followId: getSeriesFollow(db, id)!.id, title: "Load Three", provider: "hardcover",
+    providerRef: "HB3", matchKey: matchKey("Load Three", "Load Author"), state: "dismissed" }).run();
+  db.insert(series).values({ name: "Other Saga", hardcoverStatus: "manual", hardcoverSeriesId: 88 }).run();
+  const otherId = db.select().from(series).all().find((s) => s.name === "Other Saga")!.id;
+  setSeriesFollowStatus(db, otherId, "active");
+  db.insert(release).values({ followId: getSeriesFollow(db, otherId)!.id, title: "Load Four", provider: "hardcover",
+    providerRef: "HB4x", matchKey: matchKey("Load Four", "Load Author"), state: "dismissed" }).run();
+  const { source } = stub([member(1, "Load One"), member(2, "Load Two"), member(3, "Load Three"), member(4, "Load Four")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  const four = c.rows.find((r) => r.member.title === "Load Four")!;
+  expect(four.kind).toBe("missing");
+  expect(four.kind === "missing" && four.release).toBeNull();
+  const three = c.rows.find((r) => r.member.title === "Load Three")!;
+  expect(three.kind).toBe("dismissed");
+});

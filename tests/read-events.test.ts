@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { consumptionEvent, release, series } from "../app/db/schema";
+import { consumptionEvent, libraryEntry, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { addReleaseToLibrary, addReleasesToSeries } from "../app/lib/releases.server";
@@ -35,4 +35,14 @@ test("a preserved existing entry records no event (bulk add-to-series)", async (
   upsertLibraryEntry(db, workId, { status: "read" });
   addReleasesToSeries(db, [relId]);
   expect(eventsFor(db, workId)).toEqual([]);
+});
+
+test("preserveExistingStatus with a read status keeps the read entry and records no event", () => {
+  const db = createTestDb();
+  const relId = seedRelease(db, "Ev Kept Read");
+  const { workId } = ingestCandidate(db, { provider: "hardcover", externalId: "HB-Ev Kept Read", title: "Ev Kept Read", authors: ["Ev Author"], isbns: [] });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  addReleaseToLibrary(db, relId, { status: "read", linkSeries: true, preserveExistingStatus: true });
+  expect(eventsFor(db, workId)).toEqual([]);
+  expect(db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get()!.status).toBe("read");
 });

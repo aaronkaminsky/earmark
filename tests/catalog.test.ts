@@ -305,3 +305,25 @@ test("findExistingWork matches an ingested candidate without creating one", asyn
   // the lookup must not have inserted anything
   expect(db.select().from(work).all()).toHaveLength(1);
 });
+
+test("mergeWorks combines both library entries: furthest status, kept rating else other's, notes joined", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, {
+    provider: "t", externalId: "LC1", title: "Combine Alpha", authors: ["A"], isbns: [],
+  });
+  const { workId: sourceId } = ingestCandidate(db, {
+    provider: "t", externalId: "LC2", title: "Combine Beta", authors: ["A"], isbns: [],
+  });
+  // The target is behind on status and has no rating, so keeping the target entry as-is (today's
+  // behaviour) fails every assertion below.
+  upsertLibraryEntry(db, targetId, { status: "want_to_read", notes: "from target" });
+  upsertLibraryEntry(db, sourceId, { status: "read", rating: 4, notes: "from source", statusOverridden: true });
+
+  mergeWorks(db, targetId, sourceId);
+
+  const entries = db.select().from(libraryEntry).all();
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({
+    workId: targetId, status: "read", rating: 4, notes: "from target\n\nfrom source", statusOverridden: true,
+  });
+});

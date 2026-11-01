@@ -6,6 +6,7 @@ import {
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
 import type { LibraryStatus } from "./import.server";
+import { combineEntries } from "./merge-entries";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string): number | null {
@@ -190,8 +191,12 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     const [sourceEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, sourceId)).all();
     if (sourceEntry && !targetEntry) {
       db.update(libraryEntry).set({ workId: targetId }).where(eq(libraryEntry.id, sourceEntry.id)).run();
-    } else if (sourceEntry) {
+    } else if (sourceEntry && targetEntry) {
+      const combined = combineEntries(targetEntry, sourceEntry)!;
       db.delete(libraryEntry).where(eq(libraryEntry.id, sourceEntry.id)).run();
+      upsertLibraryEntry(db, targetId, {
+        status: combined.status, rating: combined.rating, notes: combined.notes, statusOverridden: combined.statusOverridden,
+      });
     }
 
     db.delete(work).where(eq(work.id, sourceId)).run();

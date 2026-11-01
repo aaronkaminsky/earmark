@@ -91,6 +91,30 @@ test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", a
   expect(c.extras.map((x) => x.title)).toEqual(["Load Zed"]);
 });
 
+test("a work whose ISBN book lists this Hardcover series is in the list, not an extra", async () => {
+  const db = createTestDb();
+  const id = seed(db, [
+    { title: "Load One", isbn: "9780000000430", pos: 1 },
+    { title: "Load Omnibus", isbn: "9780000000431", pos: null },
+    { title: "Load Stray", isbn: "9780000000432", pos: 7 },
+  ]);
+  const inSeries = { externalId: "77", name: "Load Saga", slug: "load-saga" };
+  const elsewhere = { externalId: "999", name: "Other", slug: "other" };
+  const books: Record<string, { bookId: string; series: typeof inSeries[] }> = {
+    "9780000000431": { bookId: "HB-OMNI", series: [elsewhere, inSeries] },
+    "9780000000432": { bookId: "HB-STRAY", series: [elsewhere] },
+  };
+  const source: SeriesSource = {
+    name: "stub",
+    async booksByIsbn(isbns) { return new Map(isbns.filter((i) => books[i]).map((i) => [i, books[i]])); },
+    async listMembers() { return [member(1, "Load One")]; },
+    async findSeries() { return null; },
+  };
+  const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
+  expect(c.inList.map((x) => x.title)).toEqual(["Load Omnibus"]);
+  expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
+});
+
 test("a release on another follow does not mark this series' member", async () => {
   const db = createTestDb();
   const id = seed(db, [{ title: "Load One", isbn: "9780000000420", pos: 1 }]);

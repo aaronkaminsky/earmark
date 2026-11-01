@@ -27,23 +27,26 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await page.waitForURL(/\/series\/\d+/);
   await page.getByRole("button", { name: "Match now" }).click();
 
+  // Matching doesn't fetch the member list, and page loads read only the cache: Load fetches it.
+  await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
   const table = page.getByRole("region", { name: "Compared with Hardcover" });
   const row = (title: string) => table.locator("tr", { hasText: title });
   await expect(row("Compare Dawn")).toContainText("✓");
   await expect(row("Compare Fall")).toContainText("missing");
 
-  // The Deluxe copy is really book 2: pair it, then take Hardcover's position.
-  await page.getByLabel("Hardcover book that Compare Rising Deluxe Edition is").selectOption({ label: "2 · Compare Rising" });
-  await page.getByRole("button", { name: "Same as" }).click();
-  await expect(row("Compare Rising")).toContainText("Compare Rising Deluxe Edition");
-  await row("Compare Rising").getByRole("button", { name: "Use 2" }).click();
-  await expect(row("Compare Rising").getByRole("button", { name: "Use 2" })).toHaveCount(0);
-
-  // Add book 3 as read: it becomes the last read.
+  // Add book 3 as read while the (read) Deluxe copy still sits at #9: only a dated read event can
+  // make book 3 the last read, since undated reads tie-break to the later position.
   await row("Compare Fall").getByLabel("Status for Compare Fall").selectOption("read");
   await row("Compare Fall").getByRole("button", { name: "Add" }).click();
   await expect(row("Compare Fall")).toContainText("✓");
   await expect(page.locator("p", { hasText: "Last read:" })).toContainText("Compare Fall");
+
+  // The Deluxe copy is really book 2: pair it, then take Hardcover's position.
+  await page.getByLabel("Hardcover book that Compare Rising Deluxe Edition is").selectOption({ label: "2 · Compare Rising" });
+  await page.getByRole("button", { name: "Pair Compare Rising Deluxe Edition" }).click();
+  await expect(row("Compare Rising")).toContainText("Compare Rising Deluxe Edition");
+  await row("Compare Rising").getByRole("button", { name: "Use 2" }).click();
+  await expect(row("Compare Rising").getByRole("button", { name: "Use 2" })).toHaveCount(0);
 
   // Dismiss needs a follow; adding a dismissed book is the restore.
   await expect(row("Compare End").getByRole("button", { name: "Dismiss" })).toHaveCount(0);

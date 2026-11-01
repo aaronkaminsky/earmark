@@ -95,6 +95,10 @@ export function fixtureProvider(): MetadataProvider {
   };
 }
 
+// Like the real source's cache: a series' list is "cached" once a normal (not cache-only) call has
+// listed it, so a cache-only page load before then sees undefined. Module-level, per process.
+const listedSeries = new Set<string>();
+
 export function fixtureSeriesSource(): SeriesSource {
   return {
     name: "fixture",
@@ -104,7 +108,9 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(COMPARE_ISBN)) found.set(COMPARE_ISBN, { bookId: "HC-CMP-1", series: [compareMatch] });
       return found;
     },
-    async listMembers(seriesId, _opts?: CacheOpts) {
+    async listMembers(seriesId, opts?: CacheOpts) {
+      if (opts?.cacheOnly && !listedSeries.has(seriesId)) return undefined;
+      listedSeries.add(seriesId);
       if (seriesId === COMPARE_SERIES_ID) return [...compareMembers];
       return seriesId === CANON_SERIES_ID ? [...canonMembers] : null;
     },

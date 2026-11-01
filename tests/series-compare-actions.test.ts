@@ -61,6 +61,16 @@ test("addSeriesMember as want_to_read records no read event, and marks a pending
   expect(db.select().from(release).get()!.state).toBe("added");
 });
 
+test("addSeriesMember as in_progress records a dated read event", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const workId = await addSeriesMember(db, source, id, "HB2", "in_progress");
+  const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, workId)).all();
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ source: "manual" });
+  expect(events[0].occurredAt).not.toBeNull();
+});
+
 test("addSeriesMember refuses a book that is not in the list, without writing", async () => {
   const db = createTestDb();
   const id = seed(db);
@@ -78,6 +88,9 @@ test("dismissSeriesMember stores a dismissal on a followed series and refuses an
   expect(db.select().from(release).all().map((r) => [r.title, r.state, r.provider])).toEqual([["Act Two", "dismissed", "hardcover"]]);
   await dismissSeriesMember(db, source, id, "HB2"); // idempotent: still one row
   expect(db.select().from(release).all()).toHaveLength(1);
+  // adding a dismissed member is the restore: its release flips to added
+  await addSeriesMember(db, source, id, "HB2", "want_to_read");
+  expect(db.select().from(release).all().map((r) => r.state)).toEqual(["added"]);
 });
 
 test("linkWorkToMember links, re-points a wrong link, and refuses a book already linked elsewhere", async () => {
@@ -179,4 +192,19 @@ test("linking keeps a link into another series' list, and re-pointing within thi
   expect(c!.rows.find((r) => r.member.externalId === "HB2")!.kind).toBe("owned");
   await applyMemberPosition(db, source, id, deluxe);
   expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, deluxe))).get()!.position).toBe(2);
+});
+
+test("a work with two links into this list: the page row and Use X pick the same member", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Act One", pos: 1 }, { title: "Act Merged", pos: 9 }]);
+  const merged = workIdOf(db, "Act Merged");
+  // e.g. after mergeWorks of two works linked to different members: the older link is HB3
+  db.insert(externalId).values({ entityType: "work", entityId: merged, provider: "hardcover", value: "HB3" }).run();
+  db.insert(externalId).values({ entityType: "work", entityId: merged, provider: "hardcover", value: "HB2" }).run();
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  const shown = c.rows.find((r) => r.kind === "owned" && r.work.workId === merged)!;
+  expect(shown.member.externalId).toBe("HB3");
+  await applyMemberPosition(db, source, id, merged);
+  expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, merged))).get()!.position)
+    .toBe(shown.member.position);
 });

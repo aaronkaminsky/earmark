@@ -1,11 +1,14 @@
-// NOTE: tests 5-7 are order-dependent. Identity links are global (one Hardcover book links to one work
-// across the whole shared db), so test 7's "already linked" refusal relies on test 5 having linked
-// HC-CMP-2. Each test otherwise uses its own series name, because the db is shared across tests.
+// NOTE: tests 1, 5-7 and the last test are order-dependent. Test 1 must run first: it creates the
+// shared "Compare Dawn" work, and its compare_load is the first normal listing of Compare Saga, so the
+// fixture series source has nothing "cached" before it. Identity links are global (one Hardcover book
+// links to one work across the whole shared db), so test 7's "already linked" refusal relies on test 5
+// having linked HC-CMP-2, and the last test links the shared Compare Dawn work, so it must stay last.
+// Each test otherwise uses its own series name, because the db is shared across tests.
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { consumptionEvent, series, seriesWork, work } from "../app/db/schema";
+import { consumptionEvent, externalId, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 
@@ -57,13 +60,21 @@ async function thrown(p: Promise<Response>): Promise<Response> {
   throw new Error("expected the action to throw a Response");
 }
 
+const hardcoverLinks = () => getDb().select().from(externalId).where(eq(externalId.provider, "hardcover")).all();
+
 const deluxeId = (id: number) =>
   getDb().select({ id: work.id, title: work.title }).from(seriesWork).innerJoin(work, eq(work.id, seriesWork.workId))
     .where(eq(seriesWork.seriesId, id)).all().find((w) => w.title.endsWith("Rising Deluxe"))!.id;
 
-test("the loader compares a matched series from the cache only, and gives null for an unmatched one", async () => {
+test("the loader reads only the cache: an unlisted series offers Load, and compare_load then fills it", async () => {
   const id = seedCompare("Compare Loader");
+  const first = await load(id);
+  expect(first.compare).toBeNull();
+  expect(first.compareLoadable).toBe(true);
+  const res = await act(id, { intent: "compare_load" });
+  expect(res.status).toBe(302);
   const p = await load(id);
+  expect(p.compare.rows).toHaveLength(4);
   expect(p.compare.rows.map((r: any) => r.kind)).toEqual(["assumed", "missing", "missing", "missing"]);
   expect(p.compare.extras.map((w: any) => w.title)).toContain("Compare Loader Rising Deluxe");
   expect(p.compareLoadable).toBe(false);
@@ -134,11 +145,15 @@ test("compare_position takes Hardcover's position for the linked work", async ()
 
 test("compare_link refuses a book already linked to another work, with a message on the page", async () => {
   const id = seedCompare("Compare Link Refused");
+  const holder = hardcoverLinks().find((l) => l.value === "HC-CMP-2")!.entityId;
   const res = await act(id, { intent: "compare_link", workId: String(deluxeId(id)), bookId: "HC-CMP-2" });
   expect(res.status).toBe(302);
   const location = decodeURIComponent(res.headers.get("Location")!);
   expect(location).toContain("compareError=");
   expect(location).toContain("already linked");
+  // nothing was written: this Deluxe has no link, and HC-CMP-2 still belongs to test 5's work
+  expect(hardcoverLinks().filter((l) => l.entityId === deluxeId(id))).toEqual([]);
+  expect(hardcoverLinks().filter((l) => l.value === "HC-CMP-2").map((l) => l.entityId)).toEqual([holder]);
 });
 
 test("compare_load fetches the list and redirects back without an error", async () => {
@@ -146,4 +161,16 @@ test("compare_load fetches the list and redirects back without an error", async 
   const res = await act(id, { intent: "compare_load" });
   expect(res.status).toBe(302);
   expect(res.headers.get("Location")).toBe(`/series/${id}`);
+});
+
+test("compare_link links an assumed work, and the loader then shows it owned", async () => {
+  // test 1's series: the shared Compare Dawn work is in it, assumed by title
+  const id = getDb().select().from(series).all().find((s) => s.name === "Compare Loader")!.id;
+  const before = (await load(id)).compare.rows[0];
+  expect(before).toMatchObject({ kind: "assumed", via: "title" });
+  const res = await act(id, { intent: "compare_link", workId: String(before.work.workId), bookId: "HC-CMP-1" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  expect(hardcoverLinks().filter((l) => l.value === "HC-CMP-1").map((l) => l.entityId)).toEqual([before.work.workId]);
+  expect((await load(id)).compare.rows[0]).toMatchObject({ kind: "owned", work: { workId: before.work.workId } });
 });

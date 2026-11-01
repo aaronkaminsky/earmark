@@ -7,7 +7,7 @@ const m = (pos: number | null, title: string, id = `B${pos ?? title}`): SeriesMe
   ({ externalId: id, title, authors: ["Ann Author"], position: pos, releaseDate: null, releaseYear: 2000 });
 let nextId = 1;
 const w = (title: string, o: Partial<LibraryWork> = {}): LibraryWork =>
-  ({ workId: nextId++, title, author: "Ann Author", position: null, status: "read", linkedBookId: null, isbnBookId: null, ...o });
+  ({ workId: nextId++, title, author: "Ann Author", position: null, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, ...o });
 const shape = (c: ReturnType<typeof compareSeries>) =>
   c.rows.map((r) => [r.member.title, r.kind, "via" in r ? r.via : null]);
 const rel = (title: string, state: ReleaseRef["state"], id: number): ReleaseRef =>
@@ -81,4 +81,13 @@ test("a non-member identity never claims a member by position; an unlinked work 
   ], []);
   expect(shape(c)).toEqual([["Five", "missing", null], ["Six", "assumed", "position"], ["Seven", "missing", null]]);
   expect(c.extras.map((x) => x.title)).toEqual(["Other Book", "Seven Book"]);
+});
+
+test("an unclaimed work in Hardcover's list goes to inList, not extras; one not in the list stays an extra", () => {
+  const c = compareSeries([m(1, "One")], [
+    w("One"), w("One and Two Omnibus", { inHardcoverList: true, isbnBookId: "BX" }), w("Stray Book"),
+  ], []);
+  expect(c.inList.map((x) => x.title)).toEqual(["One and Two Omnibus"]);
+  expect(c.extras.map((x) => x.title)).toEqual(["Stray Book"]);
+  expect(shape(c)).toEqual([["One", "assumed", "title"]]);
 });

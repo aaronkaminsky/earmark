@@ -13,10 +13,13 @@ import { Textarea } from "../components/Textarea";
 import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { upsertLibraryEntry } from "../lib/catalog.server";
+import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
+import type { MergeCandidate } from "../lib/merge-entries";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
+import { searchLibrary } from "../lib/search.server";
 import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
+import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
@@ -40,10 +43,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const seriesQ = url.searchParams.get("seriesQ")?.trim() ?? "";
   const addableSeries = seriesNotContainingWork(db, id, w.mediaType, seriesQ);
   const creatorQ = url.searchParams.get("creatorQ")?.trim() ?? "";
+  const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
+  const mergeResults: MergeCandidate[] = mergeQ.length >= 2
+    ? searchLibrary(db, { q: mergeQ }).filter((r) => r.workId !== id).slice(0, 10)
+      .map((r) => ({ workId: r.workId, title: r.title, authors: r.authors, status: r.status }))
+    : [];
+  const mergeWith = Number(url.searchParams.get("mergeWith"));
+  const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   return {
     w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
+    snapshot: workSnapshot(db, id)!,
+    mergeQ,
+    mergeResults,
+    mergePreview: preview,
   };
 }
 
@@ -133,6 +147,35 @@ export async function action({ request, params }: Route.ActionArgs) {
       throw e;
     }
     return redirect(`/works/${id}`);
+  }
+
+  if (intent === "remove_work") {
+    const db = getDb();
+    const id = Number(params.id);
+    const snap = workSnapshot(db, id);
+    if (!snap) throw new Response("work not found", { status: 404 });
+    if (snap.eventCount > 0 && form.get("confirmHistory") !== "1") {
+      throw new Response("Tick the confirmation to delete read history", { status: 400 });
+    }
+    deleteWork(db, id);
+    return redirect(`/?removed=${encodeURIComponent(snap.title)}`);
+  }
+
+  if (intent === "merge_work") {
+    const db = getDb();
+    const id = Number(params.id);
+    const keepId = Number(form.get("keepId"));
+    const otherId = Number(form.get("otherId"));
+    if (!Number.isInteger(keepId) || keepId <= 0 || !Number.isInteger(otherId) || otherId <= 0) {
+      throw new Response("bad work", { status: 400 });
+    }
+    if (keepId === otherId) throw new Response("can't merge a book into itself", { status: 400 });
+    if (keepId !== id && otherId !== id) throw new Response("the merge must include this book", { status: 400 });
+    const [kept] = db.select().from(work).where(eq(work.id, keepId)).all();
+    const [other] = db.select().from(work).where(eq(work.id, otherId)).all();
+    if (!kept || !other) throw new Response("work not found", { status: 400 });
+    mergeWorks(db, keepId, otherId);
+    return redirect(`/works/${keepId}?merged=${encodeURIComponent(other.title)}`);
   }
 
   if (intent !== "update_status") throw new Response("bad intent", { status: 400 });

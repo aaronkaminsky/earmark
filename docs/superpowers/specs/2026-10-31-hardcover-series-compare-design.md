@@ -9,7 +9,7 @@
   - **Locke & Key #1**, "Vol. 1" and "Omnibus 1": an omnibus.
   - **Kingkiller #3**, *The Slow Regard of Silent Things* (Hardcover: 2.5) and *The Doors of Stone*: a wrong position.
 - **Hidden clutter:** 114 old "Find missing books" author-search rows sit unreviewed on series pages.
-- **Read history:** books marked *read* from the inbox record no read event, so "last read" and "next up" ignore them.
+- **Read history:** books marked *read* from the inbox record no read event, so one marked read today can't become "last read" over a dated read.
 
 ## Decisions (locked with the user, 2026-10-31)
 
@@ -44,7 +44,7 @@ type CompareRow =
   | { kind: "dismissed"; member: SeriesMember; release: ReleaseRef };
 
 compareSeries(members: SeriesMember[], works: LibraryWork[], releases: ReleaseRef[]):
-  { rows: CompareRow[]; extras: LibraryWork[] }
+  { rows: CompareRow[]; extras: LibraryWork[]; inList: LibraryWork[] }
 ```
 
 **Pairing.** For each member in canonical order, the works that point at it are collected by any of four routes:
@@ -58,7 +58,7 @@ A work pairs with at most one member: the first member, in canonical order, that
 - **1 work:** `owned` (via link) or `assumed` (via isbn, title or position). `positionDiffers` is true when the member has a position and the work's `series_work.position` differs. It is set only for linked works, per the position decision.
 - **2 or more works:** `duplicate`.
 
-**Extras** are the library works in the series that paired with no member.
+**Extras** are the library works in the series that paired with no member. Those whose cached ISBN book lists this Hardcover series (`LibraryWork.inHardcoverList`) are reported apart, as `inList`: they are in Hardcover's list but not one of its canonical numbered entries (`canonicalMembers` drops compilations, and unpositioned books when any position exists). The page shows them under "In Hardcover's list, not a numbered entry", with "Same as…" and the position control but no "Remove from series".
 
 **Inputs, cache-only.** The page never makes network calls on load. Two pieces of slice-1 infrastructure gain a `cacheOnly` option:
 - `cachedPostJson` with `cacheOnly: true` returns `null` on a miss instead of fetching.
@@ -101,11 +101,9 @@ It returns `null` when the members aren't cached. The page then shows today's li
 
 ## The read-event fix (2a)
 
-`addReleaseToLibrary` and `addSeriesMember` record `addConsumptionEvent(db, workId, { source: "manual", occurredAt: <now, ISO> })` when the resulting status is `read` or `in_progress`. The status is skipped when `preserveExistingStatus` kept an existing entry. Without a read event, "last read" and "next up" in `seriesProgress` ignore the book.
+`addReleaseToLibrary` and `addSeriesMember` record `addConsumptionEvent(db, workId, { source: "manual", occurredAt: <now, ISO> })` when the resulting status is `read` or `in_progress`. The status is skipped when `preserveExistingStatus` kept an existing entry.
 
-**The event is dated now.** `/add` records manual events with a null `occurred_at`, and `seriesProgress` orders "last read" by `occurred_at` first, so an undated event never moves "last read" past an imported read. Marking a book read is a statement about now. `/add`'s undated behaviour is left alone here; dating it too is part of the read-dates item below.
-
-There is also a one-off backfill script, `scripts/backfill-read-events-2026-10.ts`, kept as a historical record and not idempotent. It inserts one `manual` event for every work whose library status is `read` or `in_progress` and that has no consumption event, *and* that entered the library from a release (`external_id` provider `hardcover`, or a release row in state `added`). It prints the count and the titles. The user runs it after merging, against a fresh backup.
+**The event is dated now, and only the date changes behaviour.** `seriesProgress` picks "last read" among every work with status `read`, ordering by its latest `occurred_at` (missing counts as empty) and then its latest `source_ordinal`, with ties going to the later position. A read work with *no* event and one with an *undated* event therefore compare identically: an undated event is equivalent to no event for "last read" and "next up", and never moves "last read" past an imported read. `/add` records manual events with a null `occurred_at`. Marking a book read is a statement about now, so the dated event makes the book the series' last read. `/add`'s undated behaviour is left alone here; dating it too is part of the read-dates item below. No backfill is needed for earlier inbox reads: an undated event would change nothing that is shown.
 
 ## Needs-review worklist (2b)
 

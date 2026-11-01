@@ -275,6 +275,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         if (e.userFacing) return back(e.message);
         throw new Response(e.message, { status: 400 });
       }
+      console.error(`${intent} failed:`, e);
       return back(hardcoverErrorMessage(e));
     }
     return back();

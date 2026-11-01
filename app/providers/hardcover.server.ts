@@ -46,8 +46,9 @@ async function request<T>(
       },
     }) as { data: T } | null;
     if (json === null) return undefined;
-    // A cache hit is served even during the post-401 cooldown, so it proves nothing about the token.
-    if (!isCoolingDown(PROVIDER)) authRejectedAt = null;
+    // A cache hit is served even during the post-401 cooldown, so it proves nothing about the token;
+    // a cache-only read never reaches the network, so it proves nothing either.
+    if (!cacheOnly && !isCoolingDown(PROVIDER)) authRejectedAt = null;
     return json.data;
   } catch (e) {
     if (e instanceof ProviderAuthError) authRejectedAt = Date.now();

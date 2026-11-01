@@ -1,7 +1,9 @@
 import { Form, Link } from "react-router";
 import type { Comparison, CompareRow, LibraryWork } from "../lib/series-compare";
+import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { Input } from "./Input";
 import { Select } from "./Select";
 
 function StatusSelect({ label }: { label: string }) {
@@ -29,8 +31,42 @@ function AddForm({ row }: { row: CompareRow }) {
       <input type="hidden" name="intent" value="compare_add" />
       <input type="hidden" name="bookId" value={row.member.externalId} />
       <StatusSelect label={`Status for ${row.member.title}`} />
-      <Button type="submit" size="sm">Add</Button>
+      <Button type="submit" size="sm" aria-label={`Add ${row.member.title}`}>Add</Button>
     </Form>
+  );
+}
+
+/** The old list's manual position, for a book the comparison can't position (or positions wrongly). */
+function PositionForm({ work }: { work: LibraryWork }) {
+  return (
+    <Form method="post" preventScrollReset className="flex items-center gap-1">
+      <input type="hidden" name="intent" value="set_position" />
+      <input type="hidden" name="workId" value={work.workId} />
+      <Input
+        name="position" type="number" step="any" defaultValue={work.position ?? ""}
+        placeholder="#" className="w-16" aria-label={`Position of ${work.title}`}
+      />
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Set position of ${work.title}`}>Set</Button>
+    </Form>
+  );
+}
+
+function RemoveForm({ work }: { work: LibraryWork }) {
+  return (
+    <Form method="post" preventScrollReset>
+      <input type="hidden" name="intent" value="remove_work" />
+      <input type="hidden" name="workId" value={work.workId} />
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Remove ${work.title} from series`}>Remove from series</Button>
+    </Form>
+  );
+}
+
+function WorkControls({ work }: { work: LibraryWork }) {
+  return (
+    <>
+      <PositionForm work={work} />
+      <RemoveForm work={work} />
+    </>
   );
 }
 
@@ -43,13 +79,18 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
             {row.positionDiffers ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">position {row.work.position ?? "—"} → {row.member.position}</span> : null}
           </td>
           <td className="py-2">
-            {row.positionDiffers ? (
-              <Form method="post" preventScrollReset>
-                <input type="hidden" name="intent" value="compare_position" />
-                <input type="hidden" name="workId" value={row.work.workId} />
-                <Button type="submit" variant="secondary" size="sm">Use {row.member.position}</Button>
-              </Form>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {row.positionDiffers ? (
+                <Form method="post" preventScrollReset>
+                  <input type="hidden" name="intent" value="compare_position" />
+                  <input type="hidden" name="workId" value={row.work.workId} />
+                  <Button type="submit" variant="secondary" size="sm" aria-label={`Use ${row.member.position} for ${row.work.title}`}>
+                    Use {row.member.position}
+                  </Button>
+                </Form>
+              ) : null}
+              <WorkControls work={row.work} />
+            </div>
           </td>
         </>
       );
@@ -58,12 +99,15 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
         <>
           <td className="py-2">⚠ <WorkLabel work={row.work} /> <span className="text-xs text-gray-500 dark:text-gray-400">(matched by {row.via})</span></td>
           <td className="py-2">
-            <Form method="post" preventScrollReset>
-              <input type="hidden" name="intent" value="compare_link" />
-              <input type="hidden" name="workId" value={row.work.workId} />
-              <input type="hidden" name="bookId" value={row.member.externalId} />
-              <Button type="submit" variant="secondary" size="sm">Link</Button>
-            </Form>
+            <div className="flex flex-wrap items-center gap-2">
+              <Form method="post" preventScrollReset>
+                <input type="hidden" name="intent" value="compare_link" />
+                <input type="hidden" name="workId" value={row.work.workId} />
+                <input type="hidden" name="bookId" value={row.member.externalId} />
+                <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
+              </Form>
+              <WorkControls work={row.work} />
+            </div>
           </td>
         </>
       );
@@ -71,7 +115,14 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
       return (
         <>
           <td className="py-2">⧉ {row.works.length} copies: {row.works.map((w, i) => <span key={w.workId}>{i ? " · " : ""}<WorkLabel work={w} /></span>)}</td>
-          <td className="py-2 text-xs text-gray-500 dark:text-gray-400">merging comes in the next update</td>
+          <td className="py-2">
+            <div className="space-y-1">
+              {row.works.map((w) => (
+                <div key={w.workId} className="flex flex-wrap items-center gap-2"><WorkControls work={w} /></div>
+              ))}
+              <p className="text-xs text-gray-500 dark:text-gray-400">merging comes in the next update</p>
+            </div>
+          </td>
         </>
       );
     case "missing":
@@ -85,7 +136,7 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
                 <Form method="post" preventScrollReset>
                   <input type="hidden" name="intent" value="compare_dismiss" />
                   <input type="hidden" name="bookId" value={row.member.externalId} />
-                  <Button type="submit" variant="secondary" size="sm">Dismiss</Button>
+                  <Button type="submit" variant="secondary" size="sm" aria-label={`Dismiss ${row.member.title}`}>Dismiss</Button>
                 </Form>
               ) : null}
             </div>
@@ -100,6 +151,42 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
         </>
       );
   }
+}
+
+function PairForm({ work, pairable }: { work: LibraryWork; pairable: SeriesMember[] }) {
+  return (
+    <Form method="post" preventScrollReset className="flex items-center gap-1">
+      <input type="hidden" name="intent" value="compare_pair" />
+      <input type="hidden" name="workId" value={work.workId} />
+      <Select name="bookId" aria-label={`Hardcover book that ${work.title} is`}>
+        {pairable.map((m) => <option key={m.externalId} value={m.externalId}>{m.position ?? "—"} · {m.title}</option>)}
+      </Select>
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Pair ${work.title}`}>Same as</Button>
+    </Form>
+  );
+}
+
+/** Works no row claimed. Those in Hardcover's list get a position control instead of Remove. */
+function WorkList({ title, works, pairable, inList }: {
+  title: string; works: LibraryWork[]; pairable: SeriesMember[]; inList: boolean;
+}) {
+  if (!works.length) return null;
+  return (
+    <div className="mt-4">
+      <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h3>
+      <ul className="space-y-2 text-sm">
+        {works.map((w) => (
+          <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
+            <span><WorkLabel work={w} />{w.position != null ? <span className="text-xs text-gray-500 dark:text-gray-400"> · #{w.position}</span> : null}</span>
+            <span className="flex flex-wrap items-center gap-2">
+              {pairable.length ? <PairForm work={w} pairable={pairable} /> : null}
+              {inList ? <PositionForm work={w} /> : <RemoveForm work={w} />}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export function SeriesComparison({ compare, followed }: { compare: Comparison; followed: boolean }) {
@@ -127,35 +214,8 @@ export function SeriesComparison({ compare, followed }: { compare: Comparison; f
           </tbody>
         </table>
       </div>
-      {compare.extras.length ? (
-        <div className="mt-4">
-          <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Not in Hardcover's list</h3>
-          <ul className="space-y-2 text-sm">
-            {compare.extras.map((w) => (
-              <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
-                <span><WorkLabel work={w} />{w.position != null ? <span className="text-xs text-gray-500 dark:text-gray-400"> · #{w.position}</span> : null}</span>
-                <span className="flex flex-wrap items-center gap-2">
-                  {pairable.length ? (
-                    <Form method="post" preventScrollReset className="flex items-center gap-1">
-                      <input type="hidden" name="intent" value="compare_pair" />
-                      <input type="hidden" name="workId" value={w.workId} />
-                      <Select name="bookId" aria-label={`Hardcover book that ${w.title} is`}>
-                        {pairable.map((m) => <option key={m.externalId} value={m.externalId}>{m.position ?? "—"} · {m.title}</option>)}
-                      </Select>
-                      <Button type="submit" variant="secondary" size="sm">Same as</Button>
-                    </Form>
-                  ) : null}
-                  <Form method="post" preventScrollReset>
-                    <input type="hidden" name="intent" value="remove_work" />
-                    <input type="hidden" name="workId" value={w.workId} />
-                    <Button type="submit" variant="secondary" size="sm">Remove from series</Button>
-                  </Form>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <WorkList title="Not in Hardcover's list" works={compare.extras} pairable={pairable} inList={false} />
+      <WorkList title="In Hardcover's list, not a numbered entry" works={compare.inList} pairable={pairable} inList />
     </section>
   );
 }

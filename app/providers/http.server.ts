@@ -108,11 +108,13 @@ async function cachedRequestJson(
     cacheOnly,
   } = opts;
   const now = new Date().toISOString();
+  // Cache-only callers (page loads) take any cached row, expired or not: a stale answer is still
+  // the right thing to display, and they never wait on the network or trip a cooldown.
   const hit = db.select().from(providerCache)
-    .where(and(eq(providerCache.provider, provider), eq(providerCache.key, cacheKey), gt(providerCache.expiresAt, now)))
+    .where(and(eq(providerCache.provider, provider), eq(providerCache.key, cacheKey),
+      cacheOnly ? undefined : gt(providerCache.expiresAt, now)))
     .get();
   if (hit) return JSON.parse(hit.payload);
-  // Cache-only callers (page loads) never wait on the network or trip a cooldown.
   if (cacheOnly) return null;
 
   const coolingFor = (cooldownUntil.get(provider) ?? 0) - Date.now();

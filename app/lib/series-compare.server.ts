@@ -1,12 +1,12 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { externalId, libraryEntry, release, series, seriesWork, work } from "../db/schema";
-import type { SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
+import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getSeriesFollow } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
 import { matchKey } from "./normalize";
-import { compareSeries, type Comparison, type LibraryWork, type ReleaseRef } from "./series-compare";
+import { compareSeries, inListLink, type Comparison, type LibraryWork, type ReleaseRef } from "./series-compare";
 
 function matchedSeries(db: Db, seriesId: number) {
   const s = db.select().from(series).where(eq(series.id, seriesId)).get();
@@ -35,7 +35,7 @@ export async function loadComparison(
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
-  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId"> & { isbn: string | null })[];
+  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList"> & { isbn: string | null })[];
   // A work can hold Hardcover links for other series' lists too: prefer the one in this list.
   const memberIds = new Set(members.map((m) => m.externalId));
   const linksByWork = new Map<number, string[]>();
@@ -45,13 +45,16 @@ export async function loadComparison(
        AND x.entity_id IN (SELECT work_id FROM series_work WHERE series_id = ?) ORDER BY x.id`,
   ).all(seriesId) as { workId: number; value: string }[];
   for (const l of linkRows) linksByWork.set(l.workId, [...(linksByWork.get(l.workId) ?? []), l.value]);
-  const linkedBookId = (workId: number) => {
-    const all = linksByWork.get(workId) ?? [];
-    return all.find((v) => memberIds.has(v)) ?? all[0] ?? null;
-  };
   const isbns = [...new Set(rows.map((r) => r.isbn).filter((i): i is string => !!i))];
-  const books = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
-  const works: LibraryWork[] = rows.map(({ isbn, ...r }) => ({ ...r, linkedBookId: linkedBookId(r.workId), isbnBookId: isbn ? books.get(isbn)?.bookId ?? null : null }));
+  const books: Map<string, IsbnBook> = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
+  const hardcoverId = String(s.hardcoverSeriesId);
+  const works: LibraryWork[] = rows.map(({ isbn, ...r }) => {
+    const book = isbn ? books.get(isbn) : undefined;
+    return {
+      ...r, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds), isbnBookId: book?.bookId ?? null,
+      inHardcoverList: !!book?.series.some((x) => x.externalId === hardcoverId),
+    };
+  });
   const f = getSeriesFollow(db, seriesId);
   const releases: ReleaseRef[] = f
     ? db.select({ id: release.id, matchKey: release.matchKey, state: release.state }).from(release)
@@ -163,10 +166,12 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
   if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
   const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
-    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).all();
+    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).orderBy(externalId.id).all();
   if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
   const members = await source.listMembers(String(s.hardcoverSeriesId));
-  const member = members?.find((m) => links.some((l) => l.value === m.externalId));
+  // The same choice loadComparison makes, so "Use X" writes the member the page showed.
+  const chosen = inListLink(links.map((l) => l.value), new Set((members ?? []).map((m) => m.externalId)));
+  const member = members?.find((m) => m.externalId === chosen);
   if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
   db.update(seriesWork).set({ position: member.position })
     .where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, workId))).run();

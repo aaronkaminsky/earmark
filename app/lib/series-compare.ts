@@ -7,6 +7,8 @@ export type LibraryWork = {
   linkedBookId: string | null;
   /** The Hardcover book this work's first ISBN resolved to, from the cached lookup. */
   isbnBookId: string | null;
+  /** The cached ISBN lookup lists this series among the book's series, even if not as a numbered entry. */
+  inHardcoverList: boolean;
 };
 export type ReleaseRef = { id: number; matchKey: string; state: "new" | "seen" | "added" | "dismissed" };
 
@@ -17,7 +19,13 @@ export type CompareRow =
   | { kind: "missing"; member: SeriesMember; release: ReleaseRef | null }
   | { kind: "dismissed"; member: SeriesMember; release: ReleaseRef };
 
-export type Comparison = { rows: CompareRow[]; extras: LibraryWork[] };
+/** extras: not in Hardcover's list at all. inList: in its list, but not one of the numbered entries. */
+export type Comparison = { rows: CompareRow[]; extras: LibraryWork[]; inList: LibraryWork[] };
+
+/** Of a work's Hardcover links, the one that is a member of this list (else its first link). */
+export function inListLink(links: string[], memberIds: ReadonlySet<string>): string | null {
+  return links.find((v) => memberIds.has(v)) ?? links[0] ?? null;
+}
 
 type Via = "link" | "isbn" | "title" | "position";
 
@@ -81,7 +89,7 @@ export function compareSeries(members: SeriesMember[], works: LibraryWork[], rel
     if (release?.state === "dismissed") return { kind: "dismissed", member, release };
     return { kind: "missing", member, release: release && (release.state === "new" || release.state === "seen") ? release : null };
   });
-  const extras = works.filter((x) => !claimed.has(x.workId))
+  const unclaimed = works.filter((x) => !claimed.has(x.workId))
     .sort(byPositionThenTitle((x) => x.position, (x) => x.title));
-  return { rows, extras };
+  return { rows, extras: unclaimed.filter((x) => !x.inHardcoverList), inList: unclaimed.filter((x) => x.inHardcoverList) };
 }

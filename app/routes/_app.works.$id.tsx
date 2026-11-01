@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Library, ShoppingCart } from "lucide-react";
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -201,7 +202,9 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ } = useLoaderData<typeof loader>();
+  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
+  const [sp] = useSearchParams();
+  const merged = sp.get("merged");
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   // Title plus one creator: enough to disambiguate in a catalogue search without over-
   // constraining it, and SJPL has no public API so this is a plain keyword query.
@@ -209,6 +212,11 @@ export default function WorkPage() {
   return (
     <div>
       <PageHeader title={w.title} />
+      {merged ? (
+        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
+          Merged "{merged}" into this book.
+        </p>
+      ) : null}
       <div className="mb-6 flex flex-wrap gap-4">
         <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
         <div className="flex-1 space-y-2 text-sm">
@@ -368,6 +376,7 @@ export default function WorkPage() {
       <ul className="mb-6 space-y-1 text-sm">{editions.map((e) => <li key={e.id}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}</ul>
       <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">History</h2>
       <ul className="space-y-1 text-sm">{events.map((e) => <li key={e.id}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}</ul>
+      <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} />
     </div>
   );
 }

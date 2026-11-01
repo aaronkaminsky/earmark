@@ -106,3 +106,21 @@ test("undoing a series merge after one moved work was deleted restores the rest"
   const ids = db.select().from(seriesWork).where(eq(seriesWork.seriesId, restoredId)).all().map((l) => l.workId);
   expect(ids).toEqual([w2]);
 });
+
+test("deleteWork only removes external ids of its own entity type, even when another entity shares the number", () => {
+  const { db, a } = seedTwo();
+  // Plant other-type external ids whose entity_id collides with the real edition id and work id.
+  db.insert(externalId).values([
+    { entityType: "creator", entityId: a.editionId, provider: "collide", value: "CE" },
+    { entityType: "series", entityId: a.workId, provider: "collide", value: "SW" },
+  ]).run();
+
+  deleteWork(db, a.workId);
+
+  const left = db.select().from(externalId).where(eq(externalId.provider, "collide")).all()
+    .map((r) => `${r.entityType}:${r.entityId}:${r.value}`).sort();
+  expect(left).toEqual([`creator:${a.editionId}:CE`, `series:${a.workId}:SW`].sort());
+  // Positive control: the work's own edition external id really was deleted.
+  expect(db.select().from(externalId)
+    .where(and(eq(externalId.entityType, "edition"), eq(externalId.entityId, a.editionId))).all()).toHaveLength(0);
+});

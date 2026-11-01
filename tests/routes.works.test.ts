@@ -639,6 +639,7 @@ test("merge_work rejects a missing other work", async () => {
   const id = await seedWork("MG2", "Merge Missing Other");
   const res = await postWork(id, { intent: "merge_work", keepId: String(id), otherId: "999999" });
   expect(res.status).toBe(400);
+  expect(await res.text()).toBe("work not found");
   expect(await workExists(id)).toBe(true);
 });
 
@@ -648,6 +649,7 @@ test("merge_work rejects a pair that does not involve this page's work", async (
   const y = await seedWork("MG5", "Merge Y");
   const res = await postWork(page, { intent: "merge_work", keepId: String(x), otherId: String(y) });
   expect(res.status).toBe(400);
+  expect(await res.text()).toBe("the merge must include this book");
   expect(await workExists(x)).toBe(true);
   expect(await workExists(y)).toBe(true);
 });
@@ -682,4 +684,69 @@ test("loader returns merge search results without the current work, and a previe
 
   const none = await load("");
   expect(none.mergePreview).toBeNull();
+});
+
+test("remove_work with exactly one event still demands the confirmation", async () => {
+  const id = await seedWork("RM4", "Remove One Event", { events: 1 });
+  const res = await postWork(id, { intent: "remove_work" });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("Tick the confirmation to delete read history");
+  expect(await workExists(id)).toBe(true);
+});
+
+test("remove_work accepts only confirmHistory=1, not any truthy value", async () => {
+  const id = await seedWork("RM5", "Remove Wrong Confirm", { events: 2 });
+  const res = await postWork(id, { intent: "remove_work", confirmHistory: "on" });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("Tick the confirmation to delete read history");
+  expect(await workExists(id)).toBe(true);
+});
+
+test("remove_work on a missing work is a 404", async () => {
+  const res = await postWork(987654, { intent: "remove_work" });
+  expect(res).toBeInstanceOf(Response);
+  expect(res.status).toBe(404);
+  expect(await res.text()).toBe("work not found");
+});
+
+test("merge_work rejects non-numeric and non-positive ids as a bad work", async () => {
+  const id = await seedWork("MG8", "Merge Bad Ids");
+  for (const bad of ["abc", "0"]) {
+    const res = await postWork(id, { intent: "merge_work", keepId: String(id), otherId: bad });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe("bad work");
+    const res2 = await postWork(id, { intent: "merge_work", keepId: bad, otherId: String(id) });
+    expect(res2.status).toBe(400);
+    expect(await res2.text()).toBe("bad work");
+  }
+  expect(await workExists(id)).toBe(true);
+});
+
+test("loader merge search needs two characters, even when the one-letter word is indexed", async () => {
+  const current = await seedWork("MS0", "Threshold Current");
+  const q = await seedWork("MS1", "Threshold Q Book", { status: "read" });
+  const qz = await seedWork("MS2", "Threshold Qz Book", { status: "read" });
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const load = async (qs: string) => (loader as any)({
+    request: await authedRequest(`http://x/works/${current}${qs}`), params: { id: String(current) },
+  });
+  const ids = (r: { mergeResults: { workId: number }[] }) => r.mergeResults.map((m) => m.workId);
+
+  expect(ids(await load("?mergeQ=Qz"))).toEqual([qz]);
+  // Positive control: the one-letter word is indexed and matches once the query is long enough.
+  expect(ids(await load("?mergeQ=Threshold%20Q"))).toContain(q);
+  expect(ids(await load("?mergeQ=Q"))).toEqual([]);
+});
+
+test("loader merge search caps results at 10 and leaves out the current work", async () => {
+  const current = await seedWork("MC0", "Capword Current", { status: "read" });
+  const others: number[] = [];
+  for (let i = 1; i <= 12; i++) others.push(await seedWork(`MC${i}`, `Capword Book ${i}`, { status: "read" }));
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const res = await (loader as any)({
+    request: await authedRequest(`http://x/works/${current}?mergeQ=Capword`), params: { id: String(current) },
+  });
+  expect(res.mergeResults).toHaveLength(10);
+  expect(res.mergeResults.map((m: { workId: number }) => m.workId)).not.toContain(current);
+  for (const m of res.mergeResults) expect(others).toContain(m.workId);
 });

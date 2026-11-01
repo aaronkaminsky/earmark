@@ -75,3 +75,12 @@ test("mergePreview is null for the same id or a missing work", () => {
   expect(mergePreview(db, a, a)).toBeNull();
   expect(mergePreview(db, a, 9999)).toBeNull();
 });
+
+test("mergePreview outcome keeps the kept work's series position, not the dropped one's", () => {
+  const db = createTestDb();
+  const a = mk(db, "/works/OLMP8W", "Pos A", { seriesName: "Position Series", seriesPosition: 1 });
+  const b = mk(db, "/works/OLMP9W", "Pos B", { seriesName: "Position Series", seriesPosition: 3 });
+  const p = mergePreview(db, a, b)!;
+  expect(p.outcomes[a].series).toEqual([{ seriesId: expect.any(Number), seriesName: "Position Series", position: 1 }]);
+  expect(p.outcomes[b].series).toEqual([{ seriesId: expect.any(Number), seriesName: "Position Series", position: 3 }]);
+});

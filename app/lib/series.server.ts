@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork } from "../db/schema";
+import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
@@ -316,7 +316,14 @@ export function undoLastMerge(db: Db): number {
     }).returning().all();
 
     const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; wasOnTargetBefore: boolean }[];
+    // A moved work may since have been deleted, or merged away (mergeWorks deletes its source), and
+    // re-linking it would fail the foreign key and roll back the whole undo.
+    const movedIds = movedWorks.map((m) => m.workId);
+    const stillThere = new Set(movedIds.length
+      ? db.select({ id: work.id }).from(work).where(inArray(work.id, movedIds)).all().map((r) => r.id)
+      : []);
     for (const { workId, position, wasOnTargetBefore } of movedWorks) {
+      if (!stillThere.has(workId)) continue;
       if (!wasOnTargetBefore) {
         db.delete(seriesWork)
           .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();

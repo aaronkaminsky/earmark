@@ -202,3 +202,29 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     db.delete(work).where(eq(work.id, sourceId)).run();
   });
 }
+
+/**
+ * Deletes a work and everything attached to it, in FK-safe order (foreign_keys is ON). Import
+ * items keep their row with the pointer cleared; releases, creators and series are untouched.
+ * The search_index row goes through the work_fts_ad trigger. Irreversible: there is no undo.
+ */
+export function deleteWork(db: Db, workId: number): void {
+  db.transaction(() => {
+    const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+    if (!w) throw new Error("work not found");
+    const editionIds = db.select({ id: edition.id }).from(edition).where(eq(edition.workId, workId)).all().map((e) => e.id);
+
+    db.delete(consumptionEvent).where(eq(consumptionEvent.workId, workId)).run();
+    if (editionIds.length) {
+      db.delete(externalId)
+        .where(and(eq(externalId.entityType, "edition"), inArray(externalId.entityId, editionIds))).run();
+    }
+    db.delete(edition).where(eq(edition.workId, workId)).run();
+    db.delete(workCreator).where(eq(workCreator.workId, workId)).run();
+    db.delete(seriesWork).where(eq(seriesWork.workId, workId)).run();
+    db.delete(externalId).where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).run();
+    db.delete(libraryEntry).where(eq(libraryEntry.workId, workId)).run();
+    db.update(importItem).set({ workId: null }).where(eq(importItem.workId, workId)).run();
+    db.delete(work).where(eq(work.id, workId)).run();
+  });
+}

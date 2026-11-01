@@ -1,4 +1,4 @@
-import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "./types";
+import type { CacheOpts, MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -45,6 +45,26 @@ const canonMembers: SeriesMember[] = ["Canon Dawn", "Canon Rising", "Canon Fall"
 }));
 const canonMatch = { externalId: CANON_SERIES_ID, name: "Canon Saga", slug: CANON_SLUG };
 
+// Reserved for e2e/series-compare.spec.ts and tests/routes.series-compare.test.ts: a second series the
+// fixture series source knows. Book 1 resolves by ISBN; the "Deluxe" import is really book 2 but
+// matches nothing, so it lands in the comparison's extras.
+export const COMPARE_ISBN = "9780000000301";
+export const COMPARE_EXTRA_ISBN = "9780000000318";
+export const COMPARE_SERIES_ID = "9002";
+export const COMPARE_SLUG = "compare-saga";
+const compareBookOne: WorkCandidate = {
+  provider: "fixture", externalId: "F-CP1", title: "Compare Dawn", authors: ["Compare Testauthor"],
+  isbns: [COMPARE_ISBN], seriesName: "Compare Saga", seriesPosition: 1,
+};
+const compareExtra: WorkCandidate = {
+  provider: "fixture", externalId: "F-CPX", title: "Compare Rising Deluxe Edition", authors: ["Compare Testauthor"],
+  isbns: [COMPARE_EXTRA_ISBN], seriesName: "Compare Saga", seriesPosition: 9,
+};
+const compareMembers: SeriesMember[] = ["Compare Dawn", "Compare Rising", "Compare Fall", "Compare End"].map((title, i) => ({
+  externalId: `HC-CMP-${i + 1}`, title, authors: ["Compare Testauthor"], position: i + 1, releaseDate: null, releaseYear: 2010 + i,
+}));
+const compareMatch = { externalId: COMPARE_SERIES_ID, name: "Compare Saga", slug: COMPARE_SLUG };
+
 export function fixtureProvider(): MetadataProvider {
   return {
     name: "fixture",
@@ -61,26 +81,41 @@ export function fixtureProvider(): MetadataProvider {
       const shelfMatch = shelfBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (shelfMatch) return [shelfMatch];
       if (author === "Canon Testauthor" || title?.toLowerCase() === "canon dawn") return [canonBookOne];
+      if (author === "Compare Testauthor") return [compareBookOne, compareExtra];
+      const compareHit = [compareBookOne, compareExtra].find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (compareHit) return [compareHit];
       return [];
     },
     async lookupByIsbn(isbn) {
       if (isbn === CANON_ISBN) return canonBookOne;
+      if (isbn === COMPARE_ISBN) return compareBookOne;
+      if (isbn === COMPARE_EXTRA_ISBN) return compareExtra;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
     },
   };
 }
 
+// Like the real source's cache: a series' list is "cached" once a normal (not cache-only) call has
+// listed it, so a cache-only page load before then sees undefined. Module-level, per process.
+const listedSeries = new Set<string>();
+
 export function fixtureSeriesSource(): SeriesSource {
   return {
     name: "fixture",
-    async booksByIsbn(isbns) {
-      return new Map(isbns.filter((i) => i === CANON_ISBN)
-        .map((i) => [i, { bookId: "HC-CANON-1", series: [canonMatch] }]));
+    async booksByIsbn(isbns, _opts?: CacheOpts) {
+      const found = new Map<string, { bookId: string; series: typeof canonMatch[] }>();
+      if (isbns.includes(CANON_ISBN)) found.set(CANON_ISBN, { bookId: "HC-CANON-1", series: [canonMatch] });
+      if (isbns.includes(COMPARE_ISBN)) found.set(COMPARE_ISBN, { bookId: "HC-CMP-1", series: [compareMatch] });
+      return found;
     },
-    async listMembers(seriesId) {
+    async listMembers(seriesId, opts?: CacheOpts) {
+      if (opts?.cacheOnly && !listedSeries.has(seriesId)) return undefined;
+      listedSeries.add(seriesId);
+      if (seriesId === COMPARE_SERIES_ID) return [...compareMembers];
       return seriesId === CANON_SERIES_ID ? [...canonMembers] : null;
     },
     async findSeries(ref) {
+      if ("id" in ref ? String(ref.id) === COMPARE_SERIES_ID : ref.slug === COMPARE_SLUG) return compareMatch;
       return ("id" in ref ? String(ref.id) === CANON_SERIES_ID : ref.slug === CANON_SLUG) ? canonMatch : null;
     },
   };

@@ -8,6 +8,7 @@ import { Card } from "../components/Card";
 import { CoverThumb } from "../components/CoverThumb";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
@@ -15,6 +16,11 @@ import { requireAuth } from "../lib/auth.server";
 import {
   clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries,
 } from "../lib/hardcover-link.server";
+import type { LibraryStatus } from "../lib/import.server";
+import {
+  CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, linkWorkToMember, loadComparison,
+} from "../lib/series-compare.server";
+import type { Comparison } from "../lib/series-compare";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
   AllProvidersFailedError, addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries,
@@ -47,6 +53,16 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const addAuthor = url.searchParams.get("addAuthor")?.trim() ?? "";
   const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
   const row = db.select().from(series).where(eq(series.id, seriesId)).get();
+  const source = getSeriesSource(db);
+  const matched = !!row && (row.hardcoverStatus === "matched" || row.hardcoverStatus === "manual");
+  let compare: Comparison | null = null;
+  if (source && matched) {
+    try {
+      compare = await loadComparison(db, source, seriesId, { cacheOnly: true });
+    } catch (e) {
+      console.error("loading the Hardcover comparison failed:", e);
+    }
+  }
   return {
     ...seriesProgress(db, seriesId),
     addAuthor,
@@ -60,11 +76,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     findError: url.searchParams.get("findError") === "1",
     findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
     providerNames: getProviders(db).map((p) => p.name),
-    hardcover: getSeriesSource(db) && row
+    hardcover: source && row
       ? { status: row.hardcoverStatus, name: row.hardcoverName, slug: row.hardcoverSlug }
       : null,
     hardcoverAuthRejected: hardcoverAuthRejected(),
     hardcoverError: url.searchParams.get("hardcoverError"),
+    compare,
+    compareLoadable: !!source && matched && compare === null,
+    compareError: url.searchParams.get("compareError"),
   };
 }
 
@@ -218,6 +237,48 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     const { error } = await setSeriesManually(db, source, seriesId, String(form.get("ref") ?? ""));
     return back(error);
+  }
+  if (intent.startsWith("compare_")) {
+    const seriesId = Number(params.id);
+    const db = getDb();
+    if (!db.select().from(series).where(eq(series.id, seriesId)).get()) throw new Response("series not found", { status: 404 });
+    const source = getSeriesSource(db);
+    if (!source) throw new Response("Hardcover is not configured", { status: 400 });
+    const back = (error: string | null = null) =>
+      redirect(`/series/${seriesId}${error ? `?compareError=${encodeURIComponent(error)}` : ""}`);
+    const bookId = String(form.get("bookId") ?? "");
+    const workId = Number(form.get("workId"));
+    const needWork = () => {
+      if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
+    };
+    try {
+      if (intent === "compare_load") {
+        await loadComparison(db, source, seriesId, { cacheOnly: false });
+      } else if (intent === "compare_add") {
+        const status = String(form.get("status"));
+        if (!["want_to_read", "in_progress", "read"].includes(status)) throw new Response("bad status", { status: 400 });
+        await addSeriesMember(db, source, seriesId, bookId, status as LibraryStatus);
+      } else if (intent === "compare_dismiss") {
+        await dismissSeriesMember(db, source, seriesId, bookId);
+      } else if (intent === "compare_link" || intent === "compare_pair") {
+        needWork();
+        await linkWorkToMember(db, source, seriesId, workId, bookId);
+      } else if (intent === "compare_position") {
+        needWork();
+        await applyMemberPosition(db, source, seriesId, workId);
+      } else {
+        throw new Response("bad intent", { status: 400 });
+      }
+    } catch (e) {
+      if (e instanceof Response) throw e;
+      if (e instanceof CompareError) {
+        if (e.userFacing) return back(e.message);
+        throw new Response(e.message, { status: 400 });
+      }
+      console.error(`${intent} failed:`, e);
+      return back(hardcoverErrorMessage(e));
+    }
+    return back();
   }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
   const rawTargetId = form.get("targetId");
@@ -379,6 +440,17 @@ export default function SeriesPage() {
         </div>
       ) : null}
 
+      {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
+      {p.compare ? (
+        <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+      ) : (
+        <>
+          {p.compareLoadable ? (
+            <Form method="post" className="mb-3">
+              <input type="hidden" name="intent" value="compare_load" />
+              <Button type="submit" variant="secondary" size="sm">Load Hardcover comparison</Button>
+            </Form>
+          ) : null}
       <ol className="mb-6 space-y-2">
         {p.works.map((w) => (
           <li key={w.workId} value={w.position ?? undefined} className="flex items-center justify-between gap-3">
@@ -413,6 +485,8 @@ export default function SeriesPage() {
         Position sets reading order (decimals like 1.5 are fine, to slot a book between two others). Books without a
         position fall back to sorting by first-publication year, then title.
       </p>
+        </>
+      )}
 
       <section className="mb-6">
         <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h2>

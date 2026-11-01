@@ -98,6 +98,26 @@ test("a token already prefixed with Bearer is sent unchanged", async () => {
   expect((fetchMock.mock.calls[0][1] as RequestInit).headers).toMatchObject({ authorization: "Bearer abc" });
 }, 15_000);
 
+test("cacheOnly: listMembers is undefined and booksByIsbn empty until a normal call caches them", async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(ok({ series_by_pk: { id: 4242, book_series: [
+      { position: 1, book: { id: 1, title: "Only", release_year: 2001, release_date: null, compilation: false,
+        users_count: 9, contributions: [{ contribution: null, author: { name: "A" } }] } },
+    ] } }))
+    .mockResolvedValueOnce(ok({ editions: [{ book: { id: 1, book_series: [] } }] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const db = createTestDb();
+  const src = hardcoverSeriesSource(db);
+  expect(await src.listMembers("4242", { cacheOnly: true })).toBeUndefined();
+  expect((await src.booksByIsbn(["9781111111111"], { cacheOnly: true })).size).toBe(0);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect((await src.listMembers("4242"))?.map((m) => m.title)).toEqual(["Only"]);
+  await src.booksByIsbn(["9781111111111"]);
+  expect((await src.listMembers("4242", { cacheOnly: true }))?.map((m) => m.title)).toEqual(["Only"]);
+  expect([...(await src.booksByIsbn(["9781111111111"], { cacheOnly: true })).keys()]).toEqual(["9781111111111"]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+}, 15_000);
+
 test("seed the cache for the later cooldown test", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ series: [{ id: 42, name: "Cached", slug: "cached-slug" }] })));
   expect(await hardcoverSeriesSource(sharedDb).findSeries({ slug: "cached-slug" }))

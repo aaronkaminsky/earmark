@@ -94,7 +94,7 @@ async function cachedRequestJson(
   cacheKey: string,
   requestUrl: string,
   init: RequestInit,
-  opts: RequestOpts & { logUrl: string; authIsOutage?: boolean; rejectBody?: (json: unknown) => string | null },
+  opts: RequestOpts & { logUrl: string; authIsOutage?: boolean; rejectBody?: (json: unknown) => string | null; cacheOnly?: boolean },
 ): Promise<unknown> {
   const {
     ttlSeconds = 60 * 60 * 24 * 7,
@@ -105,12 +105,17 @@ async function cachedRequestJson(
     logUrl,
     authIsOutage,
     rejectBody,
+    cacheOnly,
   } = opts;
   const now = new Date().toISOString();
+  // Cache-only callers (page loads) take any cached row, expired or not: a stale answer is still
+  // the right thing to display, and they never wait on the network or trip a cooldown.
   const hit = db.select().from(providerCache)
-    .where(and(eq(providerCache.provider, provider), eq(providerCache.key, cacheKey), gt(providerCache.expiresAt, now)))
+    .where(and(eq(providerCache.provider, provider), eq(providerCache.key, cacheKey),
+      cacheOnly ? undefined : gt(providerCache.expiresAt, now)))
     .get();
   if (hit) return JSON.parse(hit.payload);
+  if (cacheOnly) return null;
 
   const coolingFor = (cooldownUntil.get(provider) ?? 0) - Date.now();
   if (coolingFor > 0) {
@@ -176,7 +181,7 @@ export async function cachedFetchJson(
  */
 export async function cachedPostJson(
   db: Db, provider: string, url: string, body: unknown,
-  opts: RequestOpts & { headers?: Record<string, string>; rejectBody?: (json: unknown) => string | null } = {},
+  opts: RequestOpts & { headers?: Record<string, string>; rejectBody?: (json: unknown) => string | null; cacheOnly?: boolean } = {},
 ): Promise<unknown> {
   const payload = JSON.stringify(body);
   const cacheKey = `POST ${url} ${createHash("sha256").update(payload).digest("hex")}`;

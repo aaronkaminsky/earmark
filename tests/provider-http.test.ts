@@ -370,3 +370,48 @@ test("concurrent calls to one provider are spaced by minIntervalMs", async () =>
   expect(times).toHaveLength(2);
   expect(times[1] - times[0]).toBeGreaterThanOrEqual(190);
 });
+
+test("POST cacheOnly returns null on a miss without fetching, and the payload on a hit", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: 7 })));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await cachedPostJson(db, "post-cacheonly", "https://x/gql", { q: 1 }, { minIntervalMs: 0, cacheOnly: true })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+  await cachedPostJson(db, "post-cacheonly", "https://x/gql", { q: 1 }, { minIntervalMs: 0 });
+  expect(await cachedPostJson(db, "post-cacheonly", "https://x/gql", { q: 1 }, { minIntervalMs: 0, cacheOnly: true }))
+    .toEqual({ data: 7 });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("POST cacheOnly serves an expired row without fetching; a normal call refetches it", async () => {
+  const db = createTestDb();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ data: "old" })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ data: "new" })));
+  vi.stubGlobal("fetch", fetchMock);
+  await cachedPostJson(db, "post-cacheonly-stale", "https://x/gql", { q: 1 }, { minIntervalMs: 0 });
+  db.$client.prepare("UPDATE provider_cache SET expires_at = ? WHERE provider = ?")
+    .run(new Date(Date.now() - 60_000).toISOString(), "post-cacheonly-stale");
+  expect(await cachedPostJson(db, "post-cacheonly-stale", "https://x/gql", { q: 1 }, { minIntervalMs: 0, cacheOnly: true }))
+    .toEqual({ data: "old" });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  // positive control: without cacheOnly the expired row is a miss and refetches
+  expect(await cachedPostJson(db, "post-cacheonly-stale", "https://x/gql", { q: 1 }, { minIntervalMs: 0 }))
+    .toEqual({ data: "new" });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("POST cacheOnly during a cooldown is a miss, not a throw, and waits on no throttle", async () => {
+  const db = createTestDb();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("no", { status: 500 })));
+  await expect(cachedPostJson(db, "post-cacheonly-cool", "https://x/gql", { q: 1 },
+    { minIntervalMs: 0, retryDelaysMs: [], cooldownLadderMs: [60_000] })).rejects.toThrow("500");
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const t0 = Date.now();
+  expect(await cachedPostJson(db, "post-cacheonly-cool", "https://x/gql", { q: 2 }, { minIntervalMs: 5_000, cacheOnly: true })).toBeNull();
+  expect(Date.now() - t0).toBeLessThan(1_000);
+  expect(fetchMock).not.toHaveBeenCalled();
+  // positive control: the same call without cacheOnly is refused by the cooldown
+  await expect(cachedPostJson(db, "post-cacheonly-cool", "https://x/gql", { q: 2 }, { minIntervalMs: 0 })).rejects.toThrow(/cooling down/i);
+});

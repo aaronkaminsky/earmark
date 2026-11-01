@@ -33,12 +33,15 @@ export interface SeriesMatch { externalId: string; name: string; slug: string }
 /** What a series source knows about one ISBN: the book it belongs to and that book's series. */
 export interface IsbnBook { bookId: string; series: SeriesMatch[] }
 
+export type CacheOpts = { cacheOnly?: boolean };
+
 /** Answers "which books are in this series", which no MetadataProvider can. */
 export interface SeriesSource {
   name: string;
-  /** Keyed by the ISBN passed in; ISBNs the source does not know are absent. */
-  booksByIsbn(isbns: string[]): Promise<Map<string, IsbnBook>>;
-  /** Canonical members only — see canonicalMembers. */
-  listMembers(seriesId: string): Promise<SeriesMember[] | null>;
+  /** Keyed by the ISBN passed in; ISBNs the source does not know (or, with cacheOnly, has not cached) are absent. */
+  booksByIsbn(isbns: string[], opts?: CacheOpts): Promise<Map<string, IsbnBook>>;
+  /** Canonical members only — see canonicalMembers. null: the series does not exist.
+   *  undefined: only with cacheOnly, when the list is not cached. */
+  listMembers(seriesId: string, opts?: CacheOpts): Promise<SeriesMember[] | null | undefined>;
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
 }

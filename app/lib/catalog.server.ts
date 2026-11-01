@@ -5,6 +5,7 @@ import {
   series, seriesWork, work, workCreator,
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
+import type { LibraryStatus } from "./import.server";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string): number | null {
@@ -125,6 +126,15 @@ export function addConsumptionEvent(
   e: { source: "sjpl" | "manual" | "barcode" | "vision"; occurredAt?: string; rawData?: string; editionId?: number; sourceOrdinal?: number },
 ): void {
   db.insert(consumptionEvent).values({ workId, ...e }).run();
+}
+
+/**
+ * Marking a book read (or in progress) is a statement about now, so the manual event is dated now;
+ * seriesProgress orders "last read" by occurred_at, and an undated event never moves it.
+ */
+export function recordManualRead(db: Db, workId: number, status: LibraryStatus): void {
+  if (status !== "read" && status !== "in_progress") return;
+  addConsumptionEvent(db, workId, { source: "manual", occurredAt: new Date().toISOString() });
 }
 
 export function findDuplicateWorkGroups(db: Db): { key: string; works: { id: number; title: string }[] }[] {

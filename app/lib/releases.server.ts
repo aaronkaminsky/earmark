@@ -4,12 +4,12 @@ import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } fr
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
-import { findWorkByMatchKey, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
 import { resolveCandidateLanguage } from "./language";
-import { matchKey, normalizeSeriesName } from "./normalize";
+import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
 
 export type ReleaseCheckStats = {
@@ -35,10 +35,6 @@ const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
  * the dashboard list cannot drift apart.
  */
 const ENGLISH_OR_UNKNOWN = `(r.language IS NULL OR r.language = 'en')`;
-
-function stripParentheticals(title: string): string {
-  return title.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
-}
 
 function seriesWorkTitles(db: Db, seriesId: number): string[] {
   return (db.$client.prepare(
@@ -112,8 +108,8 @@ async function checkViaSeriesSource(
   const s = read();
   if ((s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
 
-  const members: SeriesMember[] | null = await source.listMembers(String(s.hardcoverSeriesId));
-  if (members === null) {
+  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId));
+  if (members == null) {
     // Hardcover no longer has this series (deleted or merged): drop the match so this follow
     // uses author search now, and re-resolves after the unmatched retry window.
     db.update(series).set({ hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
@@ -376,6 +372,7 @@ export function addReleaseToLibrary(
       // unless the caller asked to preserve an existing status (the bulk "add to series" path,
       // which has no status control of its own; see addReleasesToSeries).
       upsertLibraryEntry(db, workId, { status: opts.status });
+      recordManualRead(db, workId, opts.status);
     }
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();

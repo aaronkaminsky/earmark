@@ -572,3 +572,181 @@ test("set_creator_role moves a credit on this work", async () => {
   expect(res.status).toBe(302);
   expect(db.select().from(workCreator).all().find((l) => l.workId === workId)?.role).toBe("letterer");
 });
+
+async function seedWork(ext: string, title: string, opts: { events?: number; status?: "read" | "want_to_read" } = {}) {
+  const { getDb } = await import("../app/db/client.server");
+  const { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const db = getDb();
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: ext, title, authors: ["Route Maint Author"], isbns: [] });
+  if (opts.status) upsertLibraryEntry(db, workId, { status: opts.status });
+  for (let i = 0; i < (opts.events ?? 0); i++) addConsumptionEvent(db, workId, { source: "manual" });
+  return workId;
+}
+
+async function postWork(id: number, fields: Record<string, string>) {
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  try {
+    return await (action as any)({
+      request: await authedRequest(`http://x/works/${id}`, { method: "POST", body: form }),
+      params: { id: String(id) },
+    });
+  } catch (e) {
+    return e;
+  }
+}
+
+async function workExists(id: number) {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  return getDb().select().from(work).where(eq(work.id, id)).all().length === 1;
+}
+
+test("remove_work refuses to delete read history without the confirmation", async () => {
+  const id = await seedWork("RM1", "Remove With History", { events: 2 });
+  const res = await postWork(id, { intent: "remove_work" });
+  expect(res).toBeInstanceOf(Response);
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("Tick the confirmation to delete read history");
+  expect(await workExists(id)).toBe(true);
+});
+
+test("remove_work with the confirmation deletes the work and redirects with a notice", async () => {
+  const id = await seedWork("RM2", "Remove Confirmed", { events: 1 });
+  const res = await postWork(id, { intent: "remove_work", confirmHistory: "1" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe("/?removed=Remove%20Confirmed");
+  expect(await workExists(id)).toBe(false);
+});
+
+test("remove_work on a work with no history needs no confirmation", async () => {
+  const id = await seedWork("RM3", "Remove No History");
+  const res = await postWork(id, { intent: "remove_work" });
+  expect(res.status).toBe(302);
+  expect(await workExists(id)).toBe(false);
+});
+
+test("merge_work rejects merging a work into itself", async () => {
+  const id = await seedWork("MG1", "Merge Self");
+  const res = await postWork(id, { intent: "merge_work", keepId: String(id), otherId: String(id) });
+  expect(res.status).toBe(400);
+  expect(await workExists(id)).toBe(true);
+});
+
+test("merge_work rejects a missing other work", async () => {
+  const id = await seedWork("MG2", "Merge Missing Other");
+  const res = await postWork(id, { intent: "merge_work", keepId: String(id), otherId: "999999" });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("work not found");
+  expect(await workExists(id)).toBe(true);
+});
+
+test("merge_work rejects a pair that does not involve this page's work", async () => {
+  const page = await seedWork("MG3", "Merge Bystander");
+  const x = await seedWork("MG4", "Merge X");
+  const y = await seedWork("MG5", "Merge Y");
+  const res = await postWork(page, { intent: "merge_work", keepId: String(x), otherId: String(y) });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("the merge must include this book");
+  expect(await workExists(x)).toBe(true);
+  expect(await workExists(y)).toBe(true);
+});
+
+test("merge_work merges the pair and redirects to the kept work, even when kept is the other book", async () => {
+  const page = await seedWork("MG6", "Merge Page Copy", { status: "want_to_read" });
+  const keep = await seedWork("MG7", "Merge Keeper", { status: "read" });
+  const res = await postWork(page, { intent: "merge_work", keepId: String(keep), otherId: String(page) });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe(`/works/${keep}?merged=Merge%20Page%20Copy`);
+  expect(await workExists(page)).toBe(false);
+  expect(await workExists(keep)).toBe(true);
+});
+
+test("loader returns merge search results without the current work, and a preview for mergeWith", async () => {
+  const current = await seedWork("ML1", "Loaderpick Current", { status: "read" });
+  const other = await seedWork("ML2", "Loaderpick Other", { status: "want_to_read" });
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const load = async (qs: string) => (loader as any)({
+    request: await authedRequest(`http://x/works/${current}${qs}`), params: { id: String(current) },
+  });
+
+  const searched = await load("?mergeQ=Loaderpick");
+  expect(searched.mergeResults.map((r: { workId: number }) => r.workId)).toEqual([other]);
+
+  const short = await load("?mergeQ=L");
+  expect(short.mergeResults).toEqual([]);
+
+  const previewed = await load(`?mergeWith=${other}`);
+  expect(previewed.mergePreview.other.id).toBe(other);
+  expect(previewed.snapshot.id).toBe(current);
+
+  const none = await load("");
+  expect(none.mergePreview).toBeNull();
+});
+
+test("remove_work with exactly one event still demands the confirmation", async () => {
+  const id = await seedWork("RM4", "Remove One Event", { events: 1 });
+  const res = await postWork(id, { intent: "remove_work" });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("Tick the confirmation to delete read history");
+  expect(await workExists(id)).toBe(true);
+});
+
+test("remove_work accepts only confirmHistory=1, not any truthy value", async () => {
+  const id = await seedWork("RM5", "Remove Wrong Confirm", { events: 2 });
+  const res = await postWork(id, { intent: "remove_work", confirmHistory: "on" });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toBe("Tick the confirmation to delete read history");
+  expect(await workExists(id)).toBe(true);
+});
+
+test("remove_work on a missing work is a 404", async () => {
+  const res = await postWork(987654, { intent: "remove_work" });
+  expect(res).toBeInstanceOf(Response);
+  expect(res.status).toBe(404);
+  expect(await res.text()).toBe("work not found");
+});
+
+test("merge_work rejects non-numeric and non-positive ids as a bad work", async () => {
+  const id = await seedWork("MG8", "Merge Bad Ids");
+  for (const bad of ["abc", "0"]) {
+    const res = await postWork(id, { intent: "merge_work", keepId: String(id), otherId: bad });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe("bad work");
+    const res2 = await postWork(id, { intent: "merge_work", keepId: bad, otherId: String(id) });
+    expect(res2.status).toBe(400);
+    expect(await res2.text()).toBe("bad work");
+  }
+  expect(await workExists(id)).toBe(true);
+});
+
+test("loader merge search needs two characters, even when the one-letter word is indexed", async () => {
+  const current = await seedWork("MS0", "Threshold Current");
+  const q = await seedWork("MS1", "Threshold Q Book", { status: "read" });
+  const qz = await seedWork("MS2", "Threshold Qz Book", { status: "read" });
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const load = async (qs: string) => (loader as any)({
+    request: await authedRequest(`http://x/works/${current}${qs}`), params: { id: String(current) },
+  });
+  const ids = (r: { mergeResults: { workId: number }[] }) => r.mergeResults.map((m) => m.workId);
+
+  expect(ids(await load("?mergeQ=Qz"))).toEqual([qz]);
+  // Positive control: the one-letter word is indexed and matches once the query is long enough.
+  expect(ids(await load("?mergeQ=Threshold%20Q"))).toContain(q);
+  expect(ids(await load("?mergeQ=Q"))).toEqual([]);
+});
+
+test("loader merge search caps results at 10 and leaves out the current work", async () => {
+  const current = await seedWork("MC0", "Capword Current", { status: "read" });
+  const others: number[] = [];
+  for (let i = 1; i <= 12; i++) others.push(await seedWork(`MC${i}`, `Capword Book ${i}`, { status: "read" }));
+  const { loader } = await import("../app/routes/_app.works.$id");
+  const res = await (loader as any)({
+    request: await authedRequest(`http://x/works/${current}?mergeQ=Capword`), params: { id: String(current) },
+  });
+  expect(res.mergeResults).toHaveLength(10);
+  expect(res.mergeResults.map((m: { workId: number }) => m.workId)).not.toContain(current);
+  for (const m of res.mergeResults) expect(others).toContain(m.workId);
+});

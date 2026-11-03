@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Library, ShoppingCart } from "lucide-react";
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -13,10 +14,13 @@ import { Textarea } from "../components/Textarea";
 import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { upsertLibraryEntry } from "../lib/catalog.server";
+import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
+import type { MergeCandidate } from "../lib/merge-entries";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
+import { searchLibrary } from "../lib/search.server";
 import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
+import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
@@ -40,10 +44,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const seriesQ = url.searchParams.get("seriesQ")?.trim() ?? "";
   const addableSeries = seriesNotContainingWork(db, id, w.mediaType, seriesQ);
   const creatorQ = url.searchParams.get("creatorQ")?.trim() ?? "";
+  const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
+  const mergeResults: MergeCandidate[] = mergeQ.length >= 2
+    ? searchLibrary(db, { q: mergeQ }).filter((r) => r.workId !== id).slice(0, 10)
+      .map((r) => ({ workId: r.workId, title: r.title, authors: r.authors, status: r.status }))
+    : [];
+  const mergeWith = Number(url.searchParams.get("mergeWith"));
+  const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   return {
     w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
+    snapshot: workSnapshot(db, id)!,
+    mergeQ,
+    mergeResults,
+    mergePreview: preview,
   };
 }
 
@@ -135,6 +150,35 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(`/works/${id}`);
   }
 
+  if (intent === "remove_work") {
+    const db = getDb();
+    const id = Number(params.id);
+    const snap = workSnapshot(db, id);
+    if (!snap) throw new Response("work not found", { status: 404 });
+    if (snap.eventCount > 0 && form.get("confirmHistory") !== "1") {
+      throw new Response("Tick the confirmation to delete read history", { status: 400 });
+    }
+    deleteWork(db, id);
+    return redirect(`/?removed=${encodeURIComponent(snap.title)}`);
+  }
+
+  if (intent === "merge_work") {
+    const db = getDb();
+    const id = Number(params.id);
+    const keepId = Number(form.get("keepId"));
+    const otherId = Number(form.get("otherId"));
+    if (!Number.isInteger(keepId) || keepId <= 0 || !Number.isInteger(otherId) || otherId <= 0) {
+      throw new Response("bad work", { status: 400 });
+    }
+    if (keepId === otherId) throw new Response("can't merge a book into itself", { status: 400 });
+    if (keepId !== id && otherId !== id) throw new Response("the merge must include this book", { status: 400 });
+    const [kept] = db.select().from(work).where(eq(work.id, keepId)).all();
+    const [other] = db.select().from(work).where(eq(work.id, otherId)).all();
+    if (!kept || !other) throw new Response("work not found", { status: 400 });
+    mergeWorks(db, keepId, otherId);
+    return redirect(`/works/${keepId}?merged=${encodeURIComponent(other.title)}`);
+  }
+
   if (intent !== "update_status") throw new Response("bad intent", { status: 400 });
   const rawStatus = String(form.get("status"));
   if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
@@ -158,7 +202,9 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ } = useLoaderData<typeof loader>();
+  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
+  const [sp] = useSearchParams();
+  const merged = sp.get("merged");
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
   // Title plus one creator: enough to disambiguate in a catalogue search without over-
   // constraining it, and SJPL has no public API so this is a plain keyword query.
@@ -166,6 +212,11 @@ export default function WorkPage() {
   return (
     <div>
       <PageHeader title={w.title} />
+      {merged ? (
+        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
+          Merged "{merged}" into this book.
+        </p>
+      ) : null}
       <div className="mb-6 flex flex-wrap gap-4">
         <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
         <div className="flex-1 space-y-2 text-sm">
@@ -325,6 +376,7 @@ export default function WorkPage() {
       <ul className="mb-6 space-y-1 text-sm">{editions.map((e) => <li key={e.id}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}</ul>
       <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">History</h2>
       <ul className="space-y-1 text-sm">{events.map((e) => <li key={e.id}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}</ul>
+      <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} />
     </div>
   );
 }

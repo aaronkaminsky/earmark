@@ -6,6 +6,7 @@ import {
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
 import type { LibraryStatus } from "./import.server";
+import { combineEntries } from "./merge-entries";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string): number | null {
@@ -190,10 +191,40 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     const [sourceEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, sourceId)).all();
     if (sourceEntry && !targetEntry) {
       db.update(libraryEntry).set({ workId: targetId }).where(eq(libraryEntry.id, sourceEntry.id)).run();
-    } else if (sourceEntry) {
+    } else if (sourceEntry && targetEntry) {
+      const combined = combineEntries(targetEntry, sourceEntry)!;
       db.delete(libraryEntry).where(eq(libraryEntry.id, sourceEntry.id)).run();
+      upsertLibraryEntry(db, targetId, {
+        status: combined.status, rating: combined.rating, notes: combined.notes, statusOverridden: combined.statusOverridden,
+      });
     }
 
     db.delete(work).where(eq(work.id, sourceId)).run();
+  });
+}
+
+/**
+ * Deletes a work and everything attached to it, in FK-safe order (foreign_keys is ON). Import
+ * items keep their row with the pointer cleared; releases, creators and series are untouched.
+ * The search_index row goes through the work_fts_ad trigger. Irreversible: there is no undo.
+ */
+export function deleteWork(db: Db, workId: number): void {
+  db.transaction(() => {
+    const [w] = db.select().from(work).where(eq(work.id, workId)).all();
+    if (!w) throw new Error("work not found");
+    const editionIds = db.select({ id: edition.id }).from(edition).where(eq(edition.workId, workId)).all().map((e) => e.id);
+
+    db.delete(consumptionEvent).where(eq(consumptionEvent.workId, workId)).run();
+    if (editionIds.length) {
+      db.delete(externalId)
+        .where(and(eq(externalId.entityType, "edition"), inArray(externalId.entityId, editionIds))).run();
+    }
+    db.delete(edition).where(eq(edition.workId, workId)).run();
+    db.delete(workCreator).where(eq(workCreator.workId, workId)).run();
+    db.delete(seriesWork).where(eq(seriesWork.workId, workId)).run();
+    db.delete(externalId).where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).run();
+    db.delete(libraryEntry).where(eq(libraryEntry.workId, workId)).run();
+    db.update(importItem).set({ workId: null }).where(eq(importItem.workId, workId)).run();
+    db.delete(work).where(eq(work.id, workId)).run();
   });
 }

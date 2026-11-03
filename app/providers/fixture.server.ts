@@ -65,6 +65,12 @@ const compareMembers: SeriesMember[] = ["Compare Dawn", "Compare Rising", "Compa
 }));
 const compareMatch = { externalId: COMPARE_SERIES_ID, name: "Compare Saga", slug: COMPARE_SLUG };
 
+// Reserved for e2e/library-maintenance.spec.ts: three standalone books with distinct titles, so the
+// import makes three works the spec then removes and merges.
+const maintBooks: WorkCandidate[] = ["Maint Original", "Maint Copy", "Maint Omnibus"].map((title, i) => ({
+  provider: "fixture", externalId: `F-MT${i + 1}`, title, authors: ["Maint Testauthor"], isbns: [],
+}));
+
 export function fixtureProvider(): MetadataProvider {
   return {
     name: "fixture",
@@ -80,6 +86,9 @@ export function fixtureProvider(): MetadataProvider {
       if (triageMatch) return [triageMatch];
       const shelfMatch = shelfBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (shelfMatch) return [shelfMatch];
+      const maintHit = maintBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (maintHit) return [maintHit];
+      if (author === "Maint Testauthor") return maintBooks;
       if (author === "Canon Testauthor" || title?.toLowerCase() === "canon dawn") return [canonBookOne];
       if (author === "Compare Testauthor") return [compareBookOne, compareExtra];
       const compareHit = [compareBookOne, compareExtra].find((b) => b.title.toLowerCase() === title?.toLowerCase());

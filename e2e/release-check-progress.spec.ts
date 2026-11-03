@@ -26,21 +26,23 @@ test("Check runs in the background: the button shows progress, then the inbox fi
   await page.click("button:has-text('Follow')");
   await expect(page.locator("button:has-text('Archive')")).toBeVisible();
 
-  await page.goto("/releases");
-  await page.click("button:has-text('Check for new releases')");
-  // The click returns at once; the check is still waiting on the slow search.
-  const checking = page.getByRole("button", { name: /^Checking… \d+ of \d+ follows$/ });
-  await expect(checking).toBeVisible();
-  await expect(checking).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Check for new releases" })).toHaveCount(0);
+  try {
+    await page.goto("/releases");
+    await page.click("button:has-text('Check for new releases')");
+    // The click returns at once; the check is still waiting on the slow search.
+    const checking = page.getByRole("button", { name: /^Checking… \d+ of \d+ follows$/ });
+    await expect(checking).toBeVisible();
+    await expect(checking).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Check for new releases" })).toHaveCount(0);
 
-  // The page refreshes itself until the check ends: the button comes back and the result is in.
-  await expect(page.getByRole("button", { name: "Check for new releases" })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("link", { name: "Open Slow Saga", exact: true })).toBeVisible();
-  await expect(page.getByText(/last checked \d{4}-\d{2}-\d{2}/)).toBeVisible();
-
-  // Keep the slow follow out of later specs' checks.
-  await page.goto(seriesUrl);
-  await page.click("button:has-text('Archive')");
-  await expect(page.locator("button:has-text('Resume watching')")).toBeVisible();
+    // The page refreshes itself until the check ends: the button comes back and the result is in.
+    await expect(page.getByRole("button", { name: "Check for new releases" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("link", { name: "Open Slow Saga", exact: true })).toBeVisible();
+    await expect(page.getByText(/last checked \d{4}-\d{2}-\d{2}/)).toBeVisible();
+  } finally {
+    // Keep the slow follow out of later specs' checks, even when an assertion above failed.
+    await page.goto(seriesUrl);
+    await page.click("button:has-text('Archive')");
+    await expect(page.locator("button:has-text('Resume watching')")).toBeVisible();
+  }
 });

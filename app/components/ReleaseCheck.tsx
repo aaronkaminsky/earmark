@@ -10,11 +10,14 @@ const REFRESH_MS = 2000;
  *  releases show up without a manual refresh. Stops as soon as the loader says it's idle. */
 export function useRefreshWhileChecking(state: ReleaseCheckState) {
   const { revalidate } = useRevalidator();
+  const running = state.kind === "running";
+  // An interval rather than a timeout re-armed on new data: one failed refresh (server restarting,
+  // a network blip) would otherwise leave nothing to schedule the next.
   useEffect(() => {
-    if (state.kind !== "running") return;
-    const t = setTimeout(() => void revalidate(), REFRESH_MS);
-    return () => clearTimeout(t);
-  }, [state, revalidate]);
+    if (!running) return;
+    const t = setInterval(() => void revalidate(), REFRESH_MS);
+    return () => clearInterval(t);
+  }, [running, revalidate]);
 }
 
 function progressText(state: Extract<ReleaseCheckState, { kind: "running" }>) {
@@ -90,7 +93,9 @@ export function ReleaseCheckControl({ state }: { state: ReleaseCheckState }) {
 export function ReleaseCheckNotice({ state }: { state: ReleaseCheckState }) {
   useRefreshWhileChecking(state);
   let text: string | null = null;
-  if (state.kind === "running") text = `Checking for new releases… ${state.done} of ${state.total} follows`;
+  if (state.kind === "running") {
+    text = state.total ? `Checking for new releases… ${state.done} of ${state.total} follows` : "Checking for new releases…";
+  }
   else if (state.lastRun?.status === "failed") text = "The last release check failed.";
   else if (state.lastRun?.status === "done" && state.lastRun.failureCount > 0) {
     text = `Last release check: ${state.lastRun.failureCount} of ${state.lastRun.total} follows failed.`;

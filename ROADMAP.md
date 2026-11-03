@@ -70,7 +70,16 @@ there, and a scan costs single-digit cents.
   - The series-merge undo now skips works deleted or merged away since.
   - No undo for either action; the nightly backup is the safety net.
   - Design: `docs/superpowers/specs/2026-11-01-library-maintenance-remove-merge-design.md`.
-- **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete. Also a check-in-progress indicator for the long release check that disables Check while one runs — measured 2026-10-26: the first Hardcover check looked finished to the user while it ran another ~1.5 minutes server-side.
+- **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete.
+- **(Resolved 2026-11-03) Release checks run in the background, with progress and failure details.** Measured 2026-10-26: the first Hardcover check looked finished to the user while it ran another ~1.5 minutes server-side.
+  - Check (on `/releases` and `/follows`) returns at once. Those pages and the dashboard show "Checking… N of M follows" and refresh every 2 seconds until the check ends.
+  - Only one check runs at a time, the dashboard's automatic one included. A follow added mid-run is checked in that run.
+  - A run counts as stuck 10 minutes after its last progress update.
+  - Each run records up to 50 failed follows: the name, the error and the unavailable providers. They show under a Details toggle beside "K of N follows failed", and a crashed run shows "last check failed" with its error.
+  - Known limits:
+    - A server restart mid-run disables Check for up to 10 minutes, until that stale "running" row ages out.
+    - One follow that takes more than 10 minutes (repeated 429 retries) could let a second check start.
+    - Each dashboard refresh re-runs its full loader.
 - **Library maintenance slice 1 follow-ups.** These came from the PR #67 final review, which ran against a copy of the 2026-11-01 library. None violates the slice-1 spec.
   - **The merge preview hides identity moves.** The combined result shows status, rating, notes, events and series, but not the union of ISBNs and external ids. Merging the omnibus work 978 into 881 would give 881 a second ISBN (9789124143466), a second Open Library id and the omnibus's Hardcover id (2636872), all unseen before confirming. `inListLink` still picks the in-list Hardcover link, so the comparison isn't harmed, but the preview should list what moves. For an omnibus, Remove is the clean action.
   - **The merge search is thin.** It reuses `searchLibrary`, so it:

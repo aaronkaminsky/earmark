@@ -9,13 +9,14 @@ import { getDb } from "../db/client.server";
 import { follow } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { FOLLOW_STATUSES, listCreatorFollows, listSeriesFollows, type FollowStatus } from "../lib/follows.server";
-import { lastReleaseCheckAt, runReleaseCheck } from "../lib/releases.server";
+import { releaseCheckState, startReleaseCheck } from "../lib/releases.server";
+import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  return { rows: listSeriesFollows(db), creatorRows: listCreatorFollows(db), lastCheckedAt: lastReleaseCheckAt(db) };
+  return { rows: listSeriesFollows(db), creatorRows: listCreatorFollows(db), checkState: releaseCheckState(db) };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -24,7 +25,8 @@ export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
   const intent = String(form.get("intent"));
   if (intent === "check") {
-    await runReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
+    // Runs in the background; /releases shows its progress. Refused quietly if one is running.
+    startReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
     return redirect("/releases");
   }
   if (intent !== "status") throw new Response("bad intent", { status: 400 });
@@ -40,20 +42,12 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Follows() {
-  const { rows, creatorRows, lastCheckedAt } = useLoaderData<typeof loader>();
+  const { rows, creatorRows, checkState } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
         title="Follows"
-        action={
-          <Form method="post" className="flex items-center gap-2">
-            <input type="hidden" name="intent" value="check" />
-            <Button type="submit" variant="secondary">Check for new releases</Button>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {lastCheckedAt ? `last checked ${lastCheckedAt.slice(0, 10)}` : "never checked"}
-            </span>
-          </Form>
-        }
+        action={<ReleaseCheckControl state={checkState} />}
       />
       <ul className="space-y-2">
         {rows.map((r) => (

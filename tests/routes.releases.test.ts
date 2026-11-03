@@ -56,11 +56,21 @@ async function post(form: Record<string, string>, url = "http://x/releases") {
   })) as Response;
 }
 
+async function untilCheckIdle() {
+  const { releaseCheckState } = await import("../app/lib/releases.server");
+  for (let i = 0; i < 500 && releaseCheckState(getDb()).kind === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  expect(releaseCheckState(getDb()).kind).toBe("idle");
+}
+
 test("check finds new releases for every active follow, grouped by follow", async () => {
   seedFollowedDune();
   seedFollowedDragaera();
   const res = await post({ intent: "check" });
   expect(res.status).toBe(302);
+  // The check now runs in the background after the redirect; wait for it to finish.
+  await untilCheckIdle();
 
   // Pad the pool with one extra live candidate so the later tests in this file — which each
   // consume one or more ticked/added rows — still have a live row left for the final test.
@@ -334,4 +344,29 @@ test("the inbox rejects a status it does not offer, even though the library acce
   let caught: any;
   try { await post({ intent: "add_library", releaseId: String(r.id), status: "excluded" }); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
+});
+
+test("check while a check is already running starts no second run, and the loader reports progress", async () => {
+  const db = getDb();
+  const { jobRun } = await import("../app/db/schema");
+  const [busy] = db.insert(jobRun).values({
+    type: "release_check", status: "running",
+    summary: JSON.stringify({ done: 4, total: 9, heartbeatAt: new Date().toISOString() }),
+  }).returning().all();
+  const before = db.select().from(jobRun).all().length;
+
+  const res = await post({ intent: "check" });
+  expect(res.status).toBe(302);
+  expect(db.select().from(jobRun).all()).toHaveLength(before);
+
+  const { loader } = await import("../app/routes/_app.releases");
+  const data = await (loader as any)({ request: await authedRequest("http://x/releases") });
+  expect(data.checkState).toMatchObject({ kind: "running", done: 4, total: 9 });
+
+  // Positive control and clean-up: once that run is finished, check starts a new one.
+  db.update(jobRun).set({ status: "done", finishedAt: new Date().toISOString(), summary: "{}" })
+    .where(eq(jobRun.id, busy.id)).run();
+  await post({ intent: "check" });
+  expect(db.select().from(jobRun).all()).toHaveLength(before + 1);
+  await untilCheckIdle();
 });

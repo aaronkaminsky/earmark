@@ -24,6 +24,14 @@ const triageBooks: WorkCandidate[] = [
   { provider: "fixture", externalId: "F-TR2", title: "Triage Reckoning", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 2 },
   { provider: "fixture", externalId: "F-TR3", title: "Triage Ascendant", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 3 },
 ];
+// Reserved for e2e/release-check-progress.spec.ts: an author search that takes a few seconds, so
+// the spec can see the Check button's in-progress state. The spec archives the follow when done,
+// so later specs' checks don't pay the delay.
+const slowBooks: WorkCandidate[] = ["Slow Dawn", "Slow Rising"].map((title, i) => ({
+  provider: "fixture", externalId: `F-SL${i + 1}`, title, authors: ["Slow Testauthor"],
+  isbns: [], seriesName: "Slow Saga", seriesPosition: i + 1,
+}));
+const SLOW_SEARCH_MS = 3000;
 // Reserved for e2e/releases-groups.spec.ts: one book is imported and the other five arrive as
 // candidates — enough rows to make a short viewport scroll, independent of other specs' data.
 const shelfBooks: WorkCandidate[] = ["One", "Two", "Three", "Four", "Five", "Six"].map((n, i) => ({
@@ -75,6 +83,12 @@ export function fixtureProvider(): MetadataProvider {
   return {
     name: "fixture",
     async searchWorks({ title, author }) {
+      const slowHit = slowBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (slowHit) return [slowHit];
+      if (author === "Slow Testauthor") {
+        await new Promise((r) => setTimeout(r, SLOW_SEARCH_MS));
+        return slowBooks;
+      }
       if (title?.toLowerCase().includes("dune")) return duneBooks;
       if (author === "Frank Herbert") return duneBooks;
       if (author === "Steven Brust") return dragaeraBooks;

@@ -9,6 +9,7 @@ import { CoverThumb } from "../components/CoverThumb";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { ReleaseCheckNotice } from "../components/ReleaseCheck";
 import { Select } from "../components/Select";
 import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
@@ -19,7 +20,7 @@ import { findDuplicateWorkGroups, mergeWorks } from "../lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../lib/dashboard.server";
 import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../lib/follows.server";
 import {
-  lastReleaseCheckAt, latestNewReleases, maybeStartBackgroundReleaseCheck, newReleaseCount,
+  lastReleaseCheckAt, latestNewReleases, maybeStartBackgroundReleaseCheck, newReleaseCount, releaseCheckState,
 } from "../lib/releases.server";
 import { searchLibrary } from "../lib/search.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
@@ -45,6 +46,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     widgets: {
       nextUp: nextUpWidget(db),
       releases: { count: newReleaseCount(db), latest: latestNewReleases(db), lastCheckedAt: lastReleaseCheckAt(db) },
+      releaseCheck: releaseCheckState(db),
       suggestions: suggestedFollows(db),
       wantToRead: recentWantToRead(db),
       duplicates: findDuplicateWorkGroups(db),
@@ -90,6 +92,7 @@ export default function Library() {
   return (
     <div>
       <PageHeader title="Library" />
+      <ReleaseCheckNotice state={widgets.releaseCheck} />
       {sp.get("removed") ? (
         <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
           Removed "{sp.get("removed")}"

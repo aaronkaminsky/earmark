@@ -9,6 +9,7 @@ import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFol
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
 import { resolveCandidateLanguage } from "./language";
+import type { FollowFailure, ReleaseCheckState } from "./release-check";
 import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
 
@@ -247,6 +248,26 @@ async function checkFollow(
   return { found, unavailable: unavailable.list };
 }
 
+/** Failure details kept per run; the count beyond this is still exact. */
+const MAX_FAILURE_DETAILS = 50;
+const MAX_ERROR_LENGTH = 300;
+
+export function failureDetail(followName: string, e: unknown): FollowFailure {
+  const message = e instanceof Error ? e.message : String(e);
+  return {
+    follow: followName,
+    error: message.slice(0, MAX_ERROR_LENGTH),
+    unavailable: e instanceof AllProvidersFailedError ? e.unavailable.map((u) => u.provider) : [],
+  };
+}
+
+function followLabel(db: Db, f: { id: number; targetType: string; targetId: number }): string {
+  const row = f.targetType === "creator"
+    ? db.select({ name: creator.name }).from(creator).where(eq(creator.id, f.targetId)).all()[0]
+    : db.select({ name: series.name }).from(series).where(eq(series.id, f.targetId)).all()[0];
+  return row?.name ?? `follow #${f.id}`;
+}
+
 export async function runReleaseCheck(
   db: Db,
   providers: MetadataProvider[],
@@ -254,11 +275,21 @@ export async function runReleaseCheck(
 ): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
   const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0, degraded: 0 };
+  const failed: FollowFailure[] = [];
+  const done = new Set<number>();
+  // Re-read after every follow, so one followed while this run is going still gets checked by
+  // it -- otherwise a Check click refused because this run was busy would silently skip it.
+  const pending = () => (opts.onlyStale ? staleActiveFollows(db) : activeFollows(db)).filter((f) => !done.has(f.id));
+  // The heartbeat is what isReleaseCheckRunning trusts, so a long run stays "running" and a
+  // crashed one stops looking active ten minutes after its last progress.
+  const progress = (remaining: number) => db.update(jobRun).set({
+    summary: JSON.stringify({ done: done.size, total: done.size + remaining, heartbeatAt: new Date().toISOString() }),
+  }).where(eq(jobRun.id, run.id)).run();
   try {
-    const active = opts.onlyStale
-      ? staleActiveFollows(db)
-      : activeFollows(db);
-    for (const f of active) {
+    let next = pending();
+    progress(next.length);
+    while (next.length) {
+      const f = next[0];
       try {
         const result = await checkFollow(db, f, providers, {}, opts.seriesSource ?? null);
         stats.found += result.found;
@@ -267,16 +298,73 @@ export async function runReleaseCheck(
       } catch (e) {
         stats.failures++;
         if (e instanceof AllProvidersFailedError && e.unavailable.length) stats.degraded++;
+        if (failed.length < MAX_FAILURE_DETAILS) failed.push(failureDetail(followLabel(db, f), e));
       }
+      done.add(f.id);
+      next = pending();
+      progress(next.length);
     }
   } catch (e) {
     db.update(jobRun).set({ status: "failed", summary: String(e), finishedAt: new Date().toISOString() })
       .where(eq(jobRun.id, run.id)).run();
     throw e;
   }
-  db.update(jobRun).set({ status: "done", summary: JSON.stringify(stats), finishedAt: new Date().toISOString() })
-    .where(eq(jobRun.id, run.id)).run();
+  db.update(jobRun).set({
+    status: "done",
+    summary: JSON.stringify({ ...stats, total: done.size, failed }),
+    finishedAt: new Date().toISOString(),
+  }).where(eq(jobRun.id, run.id)).run();
   return stats;
+}
+
+/** Starts a check in the background unless one is already running. True when it started. */
+export function startReleaseCheck(
+  db: Db,
+  providers: MetadataProvider[],
+  opts: { onlyStale?: boolean; seriesSource?: SeriesSource | null } = {},
+): boolean {
+  if (isReleaseCheckRunning(db)) return false;
+  // runReleaseCheck inserts its running job_run row before its first await, so a second call in
+  // the same tick already sees it.
+  void runReleaseCheck(db, providers, opts).catch((e) => console.error("release check failed:", e));
+  return true;
+}
+
+export function releaseCheckState(db: Db): ReleaseCheckState {
+  const running = runningCheck(db);
+  if (running) {
+    const p = parseSummary(running.summary);
+    return { kind: "running", done: Number(p?.done ?? 0), total: Number(p?.total ?? 0), startedAt: running.started_at };
+  }
+  const [last] = db.$client.prepare(
+    `SELECT status, summary FROM job_run
+     WHERE type = 'release_check' AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1`,
+  ).all() as { status: string; summary: string | null }[];
+  let lastRun: Extract<ReleaseCheckState, { kind: "idle" }>["lastRun"] = null;
+  if (last?.status === "failed") {
+    lastRun = { status: "failed", error: last.summary ?? "unknown error" };
+  } else if (last) {
+    const s = parseSummary(last.summary) ?? {};
+    const failureCount = Number(s.failures ?? 0);
+    lastRun = {
+      status: "done",
+      // Runs recorded before progress tracking carry no total; checked + failures is the same number.
+      total: Number(s.total ?? Number(s.checked ?? 0) + failureCount),
+      failureCount,
+      failed: Array.isArray(s.failed) ? (s.failed as FollowFailure[]) : [],
+    };
+  }
+  return { kind: "idle", lastCheckedAt: lastReleaseCheckAt(db), lastRun };
+}
+
+function parseSummary(summary: string | null): Record<string, unknown> | null {
+  if (!summary) return null;
+  try {
+    const v = JSON.parse(summary);
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function lastReleaseCheckAt(db: Db): string | null {
@@ -303,12 +391,23 @@ export function isReleaseCheckStale(db: Db): boolean {
   return staleActiveFollows(db).length > 0;
 }
 
-function isReleaseCheckRunning(db: Db): boolean {
+/**
+ * The newest release_check still marked running whose last progress update (or, for a row with
+ * no heartbeat, its start) is under ten minutes old. A process that died mid-run leaves its row
+ * "running" for ever; the window is what lets a later check start.
+ */
+function runningCheck(db: Db): { summary: string | null; started_at: string } | null {
   const [row] = db.$client.prepare(
-    `SELECT 1 x FROM job_run WHERE type = 'release_check' AND status = 'running'
-     AND started_at > datetime('now', '-10 minutes') LIMIT 1`,
-  ).all() as { x: number }[];
-  return !!row;
+    `SELECT summary, started_at FROM job_run WHERE type = 'release_check' AND status = 'running'
+     AND datetime(COALESCE(CASE WHEN json_valid(summary) THEN json_extract(summary, '$.heartbeatAt') END, started_at))
+         > datetime('now', '-10 minutes')
+     ORDER BY id DESC LIMIT 1`,
+  ).all() as { summary: string | null; started_at: string }[];
+  return row ?? null;
+}
+
+function isReleaseCheckRunning(db: Db): boolean {
+  return runningCheck(db) !== null;
 }
 
 /**
@@ -341,9 +440,8 @@ function finishedRecently(db: Db): boolean {
 }
 
 export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[], seriesSource: SeriesSource | null = null): boolean {
-  if (!isReleaseCheckStale(db) || isReleaseCheckRunning(db) || finishedRecently(db)) return false;
-  void runReleaseCheck(db, providers, { onlyStale: true, seriesSource }).catch((e) => console.error("release check failed:", e));
-  return true;
+  if (!isReleaseCheckStale(db) || finishedRecently(db)) return false;
+  return startReleaseCheck(db, providers, { onlyStale: true, seriesSource });
 }
 
 export function addReleaseToLibrary(

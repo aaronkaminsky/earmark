@@ -11,8 +11,9 @@ import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { isNonEnglish } from "../lib/language";
 import {
-  addReleaseToLibrary, dismissReleases, lastReleaseCheckAt, listInboxCandidates, runReleaseCheck,
+  addReleaseToLibrary, dismissReleases, listInboxCandidates, releaseCheckState, startReleaseCheck,
 } from "../lib/releases.server";
+import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import type { InboxCandidate } from "../lib/releases.server";
 import type { LibraryStatus } from "../lib/import.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
@@ -69,7 +70,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     (a, b) => b.rows.length - a.rows.length || a.targetName.localeCompare(b.targetName),
   );
 
-  return { groups, hiddenCount: foreign.length, showAll, lastCheckedAt: lastReleaseCheckAt(db) };
+  return { groups, hiddenCount: foreign.length, showAll, checkState: releaseCheckState(db) };
 }
 
 // Narrower than addReleaseToLibrary accepts: a candidate that just arrived cannot sensibly be
@@ -86,7 +87,8 @@ export async function action({ request }: Route.ActionArgs) {
   const redirectTarget = lang === "all" ? "/releases?lang=all" : "/releases";
 
   if (intent === "check") {
-    await runReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
+    // Runs in the background; the page shows its progress. Refused quietly if one is running.
+    startReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
     return redirect(redirectTarget);
   }
 
@@ -241,7 +243,7 @@ function GroupBlock({ group, open, onOpenChange }: {
 }
 
 export default function Releases() {
-  const { groups, hiddenCount, showAll, lastCheckedAt } = useLoaderData<typeof loader>();
+  const { groups, hiddenCount, showAll, checkState } = useLoaderData<typeof loader>();
   const groupIds = groups.map((g) => g.followId);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => (hydrated ? readOpen() : new Set()));
   const [scripted, setScripted] = useState(hydrated);
@@ -269,15 +271,7 @@ export default function Releases() {
     <div>
       <PageHeader
         title="Releases"
-        action={
-          <Form method="post" className="flex items-center gap-2">
-            <input type="hidden" name="intent" value="check" />
-            <Button type="submit" variant="secondary">Check for new releases</Button>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {lastCheckedAt ? `last checked ${lastCheckedAt.slice(0, 10)}` : "never checked"}
-            </span>
-          </Form>
-        }
+        action={<ReleaseCheckControl state={checkState} />}
       />
       {hiddenCount > 0 ? (
         <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">

@@ -46,14 +46,14 @@ test("the follows page's check uses the series source", async () => {
   reset();
   const { action } = await import("../app/routes/_app.follows");
   await (action as any)({ request: await post("http://x/follows", { intent: "check" }), params: {} });
-  expect(hardcoverRows()).toEqual(expected);
+  await vi.waitFor(() => expect(hardcoverRows()).toEqual(expected));
 });
 
 test("the releases page's check uses the series source", async () => {
   reset();
   const { action } = await import("../app/routes/_app.releases");
   await (action as any)({ request: await post("http://x/releases", { intent: "check" }), params: {} });
-  expect(hardcoverRows()).toEqual(expected);
+  await vi.waitFor(() => expect(hardcoverRows()).toEqual(expected));
 });
 
 test("Find missing books on the series page uses the series source", async () => {

@@ -134,7 +134,10 @@ test("a provider failure on one follow doesn't fail the run", async () => {
   expect(stats.failures).toBe(1);
   const [run] = db.select().from(jobRun).all();
   expect(run.status).toBe("done");
-  expect(JSON.parse(run.summary!)).toEqual({ checked: 1, found: 1, failures: 1, degraded: 0 });
+  expect(JSON.parse(run.summary!)).toEqual({
+    checked: 1, found: 1, failures: 1, degraded: 0, total: 2,
+    failed: [{ follow: "Vlad Taltos", error: "all provider searches failed", unavailable: [] }],
+  });
 });
 
 test("runReleaseCheck searches every tracked series author, not just the most frequent one", async () => {
@@ -594,7 +597,10 @@ test("runReleaseCheck counts a total outage as both a failure and degraded, not 
   ]);
   expect(stats).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
   const [run] = db.select().from(jobRun).all();
-  expect(JSON.parse(run.summary!)).toEqual({ checked: 0, found: 0, failures: 1, degraded: 1 });
+  expect(JSON.parse(run.summary!)).toEqual({
+    checked: 0, found: 0, failures: 1, degraded: 1, total: 1,
+    failed: [{ follow: "The Dresden Files", error: "all provider searches failed", unavailable: ["googlebooks", "openlibrary"] }],
+  });
 });
 
 test("a dismissed candidate stays dismissed across a re-sweep", async () => {

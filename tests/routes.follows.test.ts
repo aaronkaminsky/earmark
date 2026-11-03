@@ -70,3 +70,21 @@ test("the follows page lists creator follows alongside series follows", async ()
 
   expect(def.creatorRows.map((r: any) => r.creatorName)).toContain("Listed Author");
 });
+
+test("check from /follows starts one background check and redirects to /releases", async () => {
+  const db = getDb();
+  const { jobRun } = await import("../app/db/schema");
+  const { releaseCheckState } = await import("../app/lib/releases.server");
+  const { action } = await import("../app/routes/_app.follows");
+  const fd = new FormData();
+  fd.set("intent", "check");
+  const before = db.select().from(jobRun).all().length;
+
+  const res = (await (action as any)({ request: await authedRequest("http://x/follows", { method: "POST", body: fd }) })) as Response;
+
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe("/releases");
+  expect(db.select().from(jobRun).all()).toHaveLength(before + 1);
+  for (let i = 0; i < 500 && releaseCheckState(db).kind === "running"; i++) await new Promise((r) => setTimeout(r, 5));
+  expect(releaseCheckState(db).kind).toBe("idle");
+});

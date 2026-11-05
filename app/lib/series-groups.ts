@@ -11,7 +11,12 @@ export const MIN_READERS = 5;
 /** position: the main-series number (null outside the main group). groupPosition: the number shown in its group. */
 export type GroupedMember = SeriesMember & { group: GroupKind; groupName: string | null; groupPosition: number | null; tags: string[] };
 export type SeriesGroup = { kind: GroupKind; name: string | null; members: GroupedMember[] };
-export type SeriesGrouping = { groups: SeriesGroup[]; hidden: { member: SeriesMember; reason: HiddenReason }[] };
+/** tagged: entries shown only as a tag on another row (an anthology holding that row's story). */
+export type SeriesGrouping = {
+  groups: SeriesGroup[];
+  hidden: { member: SeriesMember; reason: HiddenReason }[];
+  tagged: SeriesMember[];
+};
 
 const BOX_SET = /\b(box(ed)?\s?set|boxset|series set|slipcase|omnibus|collection \d+\s*[-–]\s*\d+|books? \d+\s*[-–]\s*\d+)\b/i;
 
@@ -84,7 +89,8 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   }));
 
   const hidden: SeriesGrouping["hidden"] = [];
-  const hide = (e: Entry, reason: HiddenReason) => hidden.push({ member: toMember(e, e.mainNo), reason });
+  const hide = (e: Entry, reason: HiddenReason) => hidden.push({ member: toMember(e, null), reason });
+  const tagged: SeriesMember[] = [];
   const placed = new Set<Entry>();
 
   // Rule 2: adaptations and box sets.
@@ -121,7 +127,10 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     for (const e of list) {
       if (e === rep) continue;
       if (!e.anthology) hide(e, "other edition");
-      else if (e.readers >= MIN_READERS) tags.push(`in the anthology ${e.title}`);
+      else if (e.readers >= MIN_READERS) {
+        tags.push(`in the anthology ${e.title}`);
+        tagged.push(toMember(e, null));
+      }
       else hide(e, "few readers");
     }
     mainRows.push({ entry: rep, groupPosition: n, tags });
@@ -141,7 +150,10 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const sharesNumber = (a: Entry, b: Entry) => a !== b && a.mainNo != null && a.mainNo === b.mainNo;
   const storyRows: Row[] = [];
   for (const e of stories) {
-    if (e.anthology && stories.some((s) => !s.anthology && sharesNumber(e, s))) continue;
+    if (e.anthology && stories.some((s) => !s.anthology && sharesNumber(e, s))) {
+      tagged.push(toMember(e, null));
+      continue;
+    }
     const tags: string[] = [];
     if (e.anthology) tags.push("anthology");
     else {
@@ -204,7 +216,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     group("other", null, otherRows),
   ].filter((g) => g.members.length > 0);
 
-  return { groups, hidden };
+  return { groups, hidden, tagged };
 }
 
 export function visibleMembers(g: SeriesGrouping): GroupedMember[] {

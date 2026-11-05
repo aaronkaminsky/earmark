@@ -49,6 +49,7 @@ export const series = sqliteTable("series", {
   hardcoverSlug: text("hardcover_slug"),
   hardcoverStatus: text("hardcover_status", { enum: ["matched", "manual", "unmatched", "unlinked"] }),
   hardcoverCheckedAt: text("hardcover_checked_at"),
+  trackMode: text("track_mode", { enum: ["volumes", "issues"] }).notNull().default("volumes"),
   ...timestamps,
 }, (t) => [uniqueIndex("series_name_type").on(t.name, t.mediaType)]);
 

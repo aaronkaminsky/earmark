@@ -13,7 +13,7 @@ afterEach(() => {
 const ok = (data: unknown) => new Response(JSON.stringify({ data }));
 const body = (call: unknown[]) => JSON.parse((call[1] as RequestInit).body as string);
 
-test("listMembers maps the GraphQL shape, keeps authors only, and reduces to canonical", async () => {
+test("listMembers maps the GraphQL shape, keeps authors only, and hides a less-read edition at the same position", async () => {
   const fetchMock = vi.fn().mockResolvedValue(ok({ series_by_pk: { id: 1525, name: "TMC", slug: "tmc", book_series: [
     { position: 1, book: { id: 10, title: "The Thursday Murder Club", release_year: 2020, release_date: "2020-09-03",
       compilation: false, users_count: 3384,
@@ -25,8 +25,8 @@ test("listMembers maps the GraphQL shape, keeps authors only, and reduces to can
   ] } }));
   vi.stubGlobal("fetch", fetchMock);
   const members = await hardcoverSeriesSource(createTestDb()).listMembers("1525");
-  expect(members).toEqual([{ externalId: "10", title: "The Thursday Murder Club", authors: ["Richard Osman"],
-    position: 1, releaseDate: "2020-09-03", releaseYear: 2020 }]);
+  expect(members).toMatchObject([{ externalId: "10", title: "The Thursday Murder Club", authors: ["Richard Osman"],
+    position: 1, releaseDate: "2020-09-03", releaseYear: 2020, group: "main" }]);
   const sent = body(fetchMock.mock.calls[0]);
   expect(sent.variables).toEqual({ id: 1525 });
   expect((fetchMock.mock.calls[0][1] as RequestInit).headers).toMatchObject({ authorization: "Bearer test-token" });
@@ -70,10 +70,23 @@ test("listMembers skips a null book, tolerates null contributions, and ignores a
   ] } }));
   vi.stubGlobal("fetch", fetchMock);
   const src = hardcoverSeriesSource(createTestDb());
-  expect(await src.listMembers("2")).toEqual([{ externalId: "20", title: "Solo", authors: [], position: 2,
-    releaseDate: null, releaseYear: 2021 }]);
+  // No authors makes Solo an anthology, which never represents a main number: it is hidden, not dropped.
+  expect((await src.listGrouping!("2"))?.hidden).toEqual([{ reason: "other edition",
+    member: { externalId: "20", title: "Solo", authors: [], position: null, releaseDate: null, releaseYear: 2021 } }]);
   expect(await src.listMembers("not-a-number")).toBeNull();
+  expect(await src.listGrouping!("not-a-number")).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(1);
+}, 15_000);
+
+test("listMembers honours the track mode: Issues drops compilation-only volumes that Volumes keeps", async () => {
+  const vol = (position: number, id: number) => ({ position, book: { id, title: `Vol. ${position}`, release_year: 2010,
+    release_date: null, compilation: true, users_count: 50, contributions: [{ contribution: null, author: { name: "J" } }] } });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ series_by_pk: { id: 5, book_series: [vol(1, 51), vol(2, 52)] } })));
+  const src = hardcoverSeriesSource(createTestDb());
+  expect((await src.listMembers("5"))?.map((m) => m.title)).toEqual(["Vol. 1", "Vol. 2"]);
+  expect((await src.listMembers("5", { mode: "volumes" }))?.map((m) => m.title)).toEqual(["Vol. 1", "Vol. 2"]);
+  expect(await src.listMembers("5", { mode: "issues" })).toEqual([]);
+  expect((await src.listGrouping!("5", { mode: "issues" }))?.hidden.map((h) => h.reason)).toEqual(["other edition", "other edition"]);
 }, 15_000);
 
 test("null book_series on an edition and on a series yields empty results, not a throw", async () => {
@@ -116,6 +129,21 @@ test("cacheOnly: listMembers is undefined and booksByIsbn empty until a normal c
   expect((await src.listMembers("4242", { cacheOnly: true }))?.map((m) => m.title)).toEqual(["Only"]);
   expect([...(await src.booksByIsbn(["9781111111111"], { cacheOnly: true })).keys()]).toEqual(["9781111111111"]);
   expect(fetchMock).toHaveBeenCalledTimes(2);
+}, 15_000);
+
+test("cacheOnly: listGrouping on an empty cache is undefined, not an error, and does not fetch", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(ok({ series_by_pk: { id: 1, book_series: [
+    { position: 1, book: { id: 1, title: "Only", release_year: 2001, release_date: null, compilation: false,
+      users_count: 9, contributions: [{ contribution: null, author: { name: "A" } }] } },
+  ] } }));
+  vi.stubGlobal("fetch", fetchMock);
+  const src = hardcoverSeriesSource(createTestDb());
+  expect(await src.listGrouping!("1", { cacheOnly: true })).toBeUndefined();
+  expect(fetchMock).not.toHaveBeenCalled();
+  // Positive control: once a normal call caches it, the cache-only read returns the grouping.
+  await src.listGrouping!("1");
+  expect((await src.listGrouping!("1", { cacheOnly: true }))?.groups.map((g) => g.kind)).toEqual(["main"]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 }, 15_000);
 
 test("seed the cache for the later cooldown test", async () => {

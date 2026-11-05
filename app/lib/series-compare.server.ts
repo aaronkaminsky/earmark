@@ -23,7 +23,7 @@ export async function loadComparison(
 ): Promise<Comparison | null> {
   const s = matchedSeries(db, seriesId);
   if (!s) return null;
-  const members = await source.listMembers(String(s.hardcoverSeriesId), { cacheOnly: opts.cacheOnly });
+  const members = await source.listMembers(String(s.hardcoverSeriesId), { cacheOnly: opts.cacheOnly, mode: s.trackMode });
   if (!members) return null;
   const rows = db.$client.prepare(
     `SELECT w.id workId, w.title, sw.position, le.status,
@@ -74,7 +74,7 @@ export class CompareError extends Error {
 async function memberOf(db: Db, source: SeriesSource, seriesId: number, bookId: string) {
   const s = matchedSeries(db, seriesId);
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
-  const members = await source.listMembers(String(s.hardcoverSeriesId));
+  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
   const member = members?.find((m) => m.externalId === bookId);
   if (!member) throw new CompareError("That book is not in this series' Hardcover list.", false);
   return { s, member, members: members! };
@@ -168,7 +168,7 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
   const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
     eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).orderBy(externalId.id).all();
   if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
-  const members = await source.listMembers(String(s.hardcoverSeriesId));
+  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
   // The same choice loadComparison makes, so "Use X" writes the member the page showed.
   const chosen = inListLink(links.map((l) => l.value), new Set((members ?? []).map((m) => m.externalId)));
   const member = members?.find((m) => m.externalId === chosen);

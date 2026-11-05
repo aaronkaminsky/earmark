@@ -51,7 +51,16 @@ test("cacheOnly is passed through, and uncached members give null", async () => 
   const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
   const { source, seen } = stub(undefined);
   expect(await loadComparison(db, source, id, { cacheOnly: true })).toBeNull();
-  expect(seen).toEqual([{ cacheOnly: true }]);
+  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes" }]);
+});
+
+test("the series' track mode is passed through", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
+  db.update(series).set({ trackMode: "issues" }).where(eq(series.id, id)).run();
+  const { source, seen } = stub(undefined);
+  await loadComparison(db, source, id, { cacheOnly: true });
+  expect(seen).toEqual([{ cacheOnly: true, mode: "issues" }]);
 });
 
 test("works carry their link, ISBN book and the follow's release states", async () => {
@@ -84,7 +93,7 @@ test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", a
   ]);
   const { source, seen } = stub([member(1, "Load One")], { "9780000000410": "HB1" });
   const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
-  expect(seen).toEqual([{ cacheOnly: true }, { cacheOnly: true }]);
+  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes" }, { cacheOnly: true }]);
   expect(c.rows.map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
     ["Load One", "assumed", "isbn"],
   ]);

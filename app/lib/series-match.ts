@@ -1,13 +1,3 @@
-import type { SeriesMember } from "../providers/types";
-
-/**
- * Readers a book at a fractional position (a novella, prequel or short story) needs to count as
- * part of the series. Measured 2026-10-25 across the 26 followed series: 84 fractional books, 33
- * kept — every real novel and novella — while split volumes and stray translations (0–27
- * readers) drop out. Whole-number positions have no minimum.
- */
-export const FRACTIONAL_MIN_READERS = 100;
-
 export type RawSeriesEntry = {
   position: number | null;
   book: {
@@ -19,37 +9,6 @@ export type RawSeriesEntry = {
 };
 
 export type SeriesVote = { externalId: string; name: string; slug: string; votes: number };
-
-/**
- * One book per position: the most-read non-compilation book. A source's series lists carry
- * translations and box sets at the same position as the real book, and they have few readers.
- * In a series with positions, entries without one are dropped; a series with no positions at
- * all (Dragaera) keeps every book, unordered.
- */
-export function canonicalMembers(entries: RawSeriesEntry[]): SeriesMember[] {
-  const usable = entries.filter((x) => !x.book.compilation);
-  let chosen: RawSeriesEntry[];
-  if (!usable.some((x) => x.position != null)) {
-    chosen = usable;
-  } else {
-    const byPosition = new Map<number, RawSeriesEntry>();
-    for (const x of usable) {
-      if (x.position == null) continue;
-      const current = byPosition.get(x.position);
-      if (!current || x.book.usersCount > current.book.usersCount) byPosition.set(x.position, x);
-    }
-    chosen = [...byPosition.values()].filter(
-      (x) => Number.isInteger(x.position) || x.book.usersCount >= FRACTIONAL_MIN_READERS,
-    );
-  }
-  return chosen
-    .map((x) => ({
-      externalId: String(x.book.id), title: x.book.title, authors: x.book.authors,
-      position: x.position, releaseDate: x.book.releaseDate, releaseYear: x.book.releaseYear,
-    }))
-    // Two null positions give NaN (Infinity - Infinity), which is falsy, so the title decides.
-    .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.title.localeCompare(b.title));
-}
 
 const STOPWORDS = new Set(["the", "series", "trilogy", "mystery", "cycle", "chronicle", "chronicles", "diaries"]);
 

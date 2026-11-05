@@ -85,6 +85,13 @@
       "when": 1792970418096,
       "tag": "0011_hardcover_series",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1793895119314,
+      "tag": "0012_series_track_mode",
+      "breakpoints": true
     }
   ]
 }

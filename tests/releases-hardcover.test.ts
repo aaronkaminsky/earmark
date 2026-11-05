@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
@@ -6,6 +7,8 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { unlinkSeries } from "../app/lib/hardcover-link.server";
 import { addReleaseToLibrary, checkSeriesNow, runReleaseCheck } from "../app/lib/releases.server";
+import { groupSeries, visibleMembers } from "../app/lib/series-groups";
+import { parseSeriesEntries } from "../app/providers/hardcover.server";
 import { ProviderAuthError, ProviderUnavailableError } from "../app/providers/http.server";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../app/providers/types";
 
@@ -240,4 +243,48 @@ test("a work added after the match is linked on the next check and owns its book
   await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
   expect(titles(db)).toEqual([]);
   expect(calls.isbn).toBe(2);
+});
+
+function load(seriesId: string) {
+  return parseSeriesEntries(seriesId, JSON.parse(readFileSync(`tests/fixtures/hardcover/series-${seriesId}.json`, "utf8")))!;
+}
+
+test("the check covers every visible group (stories included) and skips hidden entries", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Storm Front", isbn: "9780000000011", pos: 1 }]);
+  // 203347 is Storm Front's Hardcover id in the Dresden fixture.
+  const { s } = source(visibleMembers(groupSeries("990", load("990"), "volumes")), { "9780000000011": "203347" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  const got = titles(db);
+  expect(got).toContain("Fool Moon"); // positive control: main
+  expect(got).toContain("The Warrior"); // stories
+  expect(got).toContain("Restoration of Faith"); // stories
+  expect(got).not.toContain("Tormenta"); // hidden: other edition at #1
+  expect(got).not.toContain("Storm Front"); // owned
+});
+
+test("the check asks the source for the series' track mode; Issues on Locke & Key inserts nothing and does not throw", async () => {
+  const entries = load("3404");
+  const modes: (string | undefined)[] = [];
+  const run = async (mode: "volumes" | "issues") => {
+    const db = createTestDb();
+    const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: null }]);
+    db.update(series).set({ trackMode: mode }).where(eq(series.id, id)).run();
+    const { s } = source([], { "9780000000011": "HB-unrelated" });
+    s.listMembers = async (_id, opts) => {
+      modes.push(opts?.mode);
+      return visibleMembers(groupSeries("3404", entries, opts?.mode ?? "volumes"));
+    };
+    await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+    return titles(db);
+  };
+  // A source error would be caught, logged and fall back to author search: none may be logged.
+  const spy = vi.spyOn(console, "error");
+  try {
+    expect(await run("issues")).toEqual([]);
+    // Positive control: the same series in Volumes mode does surface its volumes.
+    expect((await run("volumes")).length).toBeGreaterThan(0);
+    expect(modes).toEqual(["issues", "volumes"]);
+    expect(spy).not.toHaveBeenCalled();
+  } finally { spy.mockRestore(); }
 });

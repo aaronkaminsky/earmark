@@ -109,7 +109,7 @@ async function checkViaSeriesSource(
   const s = read();
   if ((s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
 
-  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId));
+  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
   if (members == null) {
     // Hardcover no longer has this series (deleted or merged): drop the match so this follow
     // uses author search now, and re-resolves after the unmatched retry window.

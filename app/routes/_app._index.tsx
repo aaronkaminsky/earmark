@@ -9,6 +9,7 @@ import { CoverThumb } from "../components/CoverThumb";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { BackupNotice } from "../components/BackupNotice";
 import { ReleaseCheckNotice } from "../components/ReleaseCheck";
 import { Select } from "../components/Select";
 import { SortLink } from "../components/SortLink";
@@ -16,6 +17,7 @@ import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { backupHealth } from "../lib/backup.server";
 import { findDuplicateWorkGroups, mergeWorks } from "../lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../lib/dashboard.server";
 import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../lib/follows.server";
@@ -47,6 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       nextUp: nextUpWidget(db),
       releases: { count: newReleaseCount(db), latest: latestNewReleases(db), lastCheckedAt: lastReleaseCheckAt(db) },
       releaseCheck: releaseCheckState(db),
+      backup: backupHealth(db),
       suggestions: suggestedFollows(db),
       wantToRead: recentWantToRead(db),
       duplicates: findDuplicateWorkGroups(db),
@@ -92,6 +95,7 @@ export default function Library() {
   return (
     <div>
       <PageHeader title="Library" />
+      <BackupNotice health={widgets.backup} />
       <ReleaseCheckNotice state={widgets.releaseCheck} />
       {sp.get("removed") ? (
         <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">

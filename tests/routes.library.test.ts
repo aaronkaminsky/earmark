@@ -128,3 +128,16 @@ test("merge_duplicate_work rolls back the whole batch if a later sourceId in the
   // The first (valid) merge in the batch must NOT have been committed.
   expect(db.select().from(work).where(eq(work.id, goodSourceId)).all()).toHaveLength(1);
 });
+
+test("the dashboard loader reports backup health: stale with no backup, ok after a fresh one", async () => {
+  const db = getDb();
+  const { jobRun } = await import("../app/db/schema");
+  const { loader } = await import("../app/routes/_app._index");
+  const load = async () => (await (loader as any)({ request: await authedRequest("http://x/"), params: {} })).widgets.backup;
+
+  expect(await load()).toEqual({ kind: "stale", lastOkAt: null });
+
+  const at = new Date().toISOString();
+  db.insert(jobRun).values({ type: "backup", status: "done", startedAt: at, finishedAt: at }).run();
+  expect(await load()).toEqual({ kind: "ok", lastOkAt: at });
+});

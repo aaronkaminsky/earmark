@@ -8,6 +8,7 @@ import { matchKey } from "../app/lib/normalize";
 import {
   addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember, loadComparison,
 } from "../app/lib/series-compare.server";
+import { allRows } from "../app/lib/series-standing";
 import type { SeriesMember, SeriesSource } from "../app/providers/types";
 
 type Db = ReturnType<typeof createTestDb>;
@@ -189,7 +190,7 @@ test("linking keeps a link into another series' list, and re-pointing within thi
   await linkWorkToMember(db, source, id, deluxe, "HB2"); // re-point within the list
   expect(links(db).sort()).toEqual([[deluxe, "HB-OTHER"], [deluxe, "HB2"]]);
   const c = await loadComparison(db, source, id, { cacheOnly: false });
-  expect(c!.rows.find((r) => r.member.externalId === "HB2")!.kind).toBe("owned");
+  expect(allRows(c!).find((r) => r.member.externalId === "HB2")!.kind).toBe("owned");
   await applyMemberPosition(db, source, id, deluxe);
   expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, deluxe))).get()!.position).toBe(2);
 });
@@ -202,7 +203,7 @@ test("a work with two links into this list: the page row and Use X pick the same
   db.insert(externalId).values({ entityType: "work", entityId: merged, provider: "hardcover", value: "HB3" }).run();
   db.insert(externalId).values({ entityType: "work", entityId: merged, provider: "hardcover", value: "HB2" }).run();
   const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
-  const shown = c.rows.find((r) => r.kind === "owned" && r.work.workId === merged)!;
+  const shown = allRows(c).find((r) => r.kind === "owned" && r.work.workId === merged)!;
   expect(shown.member.externalId).toBe("HB3");
   await applyMemberPosition(db, source, id, merged);
   expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, merged))).get()!.position)

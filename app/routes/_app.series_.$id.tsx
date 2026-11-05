@@ -20,7 +20,7 @@ import type { LibraryStatus } from "../lib/import.server";
 import {
   CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, linkWorkToMember, loadComparison,
 } from "../lib/series-compare.server";
-import type { Comparison } from "../lib/series-compare";
+import { allRows, type GroupedComparison } from "../lib/series-standing";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
   AllProvidersFailedError, addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries,
@@ -55,7 +55,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const row = db.select().from(series).where(eq(series.id, seriesId)).get();
   const source = getSeriesSource(db);
   const matched = !!row && (row.hardcoverStatus === "matched" || row.hardcoverStatus === "manual");
-  let compare: Comparison | null = null;
+  let compare: GroupedComparison | null = null;
   if (source && matched) {
     try {
       compare = await loadComparison(db, source, seriesId, { cacheOnly: true });
@@ -442,7 +442,7 @@ export default function SeriesPage() {
 
       {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
       {p.compare ? (
-        <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+        <SeriesComparison compare={{ rows: allRows(p.compare), extras: p.compare.extras, inList: p.compare.inList }} followed={p.follow?.status === "active"} />
       ) : (
         <>
           {p.compareLoadable ? (

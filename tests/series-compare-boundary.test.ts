@@ -5,6 +5,7 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { listInboxCandidates, runReleaseCheck } from "../app/lib/releases.server";
 import { addSeriesMember, dismissSeriesMember, linkWorkToMember, loadComparison } from "../app/lib/series-compare.server";
+import { allRows } from "../app/lib/series-standing";
 import type { MetadataProvider, SeriesMember, SeriesSource } from "../app/providers/types";
 
 // The release rows here come from a real runReleaseCheck, not hand inserts, so a drift between the
@@ -44,7 +45,7 @@ test("comparison actions settle the inbox rows a real check created, and a re-ch
   expect(inbox()).toEqual([]);
   expect(db.select().from(release).all()).toHaveLength(3);
   const c = (await loadComparison(db, src, id, { cacheOnly: true }))!;
-  expect(c.rows.map((r) => r.kind)).toEqual(["owned", "owned", "owned", "dismissed"]);
+  expect(allRows(c).map((r) => r.kind)).toEqual(["owned", "owned", "owned", "dismissed"]);
   expect(c.extras).toEqual([]);
   expect(c.inList).toEqual([]);
 });

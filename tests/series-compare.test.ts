@@ -91,3 +91,23 @@ test("an unclaimed work in Hardcover's list goes to inList, not extras; one not 
   expect(c.extras.map((x) => x.title)).toEqual(["Stray Book"]);
   expect(shape(c)).toEqual([["One", "assumed", "title"]]);
 });
+
+test("fallback members pair by identity, and lose a title match to a visible member", () => {
+  // "A Tales" sorts before "Tales" and shares its title key: only the visible member may take the title match.
+  const hidden = [m(null, "A Tales", "HX"), m(null, "Box", "HBOX")];
+  const c = compareSeries([m(null, "Tales", "VT")], [w("Tales"), w("My Box", { linkedBookId: "HBOX" })], [], hidden);
+  expect(shape(c)).toEqual([["Tales", "assumed", "title"], ["A Tales", "missing", null], ["Box", "owned", "link"]]);
+  // Positive control: with no visible member of that title, the fallback one takes it.
+  expect(shape(compareSeries([], [w("Tales")], [], hidden))).toEqual([["A Tales", "assumed", "title"], ["Box", "missing", null]]);
+});
+
+test("a story pairs by its in-between number; other unpositioned members do not", () => {
+  const story = { ...m(null, "Interlude", "BS"), group: "stories", groupPosition: 2.5 };
+  const spin = { ...m(null, "Side", "BO"), group: "spinoff", groupPosition: 3 };
+  const c = compareSeries([m(1, "One"), story, spin], [w("Novella", { position: 2.5 }), w("Other", { position: 3 })], []);
+  expect(shape(c)).toEqual([["One", "missing", null], ["Interlude", "assumed", "position"], ["Side", "missing", null]]);
+  expect(c.rows[1].member.position).toBeNull();
+  expect(c.extras.map((x) => x.title)).toEqual(["Other"]);
+  // Positive control: at another number the story does not pair.
+  expect(shape(compareSeries([story], [w("Novella", { position: 7 })], []))).toEqual([["Interlude", "missing", null]]);
+});

@@ -1,0 +1,133 @@
+import { expect, test } from "vitest";
+import { matchKey } from "../app/lib/normalize";
+import { compareSeries, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
+import { visibleMembers, type SeriesGrouping } from "../app/lib/series-groups";
+import { groupComparison, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
+import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
+
+async function grouping(): Promise<SeriesGrouping> {
+  return (await fixtureSeriesSource().listGrouping!(GROUP_SERIES_ID))!;
+}
+
+let nextId = 1;
+const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
+  workId: nextId++, title, author: "Group Testauthor", position: null, status,
+  linkedBookId: null, isbnBookId: null, inHardcoverList: false, ...o,
+});
+const dismissed = (title: string, id: number): ReleaseRef => ({ id, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
+
+function compare(g: SeriesGrouping, works: LibraryWork[], releases: ReleaseRef[] = []): GroupedComparison {
+  const cmp = compareSeries(visibleMembers(g), works, releases, [...g.hidden.map((h) => h.member), ...g.tagged]);
+  return groupComparison(g, cmp, "volumes");
+}
+const progress = (gc: GroupedComparison) => gc.groups.map((x) => [x.kind, x.read, x.total]);
+const titlesIn = (gc: GroupedComparison, kind: string) =>
+  gc.groups.find((x) => x.kind === kind)?.rows.map((r) => r.member.title) ?? [];
+/** Group Saga with its stories group moved before the spinoff, to show the result follows the input order. */
+function storiesFirst(g: SeriesGrouping): SeriesGrouping {
+  const [main, spinoff, stories] = g.groups;
+  expect([main.kind, spinoff.kind, stories.kind]).toEqual(["main", "spinoff", "stories"]);
+  return { ...g, groups: [main, stories, spinoff] };
+}
+
+test("rows go to their groups, each with its own progress; next up is the main series' next book", async () => {
+  const gc = compare(await grouping(), [w("Group Dawn", "read"), w("Group Rising", "want_to_read")]);
+  expect(progress(gc)).toEqual([["main", 1, 2], ["spinoff", 0, 2], ["stories", 0, 1]]);
+  expect(titlesIn(gc, "main")).toEqual(["Group Dawn", "Group Rising"]);
+  expect(titlesIn(gc, "spinoff")).toEqual(["Group Side One", "Group Side Two"]);
+  expect(titlesIn(gc, "stories")).toEqual(["Group Interlude"]);
+  expect(gc.trackMode).toBe("volumes");
+  const next = seriesStanding(gc);
+  expect(next.main).toEqual({ title: "Group Rising", workId: expect.any(Number) });
+  expect(next.also).toBeNull();
+});
+
+test("next up is the first unread book after the last read one, not the first unread overall", async () => {
+  const g = await grouping();
+  // Rising read but Dawn unread: after the last done row there is nothing, so fall back to the first unread.
+  expect(seriesStanding(compare(g, [w("Group Dawn", "want_to_read"), w("Group Rising", "read")])).main?.title).toBe("Group Dawn");
+  // Nothing owned: the first missing book, with no work.
+  expect(seriesStanding(compare(g, [])).main).toEqual({ title: "Group Dawn", workId: null });
+});
+
+test("once the main series is all done, also names the first unread book across the other groups, in their order", async () => {
+  const g = await grouping();
+  const works = () => [w("Group Dawn", "read"), w("Group Rising", "abandoned")];
+  expect(seriesStanding(compare(storiesFirst(g), works()))).toEqual({
+    main: null, also: { title: "Group Interlude", workId: null, groupName: "Short stories & novellas" },
+  });
+  // Positive control on the ordering: the natural order (spinoff first) names the spinoff.
+  expect(seriesStanding(compare(g, works())).also).toEqual({ title: "Group Side One", workId: null, groupName: "Spinoff: Group Side Stories" });
+});
+
+test("also is null while nothing in the main series is done", async () => {
+  const g = await grouping();
+  const gc = compare(g, [w("Group Dawn", "want_to_read"), w("Group Rising", "want_to_read")]);
+  expect(seriesStanding(gc)).toEqual({ main: { title: "Group Dawn", workId: expect.any(Number) }, also: null });
+});
+
+test("a dismissed row counts for nothing: not in progress and never next up", async () => {
+  const g = storiesFirst(await grouping());
+  const works = () => [w("Group Dawn", "read"), w("Group Rising", "read")];
+  const gc = compare(g, works(), [dismissed("Group Interlude", 1)]);
+  expect(progress(gc)).toEqual([["main", 2, 2], ["stories", 0, 0], ["spinoff", 0, 2]]);
+  expect(seriesStanding(gc).also).toEqual({ title: "Group Side One", workId: null, groupName: "Spinoff: Group Side Stories" });
+  // Positive control: not dismissed, Interlude counts and comes first.
+  const plain = compare(g, works());
+  expect(progress(plain)[1]).toEqual(["stories", 0, 1]);
+  expect(seriesStanding(plain).also?.title).toBe("Group Interlude");
+});
+
+test("a duplicate row is done when any of its works is", async () => {
+  const g = await grouping();
+  const gc = compare(g, [
+    w("Group Dawn", "want_to_read", { linkedBookId: "HC-GRP-1" }), w("Group Dawn", "excluded", { isbnBookId: "HC-GRP-1" }),
+    w("Group Rising", "want_to_read"),
+  ]);
+  expect(gc.groups[0].rows[0].kind).toBe("duplicate");
+  expect(progress(gc)[0]).toEqual(["main", 1, 2]);
+  expect(seriesStanding(gc).main?.title).toBe("Group Rising");
+});
+
+test("an owned hidden book is never lost: it shows in other, tagged with its hidden reason", async () => {
+  const g = await grouping();
+  const owned = compare(g, [w("My Box", "read", { linkedBookId: "HC-GRP-BOX" })]);
+  const other = owned.groups.find((x) => x.kind === "other")!;
+  expect(other.rows.map((r) => [r.member.title, r.kind, (r.member as { tags?: string[] }).tags])).toEqual([
+    ["Group Saga Box Set", "owned", ["box set"]],
+  ]);
+  expect([other.read, other.total]).toEqual([1, 1]);
+  expect(owned.hidden.map((h) => h.title)).toEqual(["Grupo Ascenso"]);
+  // Positive control: with no owning work it is in no group, and is listed in hidden.
+  const plain = compare(g, []);
+  expect(plain.groups.flatMap((x) => x.rows.map((r) => r.member.title))).not.toContain("Group Saga Box Set");
+  expect(plain.groups.map((x) => x.kind)).not.toContain("other");
+  expect(plain.hidden.map((h) => [h.title, h.reason]).sort()).toEqual([
+    ["Group Saga Box Set", "box set"], ["Grupo Ascenso", "other edition"],
+  ]);
+});
+
+test("an owned anthology that is only a tag shows in other, tagged anthology", async () => {
+  const g = await grouping();
+  const owned = compare(g, [w("My Mixed", "read", { linkedBookId: "HC-GRP-MIX" })]);
+  expect(owned.groups.find((x) => x.kind === "other")?.rows.map((r) => [r.member.title, (r.member as { tags?: string[] }).tags]))
+    .toEqual([["Mixed Tales", ["anthology"]]]);
+  // Positive control: with no owning work Mixed Tales is in no group (and is not a hidden entry either).
+  const plain = compare(g, []);
+  expect(plain.groups.flatMap((x) => x.rows.map((r) => r.member.title))).not.toContain("Mixed Tales");
+  expect(plain.hidden.map((h) => h.title)).not.toContain("Mixed Tales");
+  expect(plain.groups.flatMap((x) => x.rows.map((r) => r.member.title))).toContain("Group Interlude");
+});
+
+test("an unlinked owned work at a story's in-between number pairs to it by position", async () => {
+  const g = await grouping();
+  const at = (position: number) => compare(g, [w("Some Novella", "read", { position })]);
+  const stories = at(2.5).groups.find((x) => x.kind === "stories")!;
+  expect(stories.rows.map((r) => [r.member.title, r.kind, "via" in r ? r.via : null])).toEqual([["Group Interlude", "assumed", "position"]]);
+  // The story's main-series position stays null: the in-between number is only used to pair.
+  expect(stories.rows[0].member.position).toBeNull();
+  // Positive control: at another number it does not pair.
+  const off = at(7);
+  expect(off.groups.find((x) => x.kind === "stories")!.rows.map((r) => r.kind)).toEqual(["missing"]);
+  expect(off.extras.map((x) => x.title)).toEqual(["Some Novella"]);
+});

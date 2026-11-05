@@ -6,7 +6,11 @@ import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog
 import { getSeriesFollow } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
 import { matchKey } from "./normalize";
-import { compareSeries, inListLink, type Comparison, type LibraryWork, type ReleaseRef } from "./series-compare";
+import { compareSeries, inListLink, type LibraryWork, type ReleaseRef } from "./series-compare";
+import {
+  visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
+} from "./series-groups";
+import { groupComparison, type GroupedComparison } from "./series-standing";
 
 function matchedSeries(db: Db, seriesId: number) {
   const s = db.select().from(series).where(eq(series.id, seriesId)).get();
@@ -20,11 +24,18 @@ function matchedSeries(db: Db, seriesId: number) {
  */
 export async function loadComparison(
   db: Db, source: SeriesSource, seriesId: number, opts: { cacheOnly: boolean },
-): Promise<Comparison | null> {
+): Promise<GroupedComparison | null> {
   const s = matchedSeries(db, seriesId);
   if (!s) return null;
-  const members = await source.listMembers(String(s.hardcoverSeriesId), { cacheOnly: opts.cacheOnly, mode: s.trackMode });
-  if (!members) return null;
+  const listOpts = { cacheOnly: opts.cacheOnly, mode: s.trackMode };
+  const hcId = String(s.hardcoverSeriesId);
+  const grouping = source.listGrouping
+    ? await source.listGrouping(hcId, listOpts)
+    : ungrouped(await source.listMembers(hcId, listOpts));
+  if (!grouping) return null;
+  const members = visibleMembers(grouping);
+  // Hidden and tag-only members still pair, so a book the user owns is never lost.
+  const fallback = [...grouping.hidden.map((h) => h.member), ...grouping.tagged];
   const rows = db.$client.prepare(
     `SELECT w.id workId, w.title, sw.position, le.status,
             (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
@@ -37,7 +48,7 @@ export async function loadComparison(
      WHERE sw.series_id = ?`,
   ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList"> & { isbn: string | null })[];
   // A work can hold Hardcover links for other series' lists too: prefer the one in this list.
-  const memberIds = new Set(members.map((m) => m.externalId));
+  const memberIds = new Set([...members, ...fallback].map((m) => m.externalId));
   const linksByWork = new Map<number, string[]>();
   const linkRows = db.$client.prepare(
     `SELECT x.entity_id workId, x.value FROM external_id x
@@ -60,7 +71,21 @@ export async function loadComparison(
     ? db.select({ id: release.id, matchKey: release.matchKey, state: release.state }).from(release)
       .where(eq(release.followId, f.id)).all()
     : [];
-  return compareSeries(members, works, releases);
+  return groupComparison(grouping, compareSeries(members, works, releases, fallback), s.trackMode);
+}
+
+/** A grouping for a source with no listGrouping: the positioned members as the main series, the rest as other. */
+function ungrouped(members: SeriesMember[] | null | undefined): SeriesGrouping | null | undefined {
+  if (!members) return members;
+  const as = (group: GroupKind) => (m: SeriesMember): GroupedMember =>
+    ({ ...m, group, groupName: null, groupPosition: m.position, tags: [] });
+  const main = members.filter((m) => m.position != null).map(as("main"))
+    .sort((a, b) => a.position! - b.position! || a.title.localeCompare(b.title));
+  const other = members.filter((m) => m.position == null).map(as("other"))
+    .sort((a, b) => a.title.localeCompare(b.title));
+  const groups: SeriesGroup[] = [{ kind: "main" as const, name: null, members: main }, { kind: "other" as const, name: null, members: other }]
+    .filter((g) => g.members.length > 0);
+  return { groups, hidden: [], tagged: [] };
 }
 
 /** userFacing: shown back on the page. Otherwise the input was invalid or forged: a 400. */

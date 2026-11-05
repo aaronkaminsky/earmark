@@ -1,5 +1,6 @@
 import type { SeriesMember } from "../providers/types";
 import { matchKey, stripParentheticals } from "./normalize";
+import { numberLinePosition } from "./series-groups";
 
 export type LibraryWork = {
   workId: number; title: string; author: string | null; position: number | null; status: string | null;
@@ -46,9 +47,16 @@ function titleKeys(title: string, author: string | null): Set<string> {
  * member: by identity first (its link, else its ISBN's book), then by title to the first member in
  * canonical order, and by position only as a last resort for a work with no identity at all. A
  * work with an identity never claims a position, so a mis-positioned book cannot hide a missing one.
+ * A story pairs by position using its in-between number. fallback: members that are not shown
+ * (hidden or tag-only) but must still pair, so an owned one is never lost; every visible member
+ * comes first in title matching. Each fallback member gets a row too, after the visible ones.
  */
-export function compareSeries(members: SeriesMember[], works: LibraryWork[], releases: ReleaseRef[]): Comparison {
-  const ordered = [...members].sort(byPositionThenTitle((x) => x.position, (x) => x.title));
+export function compareSeries(
+  members: SeriesMember[], works: LibraryWork[], releases: ReleaseRef[], fallback: SeriesMember[] = [],
+): Comparison {
+  const sort = (list: SeriesMember[]) => [...list].sort(byPositionThenTitle(numberLinePosition, (x) => x.title));
+  const visibleIds = new Set(members.map((x) => x.externalId));
+  const ordered = [...sort(members), ...sort(fallback.filter((x) => !visibleIds.has(x.externalId)))];
   const memberIds = new Set(ordered.map((x) => x.externalId));
   const claims = new Map<string, { work: LibraryWork; via: Via }[]>(ordered.map((x) => [x.externalId, []]));
   const claimed = new Set<number>();
@@ -70,8 +78,9 @@ export function compareSeries(members: SeriesMember[], works: LibraryWork[], rel
     if (member) claim(member.externalId, work, "title");
   }
   for (const member of ordered) {
-    if (member.position == null || claims.get(member.externalId)!.length) continue;
-    const work = works.find((x) => !claimed.has(x.workId) && !x.linkedBookId && !x.isbnBookId && x.position === member.position);
+    const no = numberLinePosition(member);
+    if (no == null || claims.get(member.externalId)!.length) continue;
+    const work = works.find((x) => !claimed.has(x.workId) && !x.linkedBookId && !x.isbnBookId && x.position === no);
     if (work) claim(member.externalId, work, "position");
   }
 

@@ -108,6 +108,15 @@ test("a mis-positioned book linked to #4 does not hide a missing #5", async () =
   expect(titles(db)).toEqual(["Canon Five"]);
 });
 
+test("a story's in-between number held by an unlinked owned work counts as owned; one not held gets a release", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }, { title: "Some Novella", isbn: "9780000000012", pos: 2.5 }]);
+  const story = (no: number, title: string) => ({ ...member(null, title), group: "stories", groupPosition: no });
+  const { s } = source([member(1, "Canon One"), story(2.5, "Canon Interlude"), story(3.5, "Canon Coda")], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual(["Canon Coda"]);
+});
+
 test("a dismissed release stays dismissed across checks", async () => {
   const db = createTestDb();
   seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);

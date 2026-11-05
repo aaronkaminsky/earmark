@@ -219,6 +219,15 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   return { groups, hidden, tagged };
 }
 
+/**
+ * A member's number on the series' own number line: its main-series position, else a story's
+ * in-between number (a spinoff's number is on the spinoff's line, so it has none). Takes a plain
+ * SeriesMember because sources type their members so, though they carry the group fields.
+ */
+export function numberLinePosition(m: SeriesMember & Partial<Pick<GroupedMember, "group" | "groupPosition">>): number | null {
+  return m.position ?? (m.group === "stories" ? m.groupPosition ?? null : null);
+}
+
 export function visibleMembers(g: SeriesGrouping): GroupedMember[] {
   return g.groups.flatMap((x) => x.members);
 }

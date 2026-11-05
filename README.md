@@ -125,6 +125,11 @@ its final name, `app-YYYYMMDD-HHMMSS.db`. A copy that fails the check is deleted
 non-zero. Each scheduled run appends one line to `backup.log` in the backup directory;
 `npm run backup` prints the same line to the terminal.
 
+Each run, good or failed, is also recorded in the library database. The dashboard shows a warning
+when the last run failed, or when there has been no good backup for 36 hours, which is what you
+see if the scheduled job stops running altogether. Until the first backup after upgrading, it
+reports that no backup has been recorded yet.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `BACKUP_DIR` | `data/backups` | Where snapshots go. Point it at a synced folder (Dropbox, etc.) for an off-machine copy. |

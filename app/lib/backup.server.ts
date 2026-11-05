@@ -1,6 +1,12 @@
 import Database from "better-sqlite3";
+import { and, desc, eq } from "drizzle-orm";
 import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { Db } from "../db/client.server";
+import { jobRun } from "../db/schema";
+import { BACKUP_STALE_HOURS, type BackupHealth } from "./backup-health";
+
+export { BACKUP_STALE_HOURS };
 
 export type Retention = { daily: number; monthly: number };
 
@@ -110,4 +116,79 @@ export async function backupDatabase(opts: {
   const pruned = names.filter((name) => SNAPSHOT_RE.test(name) && !keep.has(name)).sort();
   for (const name of pruned) rmSync(join(opts.destDir, name));
   return { path, counts, pruned };
+}
+
+/**
+ * Writes one `job_run` row of type "backup" into the library database, so the app can tell
+ * whether the nightly job is still running. A plain connection, like backupDatabase's: getDb()
+ * would run migrations. Written after the snapshot, so a snapshot never contains its own row.
+ */
+function recordBackupRun(dbPath: string, startedAt: Date, status: "done" | "failed", summary: object): void {
+  const db = new Database(dbPath, { fileMustExist: true });
+  try {
+    db.pragma("busy_timeout = 5000");
+    db.prepare(
+      `INSERT INTO job_run (type, status, summary, started_at, finished_at) VALUES ('backup', ?, ?, ?, ?)`,
+    ).run(status, JSON.stringify(summary), startedAt.toISOString(), new Date().toISOString());
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The nightly job: back up, record the outcome in the database, and return whether the backup
+ * succeeded, whether its outcome was recorded (the dashboard's warning reads only the record),
+ * and the one log line that goes to backup.log. Never throws.
+ */
+export async function runNightlyBackup(opts: {
+  dbPath: string;
+  destDir: string;
+  retention: Retention;
+  now: Date;
+}): Promise<{ ok: boolean; recorded: boolean; line: string }> {
+  const at = opts.now.toISOString();
+  let line: string;
+  let status: "done" | "failed";
+  let summary: object;
+  try {
+    const r = await backupDatabase(opts);
+    line = `${at} backup ok ${r.path} work=${r.counts.work} library_entry=${r.counts.library_entry} pruned=${r.pruned.length}`;
+    status = "done";
+    summary = { path: r.path, ...r.counts, pruned: r.pruned.length };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    line = `${at} backup FAILED ${message}`;
+    status = "failed";
+    summary = { error: message };
+  }
+  let recorded = true;
+  try {
+    recordBackupRun(opts.dbPath, opts.now, status, summary);
+  } catch (error) {
+    recorded = false;
+    line += ` (could not record the run: ${error instanceof Error ? error.message : String(error)})`;
+  }
+  return { ok: status === "done", recorded, line };
+}
+
+export function backupHealth(db: Db, now: Date = new Date()): BackupHealth {
+  const isBackup = eq(jobRun.type, "backup");
+  const [latest] = db.select().from(jobRun).where(isBackup).orderBy(desc(jobRun.startedAt)).limit(1).all();
+  const [lastOk] = db.select().from(jobRun).where(and(isBackup, eq(jobRun.status, "done")))
+    .orderBy(desc(jobRun.startedAt)).limit(1).all();
+  const lastOkAt = lastOk?.startedAt ?? null;
+  if (latest?.status === "failed") {
+    let error = latest.summary ?? "unknown error";
+    try {
+      const parsed = JSON.parse(error) as { error?: unknown };
+      if (typeof parsed.error === "string") error = parsed.error;
+    } catch {
+      // Not JSON: show the stored text as it is.
+    }
+    return { kind: "failed", at: latest.startedAt, error, lastOkAt };
+  }
+  if (!lastOkAt || now.getTime() - new Date(lastOkAt).getTime() > BACKUP_STALE_HOURS * 3_600_000) {
+    return { kind: "stale", lastOkAt };
+  }
+  return { kind: "ok", lastOkAt };
 }

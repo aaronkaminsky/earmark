@@ -35,6 +35,26 @@ test("a good backup under 36 hours old is ok, and one over is stale", () => {
   expect(backupHealth(old, NOW)).toEqual({ kind: "stale", lastOkAt: hoursAgo(40) });
 });
 
+test("the 36-hour boundary: exactly 36 hours is still ok, a millisecond more is stale", () => {
+  const at36 = createTestDb();
+  seed(at36, [{ status: "done", at: hoursAgo(36) }]);
+  expect(backupHealth(at36, NOW).kind).toBe("ok");
+
+  const past = createTestDb();
+  seed(past, [{ status: "done", at: new Date(NOW.getTime() - 36 * 3_600_000 - 1).toISOString() }]);
+  expect(backupHealth(past, NOW).kind).toBe("stale");
+});
+
+test("a failed run whose summary isn't JSON shows the stored text, and one with no summary says so", () => {
+  const text = createTestDb();
+  seed(text, [{ status: "failed", at: hoursAgo(1), summary: "Error: legacy text" }]);
+  expect(backupHealth(text, NOW)).toMatchObject({ kind: "failed", error: "Error: legacy text" });
+
+  const empty = createTestDb();
+  empty.insert(jobRun).values({ type: "backup", status: "failed", startedAt: hoursAgo(1), finishedAt: hoursAgo(1) }).run();
+  expect(backupHealth(empty, NOW)).toMatchObject({ kind: "failed", error: "unknown error" });
+});
+
 test("other job types don't count as backups", () => {
   const db = createTestDb();
   db.insert(jobRun).values({ type: "release_check", status: "done", startedAt: hoursAgo(1), finishedAt: hoursAgo(1) }).run();
@@ -89,9 +109,10 @@ function backupRows(path: string) {
 
 test("a nightly backup that succeeds records a done row and logs ok", async () => {
   const src = sourceDb();
-  const { ok, line } = await runNightlyBackup({ dbPath: src, destDir: join(dir, "backups"), retention: { daily: 14, monthly: 12 }, now: NOW });
+  const { ok, recorded, line } = await runNightlyBackup({ dbPath: src, destDir: join(dir, "backups"), retention: { daily: 14, monthly: 12 }, now: NOW });
 
   expect(ok).toBe(true);
+  expect(recorded).toBe(true);
   expect(line).toMatch(/^2026-11-05T12:00:00\.000Z backup ok .*app-\d{8}-\d{6}\.db work=1 library_entry=0 pruned=0$/);
   const rows = backupRows(src);
   expect(rows).toHaveLength(1);
@@ -110,6 +131,19 @@ test("a nightly backup that fails records a failed row with the error and logs F
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ type: "backup", status: "failed" });
   expect(JSON.parse(rows[0].summary).error).toMatch(/cannot both be 0/);
+});
+
+test("a good backup whose run can't be recorded is ok but not recorded, and says why", async () => {
+  // A source with no job_run table: the snapshot works, the record write does not.
+  const path = join(dir, "old.db");
+  const db = new Database(path);
+  db.exec("CREATE TABLE work (id INTEGER PRIMARY KEY); CREATE TABLE library_entry (id INTEGER PRIMARY KEY)");
+  db.close();
+
+  const result = await runNightlyBackup({ dbPath: path, destDir: join(dir, "backups"), retention: { daily: 14, monthly: 12 }, now: NOW });
+
+  expect(result).toMatchObject({ ok: true, recorded: false });
+  expect(result.line).toMatch(/backup ok .* \(could not record the run: no such table: job_run\)$/);
 });
 
 test("when the database itself is missing, the failure is still logged and nothing throws", async () => {

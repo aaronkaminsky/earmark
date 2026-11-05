@@ -137,14 +137,15 @@ function recordBackupRun(dbPath: string, startedAt: Date, status: "done" | "fail
 
 /**
  * The nightly job: back up, record the outcome in the database, and return whether the backup
- * succeeded plus the one log line that goes to backup.log. Never throws.
+ * succeeded, whether its outcome was recorded (the dashboard's warning reads only the record),
+ * and the one log line that goes to backup.log. Never throws.
  */
 export async function runNightlyBackup(opts: {
   dbPath: string;
   destDir: string;
   retention: Retention;
   now: Date;
-}): Promise<{ ok: boolean; line: string }> {
+}): Promise<{ ok: boolean; recorded: boolean; line: string }> {
   const at = opts.now.toISOString();
   let line: string;
   let status: "done" | "failed";
@@ -160,12 +161,14 @@ export async function runNightlyBackup(opts: {
     status = "failed";
     summary = { error: message };
   }
+  let recorded = true;
   try {
     recordBackupRun(opts.dbPath, opts.now, status, summary);
   } catch (error) {
+    recorded = false;
     line += ` (could not record the run: ${error instanceof Error ? error.message : String(error)})`;
   }
-  return { ok: status === "done", line };
+  return { ok: status === "done", recorded, line };
 }
 
 export function backupHealth(db: Db, now: Date = new Date()): BackupHealth {

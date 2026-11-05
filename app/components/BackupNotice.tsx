@@ -1,14 +1,17 @@
 import { BACKUP_STALE_HOURS, type BackupHealth } from "../lib/backup-health";
 
-const day = (iso: string) => iso.slice(0, 10);
+/** The local calendar day, as YYYY-MM-DD. */
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-CA");
 
 /** The dashboard's warning when the nightly backup has failed or stopped running. Nothing when healthy. */
 export function BackupNotice({ health }: { health: BackupHealth }) {
   if (health.kind === "ok") return null;
   const lastGood = health.lastOkAt ? `The last good backup was ${day(health.lastOkAt)}.` : "No good backup has been recorded yet.";
+  // "Recorded" rather than "run": the warning reads the database, so a good snapshot whose record
+  // couldn't be written looks the same as a missed night. backup.log tells them apart.
   const text = health.kind === "failed"
     ? `The last backup (${day(health.at)}) failed: ${health.error.replace(/\.$/, "")}. ${lastGood}`
-    : `No backup in the last ${BACKUP_STALE_HOURS} hours. ${lastGood} The nightly backup may have stopped.`;
+    : `No good backup recorded in the last ${BACKUP_STALE_HOURS} hours. ${lastGood}`;
   return (
     <p
       aria-live="polite"

@@ -1,0 +1,1490 @@
+{
+ "series_by_pk": {
+  "id": 9980,
+  "name": "Dragaera",
+  "slug": "dragaera",
+  "book_series": [
+   {
+    "position": null,
+    "book": {
+     "id": 481791,
+     "title": "Jhegaala",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": false,
+     "users_count": 106,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 11,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 16532,
+     "title": "Hawk",
+     "release_year": 2014,
+     "release_date": "2014-01-01",
+     "compilation": false,
+     "users_count": 91,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 14,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 446535,
+     "title": "The Book of Jhereg",
+     "release_year": 1983,
+     "release_date": "1983-04-01",
+     "compilation": true,
+     "users_count": 106,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 468603,
+     "title": "The Book of Taltos",
+     "release_year": 1988,
+     "release_date": "1988-01-01",
+     "compilation": true,
+     "users_count": 121,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 545184,
+     "title": "The Desecrator",
+     "release_year": 2011,
+     "release_date": "2011-03-01",
+     "compilation": false,
+     "users_count": 19,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 795333,
+     "title": "The Lord of Castle Black",
+     "release_year": 2003,
+     "release_date": "2003-01-01",
+     "compilation": false,
+     "users_count": 37,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 3.2,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      },
+      {
+       "position": 2,
+       "series": {
+        "id": 28336,
+        "name": "The Viscount of Adrilankha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 795293,
+     "title": "Sethra Lavode",
+     "release_year": 2004,
+     "release_date": "2004-01-01",
+     "compilation": false,
+     "users_count": 39,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 3.3,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      },
+      {
+       "position": 3,
+       "series": {
+        "id": 28336,
+        "name": "The Viscount of Adrilankha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457040,
+     "title": "The Paths of the Dead",
+     "release_year": 2002,
+     "release_date": "2002-01-01",
+     "compilation": false,
+     "users_count": 44,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 3.1,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 28336,
+        "name": "The Viscount of Adrilankha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1176227,
+     "title": "The Book of Dragon: Dragon and Issola",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": true,
+     "users_count": 14,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1176226,
+     "title": "The Book of Dzur: Comprising the Novels Dzur and Jhegaala",
+     "release_year": 2011,
+     "release_date": "2011-10-11",
+     "compilation": true,
+     "users_count": 16,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 459512,
+     "title": "Iorich",
+     "release_year": 2009,
+     "release_date": "2009-12-29",
+     "compilation": false,
+     "users_count": 108,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 12,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 972075,
+     "title": "Baron of Magister Valley",
+     "release_year": 2021,
+     "release_date": "2021-07-28",
+     "compilation": false,
+     "users_count": 4,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1152964,
+     "title": "Lyorn",
+     "release_year": 2024,
+     "release_date": "2024-01-01",
+     "compilation": false,
+     "users_count": 45,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 37112,
+     "title": "Five Hundred Years After",
+     "release_year": 1994,
+     "release_date": "1994-01-01",
+     "compilation": false,
+     "users_count": 47,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 2,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 458227,
+     "title": "Yendi",
+     "release_year": 1984,
+     "release_date": "1984-01-01",
+     "compilation": false,
+     "users_count": 141,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1796466,
+     "title": "Taltos the Assassin",
+     "release_year": 1983,
+     "release_date": "1983-07-01",
+     "compilation": true,
+     "users_count": 3,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457038,
+     "title": "The Phoenix Guards",
+     "release_year": 1991,
+     "release_date": "1991-01-01",
+     "compilation": false,
+     "users_count": 97,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457035,
+     "title": "Brokedown Palace",
+     "release_year": 1985,
+     "release_date": "1985-01-01",
+     "compilation": false,
+     "users_count": 42,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 0,
+    "book": {
+     "id": 2815893,
+     "title": "Dzurlord",
+     "release_year": 1987,
+     "release_date": "1987-11-01",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Architects Adventure"
+       }
+      },
+      {
+       "contribution": "Creator",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 0,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": 0,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 6,
+       "series": {
+        "id": 20416,
+        "name": "Crossroads Adventure"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 468564,
+     "title": "Dragon & Issola",
+     "release_year": 2000,
+     "release_date": "2000-01-01",
+     "compilation": true,
+     "users_count": 7,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 460099,
+     "title": "The Baron of Magister Valley",
+     "release_year": 2020,
+     "release_date": "2020-07-28",
+     "compilation": false,
+     "users_count": 22,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457034,
+     "title": "Jhereg",
+     "release_year": 1983,
+     "release_date": "1983-04-01",
+     "compilation": false,
+     "users_count": 341,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457043,
+     "title": "Teckla",
+     "release_year": 1986,
+     "release_date": "1986-12-01",
+     "compilation": false,
+     "users_count": 120,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      },
+      {
+       "contribution": "Reader",
+       "author": {
+        "name": "Bernard Setaro Clark"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 458767,
+     "title": "Vallista",
+     "release_year": 2017,
+     "release_date": "2017-01-01",
+     "compilation": false,
+     "users_count": 82,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1035673,
+     "title": "Dragon",
+     "release_year": 1998,
+     "release_date": "1998-01-01",
+     "compilation": false,
+     "users_count": 108,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 3029228,
+     "title": "Tsalmoth: A Vlad Taltos Novel",
+     "release_year": 2023,
+     "release_date": "2023-04-25",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 16,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457042,
+     "title": "Phoenix",
+     "release_year": 1990,
+     "release_date": "1990-01-01",
+     "compilation": false,
+     "users_count": 104,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457041,
+     "title": "Orca",
+     "release_year": 1996,
+     "release_date": "1996-01-01",
+     "compilation": false,
+     "users_count": 102,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 7,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457031,
+     "title": "Dragon",
+     "release_year": 1998,
+     "release_date": "1998-11-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457087,
+     "title": "Athyra",
+     "release_year": 1993,
+     "release_date": "1993-01-01",
+     "compilation": false,
+     "users_count": 102,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457033,
+     "title": "Dzur",
+     "release_year": 2006,
+     "release_date": "2006-01-01",
+     "compilation": false,
+     "users_count": 102,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 560736,
+     "title": "Five Hundred Years After",
+     "release_year": 1994,
+     "release_date": "1994-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 2,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457401,
+     "title": "Jhegaala",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 11,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 458287,
+     "title": "Taltos",
+     "release_year": 1988,
+     "release_date": "1988-01-01",
+     "compilation": false,
+     "users_count": 18,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457036,
+     "title": "Sethra Lavode",
+     "release_year": 2004,
+     "release_date": "2004-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 3.3,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      },
+      {
+       "position": 3,
+       "series": {
+        "id": 28336,
+        "name": "The Viscount of Adrilankha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457032,
+     "title": "The Lord of Castle Black",
+     "release_year": 2003,
+     "release_date": "2003-08-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Afterword",
+       "author": {
+        "name": "Neil Gaiman"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 3.2,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      },
+      {
+       "position": 2,
+       "series": {
+        "id": 28336,
+        "name": "The Viscount of Adrilankha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 459513,
+     "title": "Tiassa",
+     "release_year": 2011,
+     "release_date": "2011-01-01",
+     "compilation": false,
+     "users_count": 107,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 13,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2908771,
+     "title": "The Paths of the Dead: Book One of the Viscount of Adrilankha",
+     "release_year": 2002,
+     "release_date": "2002-01-01",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      },
+      {
+       "position": 3.1,
+       "series": {
+        "id": 25977,
+        "name": "The Khaavren Romances"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 28336,
+        "name": "The Viscount of Adrilankha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 457084,
+     "title": "Issola",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": false,
+     "users_count": 108,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 9,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2667529,
+     "title": "Taltos and the Paths of the Dead",
+     "release_year": 1988,
+     "release_date": "1988-01-01",
+     "compilation": false,
+     "users_count": 2,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Steven Brust"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2075127,
+     "title": "Steven Brust's Jhereg - The Graphic Novel",
+     "release_year": 1990,
+     "release_date": "1990-01-01",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Alan Zelenetz"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 2988,
+        "name": "Vlad Taltos"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 9980,
+        "name": "Dragaera"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

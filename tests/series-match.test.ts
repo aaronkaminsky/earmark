@@ -6,7 +6,7 @@ import {
 let nextId = 1;
 const e = (position: number | null, title: string, usersCount: number, compilation = false): RawSeriesEntry => ({
   position,
-  book: { id: nextId++, title, releaseYear: 2020, releaseDate: null, compilation, usersCount, authors: ["A"] },
+  book: { id: nextId++, title, releaseYear: 2020, releaseDate: null, compilation, usersCount, authors: ["A"], memberships: [] },
 });
 
 test("the most-read book wins each position, so translations drop out", () => {
@@ -56,7 +56,7 @@ test("unpositioned members come back alphabetically whatever the input order", (
 
 test("members carry the source's id, authors and dates", () => {
   const [m] = canonicalMembers([{
-    position: 4, book: { id: 77, title: "T", releaseYear: 2027, releaseDate: "2027-05-04", compilation: false, usersCount: 5, authors: ["X"] },
+    position: 4, book: { id: 77, title: "T", releaseYear: 2027, releaseDate: "2027-05-04", compilation: false, usersCount: 5, authors: ["X"], memberships: [] },
   }]);
   expect(m).toEqual({ externalId: "77", title: "T", authors: ["X"], position: 4, releaseDate: "2027-05-04", releaseYear: 2027 });
 });

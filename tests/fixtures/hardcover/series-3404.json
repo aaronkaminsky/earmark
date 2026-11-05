@@ -1,0 +1,1347 @@
+{
+ "series_by_pk": {
+  "id": 3404,
+  "name": "Locke & Key",
+  "slug": "locke-key",
+  "book_series": [
+   {
+    "position": 5,
+    "book": {
+     "id": 810816,
+     "title": "Locke & Key: Master Edition, Volume 3",
+     "release_year": 2016,
+     "release_date": "2016-11-01",
+     "compilation": true,
+     "users_count": 12,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 3,
+       "series": {
+        "id": 50722,
+        "name": "Locke & Key: Master Edition"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 483036,
+     "title": "Locke & Key, Vol. 1: Welcome to Lovecraft",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": true,
+     "users_count": 825,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 9091,
+        "name": "Locke & Key: Welcome to Lovecraft"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2782132,
+     "title": "Locke & Key: Omnibus 1",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 2,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1307411,
+     "title": "Locke & Key: Kulcs a zárját - Az aranykor",
+     "release_year": 2022,
+     "release_date": "2022-03-15",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Péter Holló-Vaskó"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 0,
+       "series": {
+        "id": 7872,
+        "name": "Locke & Key/Sandman: Hell & Gone"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 101097,
+        "name": "Locke & Key: ...In Pale Battalions Go…"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 153369,
+     "title": "Locke & Key, Vol. 6: Alpha & Omega",
+     "release_year": 2014,
+     "release_date": "2014-02-05",
+     "compilation": true,
+     "users_count": 249,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 10914,
+        "name": "Locke & Key: Omega"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 10915,
+        "name": "Locke & Key: Alpha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1410363,
+     "title": "Locke & Key Slipcase Set",
+     "release_year": 2014,
+     "release_date": "2014-11-25",
+     "compilation": true,
+     "users_count": 8,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrations",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 1773768,
+     "title": "Locke & Key: Omnibus 2",
+     "release_year": 2016,
+     "release_date": "2016-06-27",
+     "compilation": true,
+     "users_count": 3,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Óscar Estefanía"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 868590,
+     "title": "Locke & Key, Vol. 2: Head Games",
+     "release_year": 2009,
+     "release_date": "2009-01-01",
+     "compilation": true,
+     "users_count": 395,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12016,
+        "name": "Locke & Key: Head Games"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 431101,
+     "title": "Locke & Key: The Golden Age",
+     "release_year": 2022,
+     "release_date": "2022-01-01",
+     "compilation": true,
+     "users_count": 28,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 431418,
+     "title": "Locke & Key, Vol. 3: Crown of Shadows",
+     "release_year": 2010,
+     "release_date": "2010-01-01",
+     "compilation": true,
+     "users_count": 333,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12014,
+        "name": "Locke & Key: Crown of Shadows"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 431420,
+     "title": "Locke & Key, Vol. 4: Keys to the Kingdom",
+     "release_year": 2011,
+     "release_date": "2011-01-01",
+     "compilation": true,
+     "users_count": 301,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12015,
+        "name": "Locke & Key: Keys to the Kingdom"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5,
+    "book": {
+     "id": 431318,
+     "title": "Locke & Key, Vol. 5: Clockworks",
+     "release_year": 2013,
+     "release_date": "2013-07-01",
+     "compilation": true,
+     "users_count": 280,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12012,
+        "name": "Locke & Key: Clockworks"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 470519,
+     "title": "Locke & Key",
+     "release_year": 2015,
+     "release_date": "2015-10-05",
+     "compilation": true,
+     "users_count": 23,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2891460,
+     "title": "Locke & Key, Tome 1: Bienvenue à Lovecraft",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 9091,
+        "name": "Locke & Key: Welcome to Lovecraft"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2891467,
+     "title": "Locke & Key, Tome 3 : La Couronne des Ombres",
+     "release_year": 2010,
+     "release_date": "2010-07-27",
+     "compilation": true,
+     "users_count": 2,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Maxime Le Dain"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12014,
+        "name": "Locke & Key: Crown of Shadows"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2891238,
+     "title": "Locke & Key, Tome 6: Alpha & Omega",
+     "release_year": 2014,
+     "release_date": "2014-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Maxime Le Dain"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 10914,
+        "name": "Locke & Key: Omega"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 10915,
+        "name": "Locke & Key: Alpha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 0,
+    "book": {
+     "id": 2291993,
+     "title": "Locke & Key",
+     "release_year": 2015,
+     "release_date": "2015-10-05",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 0,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1290638,
+     "title": "Locke & Key, Tome 4: Les Clés du Royaume",
+     "release_year": 2011,
+     "release_date": "2011-07-19",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Maxime Le Dain"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12015,
+        "name": "Locke & Key: Keys to the Kingdom"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2343721,
+     "title": "Locke & Key. Tom 6. Alfa i Omega",
+     "release_year": 2014,
+     "release_date": "2014-02-05",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jakub Pietrasik"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 10914,
+        "name": "Locke & Key: Omega"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 10915,
+        "name": "Locke & Key: Alpha"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344040,
+     "title": "Locke & Key. Tom 1. Witamy w Lovecraf",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jakub Pietrasik"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 9091,
+        "name": "Locke & Key: Welcome to Lovecraft"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2343723,
+     "title": "Locke & Key. Tom 4: Klucze do królestwa",
+     "release_year": 2011,
+     "release_date": "2011-07-19",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jakub Pietrasik"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12015,
+        "name": "Locke & Key: Keys to the Kingdom"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2343722,
+     "title": "Locke & Key. Tom 5: Wskazówki",
+     "release_year": 2013,
+     "release_date": "2013-07-01",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jakub Pietrasik"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12012,
+        "name": "Locke & Key: Clockworks"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2343725,
+     "title": "Locke & Key. Tom 2. Łamigłówki",
+     "release_year": 2009,
+     "release_date": "2009-09-01",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jakub Pietrasik"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12016,
+        "name": "Locke & Key: Head Games"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2402282,
+     "title": "Добро пожаловать в Лавкрафт",
+     "release_year": 2008,
+     "release_date": "2008-09-29",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 9091,
+        "name": "Locke & Key: Welcome to Lovecraft"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2560453,
+     "title": "Locke & Key: Master Edition, Tome 1",
+     "release_year": 2015,
+     "release_date": "2015-01-01",
+     "compilation": true,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 9091,
+        "name": "Locke & Key: Welcome to Lovecraft"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12016,
+        "name": "Locke & Key: Head Games"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5,
+    "book": {
+     "id": 2560451,
+     "title": "Locke & Key: Master Edition, Tome 3",
+     "release_year": 2016,
+     "release_date": "2016-01-01",
+     "compilation": true,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Maxime Le Dain"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 2560471,
+     "title": "Locke & Key: Master Edition, Tome 2",
+     "release_year": 2016,
+     "release_date": "2016-01-01",
+     "compilation": true,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Maxime Le Dain"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12014,
+        "name": "Locke & Key: Crown of Shadows"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12015,
+        "name": "Locke & Key: Keys to the Kingdom"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2593887,
+     "title": "Locke & Key: Heaven and Earth",
+     "release_year": 2017,
+     "release_date": "2017-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2119648,
+     "title": "Locke & Key: Master Edition, Volume 1",
+     "release_year": 2015,
+     "release_date": "2015-06-02",
+     "compilation": true,
+     "users_count": 60,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 9091,
+        "name": "Locke & Key: Welcome to Lovecraft"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 12016,
+        "name": "Locke & Key: Head Games"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 19801,
+        "name": "Locke & Key: The Golden Age"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 50722,
+        "name": "Locke & Key: Master Edition"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 101097,
+        "name": "Locke & Key: ...In Pale Battalions Go…"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 575227,
+     "title": "Locke & Key: Master Edition, Volume 2",
+     "release_year": 2016,
+     "release_date": "2016-04-05",
+     "compilation": true,
+     "users_count": 14,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      },
+      {
+       "position": 2,
+       "series": {
+        "id": 50722,
+        "name": "Locke & Key: Master Edition"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 522394,
+     "title": "Locke & Key: Heaven and Earth",
+     "release_year": 2017,
+     "release_date": "2017-08-15",
+     "compilation": true,
+     "users_count": 59,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Joe Hill"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Gabriel Rodríguez"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 3404,
+        "name": "Locke & Key"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

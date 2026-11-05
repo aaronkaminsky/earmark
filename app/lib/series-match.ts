@@ -13,6 +13,8 @@ export type RawSeriesEntry = {
   book: {
     id: number | string; title: string; releaseYear: number | null; releaseDate: string | null;
     compilation: boolean; usersCount: number; authors: string[];
+    /** The book's other series (the series being listed is excluded). */
+    memberships: { seriesId: string; name: string; position: number | null }[];
   };
 };
 

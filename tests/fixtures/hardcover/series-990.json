@@ -1,0 +1,4248 @@
+{
+ "series_by_pk": {
+  "id": 990,
+  "name": "The Dresden Files",
+  "slug": "the-dresden-files",
+  "book_series": [
+   {
+    "position": 5,
+    "book": {
+     "id": 1244,
+     "title": "Death Masks",
+     "release_year": 2003,
+     "release_date": "2003-01-01",
+     "compilation": false,
+     "users_count": 1604,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 8,
+    "book": {
+     "id": 98856,
+     "title": "Proven Guilty",
+     "release_year": 2006,
+     "release_date": "2006-02-01",
+     "compilation": false,
+     "users_count": 1399,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 9,
+    "book": {
+     "id": 117922,
+     "title": "White Night",
+     "release_year": 2007,
+     "release_date": "2007-01-01",
+     "compilation": false,
+     "users_count": 1370,
+     "contributions": [
+      {
+       "contribution": "Cover Artist",
+       "author": {
+        "name": "Chris McGrath"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 9,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 183010,
+     "title": "Fool Moon",
+     "release_year": 2001,
+     "release_date": "2001-01-09",
+     "compilation": false,
+     "users_count": 2300,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 12,
+    "book": {
+     "id": 252854,
+     "title": "Changes",
+     "release_year": 2010,
+     "release_date": "2010-01-01",
+     "compilation": false,
+     "users_count": 1321,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 12,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 309362,
+     "title": "Grave Peril",
+     "release_year": 2001,
+     "release_date": "2001-09-01",
+     "compilation": false,
+     "users_count": 1927,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 13,
+    "book": {
+     "id": 333169,
+     "title": "Ghost Story",
+     "release_year": 2011,
+     "release_date": "2011-07-26",
+     "compilation": false,
+     "users_count": 1274,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 13,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 341498,
+     "title": "Summer Knight",
+     "release_year": 2002,
+     "release_date": "2002-09-03",
+     "compilation": false,
+     "users_count": 1741,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 12.5,
+    "book": {
+     "id": 445869,
+     "title": "Side Jobs: Stories from The Dresden Files",
+     "release_year": 2010,
+     "release_date": "2010-01-01",
+     "compilation": true,
+     "users_count": 668,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 12.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 16,
+    "book": {
+     "id": 446523,
+     "title": "Peace Talks",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": false,
+     "users_count": 1134,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 16,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 19,
+    "book": {
+     "id": 482465,
+     "title": "Mirror Mirror",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 215,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 19,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 203347,
+     "title": "Storm Front",
+     "release_year": 2000,
+     "release_date": "2000-01-01",
+     "compilation": false,
+     "users_count": 3835,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 7.3,
+    "book": {
+     "id": 427549,
+     "title": "Blood Lite III: Aftertaste",
+     "release_year": 2008,
+     "release_date": "2008-10-21",
+     "compilation": true,
+     "users_count": 55,
+     "contributions": [
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Kevin J. Anderson"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 7.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 12.2,
+    "book": {
+     "id": 931739,
+     "title": "Journal",
+     "release_year": 2020,
+     "release_date": "2020-02-04",
+     "compilation": false,
+     "users_count": 53,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 12.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2.5,
+    "book": {
+     "id": 427964,
+     "title": "Working for Bigfoot",
+     "release_year": 2014,
+     "release_date": "2014-01-01",
+     "compilation": false,
+     "users_count": 249,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.3,
+    "book": {
+     "id": 457647,
+     "title": "Mean Streets",
+     "release_year": 2009,
+     "release_date": "2009-01-01",
+     "compilation": true,
+     "users_count": 114,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Simon R. Green"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Kat Richardson"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Thomas E. Sniegoski"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 9.5,
+       "series": {
+        "id": 3014,
+        "name": "Nightside"
+       }
+      },
+      {
+       "position": 3.5,
+       "series": {
+        "id": 6021,
+        "name": "Greywalker"
+       }
+      },
+      {
+       "position": 1.5,
+       "series": {
+        "id": 9877,
+        "name": "Remy Chandler"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17.1,
+    "book": {
+     "id": 485404,
+     "title": "Heroic Hearts",
+     "release_year": 2022,
+     "release_date": "2022-05-03",
+     "compilation": true,
+     "users_count": 137,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Anne Bishop"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Kelley Armstrong"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Annie Bellet"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Kevin Hearne"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "R.R. Virdi"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Chloe Neill"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Nancy Holder"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jennifer Brozek"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Patricia Briggs"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Kerrie L. Hughes"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Charlaine Harris"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 6.5,
+       "series": {
+        "id": 2605,
+        "name": "Alpha & Omega"
+       }
+      },
+      {
+       "position": 3.7,
+       "series": {
+        "id": 2701,
+        "name": "Darkest Powers"
+       }
+      },
+      {
+       "position": 3.5,
+       "series": {
+        "id": 52834,
+        "name": "Heirs of Chicagoland"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2756299,
+     "title": "The Dresden Files Collection 7-12: A Fragment of Life",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 6,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.5,
+    "book": {
+     "id": 836894,
+     "title": "Last Call",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 32,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.3,
+    "book": {
+     "id": 836895,
+     "title": "The Warrior",
+     "release_year": 2009,
+     "release_date": "2009-01-01",
+     "compilation": false,
+     "users_count": 48,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 13.2,
+    "book": {
+     "id": 856814,
+     "title": "Goodbye",
+     "release_year": 2020,
+     "release_date": "2020-03-10",
+     "compilation": false,
+     "users_count": 62,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 13.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 9.1,
+    "book": {
+     "id": 836898,
+     "title": "It’s My Birthday Too",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 53,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 9.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 9.2,
+    "book": {
+     "id": 836897,
+     "title": "Heorot",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 42,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 9.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 11.2,
+    "book": {
+     "id": 836912,
+     "title": "Bigfoot on Campus",
+     "release_year": 2012,
+     "release_date": "2012-01-01",
+     "compilation": false,
+     "users_count": 55,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 11.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 11.1,
+    "book": {
+     "id": 836909,
+     "title": "Even Hand",
+     "release_year": 2010,
+     "release_date": "2010-07-20",
+     "compilation": false,
+     "users_count": 42,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 11.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 13.1,
+    "book": {
+     "id": 836916,
+     "title": "Bombshells",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 37,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 13.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.1,
+    "book": {
+     "id": 836911,
+     "title": "Day Off",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 48,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 12.1,
+    "book": {
+     "id": 836917,
+     "title": "Aftermath",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 46,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 12.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 427480,
+     "title": "Blood Rites",
+     "release_year": 2004,
+     "release_date": "2004-08-01",
+     "compilation": false,
+     "users_count": 1520,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 7,
+    "book": {
+     "id": 255544,
+     "title": "Dead Beat",
+     "release_year": 2005,
+     "release_date": "2005-01-01",
+     "compilation": false,
+     "users_count": 1449,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 7,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10,
+    "book": {
+     "id": 213831,
+     "title": "Small Favor",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": false,
+     "users_count": 1337,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 11,
+    "book": {
+     "id": 187503,
+     "title": "Turn Coat",
+     "release_year": 2009,
+     "release_date": "2009-01-01",
+     "compilation": false,
+     "users_count": 1318,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 11,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 14,
+    "book": {
+     "id": 361447,
+     "title": "Cold Days",
+     "release_year": 2012,
+     "release_date": "2012-01-01",
+     "compilation": false,
+     "users_count": 1276,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 14,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 9.6,
+    "book": {
+     "id": 1110924,
+     "title": "AAAA Wizardry",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 32,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 9.6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17.3,
+    "book": {
+     "id": 1110927,
+     "title": "The Good People",
+     "release_year": 2020,
+     "release_date": "2020-12-22",
+     "compilation": false,
+     "users_count": 62,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.6,
+    "book": {
+     "id": 1110926,
+     "title": "Monsters",
+     "release_year": 2018,
+     "release_date": "2018-06-05",
+     "compilation": false,
+     "users_count": 12,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.2,
+    "book": {
+     "id": 1110922,
+     "title": "Day One",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 20,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.5,
+    "book": {
+     "id": 1110925,
+     "title": "Everything the Light Touches",
+     "release_year": 2020,
+     "release_date": "2020-08-04",
+     "compilation": false,
+     "users_count": 44,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.2,
+    "book": {
+     "id": 1233510,
+     "title": "Unfettered II",
+     "release_year": 2016,
+     "release_date": "2016-11-15",
+     "compilation": true,
+     "users_count": 58,
+     "contributions": [
+      {
+       "contribution": "Foreword",
+       "author": {
+        "name": "Terry Brooks"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Shawn Speakman"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Sarah Coomes"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Michael Kramer"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Emily Woo Zeller"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Nick Podehl"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Erin Mallon"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Gabriel Vaughan"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Shawn Speakman"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Naomi Novik"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Peter Orullian"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Seanan McGuire"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Bradley P. Beaulieu"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "John A. Pitts"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Janny Wurts"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "David Farland"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Rachel Caine"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Aidan Moher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Django Wexler"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Sarah Beth Durst"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Scott Sigler"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Anthony Ryan"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Erin Lindsey"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Mark Lawrence"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Charlaine Harris"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Michael J. Sullivan"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Brandon Sanderson"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 0,
+       "series": {
+        "id": 9859,
+        "name": "Annwn Cycle"
+       }
+      },
+      {
+       "position": 0,
+       "series": {
+        "id": 17945,
+        "name": "Gunnie Rose"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17.5,
+    "book": {
+     "id": 1090561,
+     "title": "Instinct: An Animal Rescuers Anthology",
+     "release_year": 2023,
+     "release_date": "2023-03-06",
+     "compilation": true,
+     "users_count": 29,
+     "contributions": [
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "L.J.  Hachmeister"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "L.J.  Hachmeister"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Kelley Armstrong"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jennifer Blackstream"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Patricia Briggs"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "D.J. Butler"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Lucienne Diver"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Hailey Edwards"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Alex Erickson"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Eliza Eveland"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "A.J. Hartley"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "John Hartness"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Faith Hunter"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Sam Knight"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Seanan McGuire"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "L. E. Modesitt Jr."
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "R.R. Virdi"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 1621,
+        "name": "Cainsville"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 2882,
+        "name": "Jane Yellowrock"
+       }
+      },
+      {
+       "position": 16.5,
+       "series": {
+        "id": 10114,
+        "name": "Mercy Thompson World"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17.5,
+    "book": {
+     "id": 1895653,
+     "title": "Fugitive",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 7,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17.2,
+    "book": {
+     "id": 482450,
+     "title": "The Law",
+     "release_year": 2022,
+     "release_date": "2022-07-05",
+     "compilation": false,
+     "users_count": 318,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 468815,
+     "title": "Wizard for Hire",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": true,
+     "users_count": 30,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 468778,
+     "title": "Wizard by Trade",
+     "release_year": 2006,
+     "release_date": "2006-01-01",
+     "compilation": true,
+     "users_count": 13,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 995978,
+     "title": "Wizard at Large",
+     "release_year": 2006,
+     "release_date": "2006-01-01",
+     "compilation": true,
+     "users_count": 11,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 8,
+    "book": {
+     "id": 468784,
+     "title": "Wizard Under Fire",
+     "release_year": 2007,
+     "release_date": "2007-01-01",
+     "compilation": true,
+     "users_count": 11,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 1924015,
+     "title": "Śmiertelna groźba",
+     "release_year": 2001,
+     "release_date": "2001-09-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Piotr W. Cholewa"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1898023,
+     "title": "Tormenta",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15,
+    "book": {
+     "id": 458592,
+     "title": "Skin Game",
+     "release_year": 2014,
+     "release_date": "2014-01-01",
+     "compilation": false,
+     "users_count": 1265,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 510126,
+     "title": "Storm Front",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 18,
+    "book": {
+     "id": 482466,
+     "title": "Twelve Months",
+     "release_year": 2026,
+     "release_date": "2026-01-20",
+     "compilation": false,
+     "users_count": 644,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 18,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.1,
+    "book": {
+     "id": 931720,
+     "title": "Jury Duty",
+     "release_year": 2015,
+     "release_date": "2015-01-01",
+     "compilation": false,
+     "users_count": 20,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2053062,
+     "title": "Грозовий фронт",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Бутчер"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Юрій Копанський"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Артем Яворський"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 11.5,
+    "book": {
+     "id": 468896,
+     "title": "Love Hurts",
+     "release_year": 2011,
+     "release_date": "2011-01-01",
+     "compilation": false,
+     "users_count": 118,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 11.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 1984370,
+     "title": "Летният рицар",
+     "release_year": 2002,
+     "release_date": "2002-09-03",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Бъчър"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Rosen Dukov"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Васил Велчев"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 1984418,
+     "title": "Безумна луна",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Бъчър"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Rosen Dukov"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Веселин Иванов"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1984369,
+     "title": "Буреносен фронт",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Бъчър"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Веселин Иванов"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 1984371,
+     "title": "Смъртоносна опасност",
+     "release_year": 2001,
+     "release_date": "2001-09-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Бъчър"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Rosen Dukov"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Васил Велчев"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17,
+    "book": {
+     "id": 342378,
+     "title": "Battle Ground",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": false,
+     "users_count": 1017,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 14.5,
+    "book": {
+     "id": 458616,
+     "title": "Shadowed Souls",
+     "release_year": 2016,
+     "release_date": "2016-01-01",
+     "compilation": true,
+     "users_count": 124,
+     "contributions": [
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Kerrie L. Hughes"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 14.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 10.5,
+       "series": {
+        "id": 3303,
+        "name": "Cal Leandros"
+       }
+      },
+      {
+       "position": 4.4,
+       "series": {
+        "id": 5427,
+        "name": "Simon Canderous"
+       }
+      },
+      {
+       "position": 9.2,
+       "series": {
+        "id": 6021,
+        "name": "Greywalker"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5,
+    "book": {
+     "id": 2010297,
+     "title": "Máscaras de muerte",
+     "release_year": 2003,
+     "release_date": "2003-08-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 2010361,
+     "title": "Derecho de sangre",
+     "release_year": 2004,
+     "release_date": "2004-08-03",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Rebeca Rueda Salaices"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 1955926,
+     "title": "Обряд на крови",
+     "release_year": 2004,
+     "release_date": "2004-08-03",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Батчер"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1955927,
+     "title": "Гроза из преисподней",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Батчер"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5,
+    "book": {
+     "id": 1956046,
+     "title": "Лики смерти",
+     "release_year": 2003,
+     "release_date": "2003-08-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Джим Батчер"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 1956043,
+     "title": "Летний рыцарь",
+     "release_year": 2002,
+     "release_date": "2002-09-03",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 7,
+    "book": {
+     "id": 1956052,
+     "title": "Барабаны зомби",
+     "release_year": 2005,
+     "release_date": "2005-05-03",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 7,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 7.3,
+    "book": {
+     "id": 702915,
+     "title": "I Was A Teenage Bigfoot",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 36,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 7.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2.5,
+    "book": {
+     "id": 45518,
+     "title": "Under My Hat: Tales from the Cauldron",
+     "release_year": 2012,
+     "release_date": "2012-01-01",
+     "compilation": true,
+     "users_count": 101,
+     "contributions": [
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Jonathan Strahan"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Tanith Lee"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Neil Gaiman"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Ellen Klages"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Delia Sherman"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Diana Peterfreund"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Patricia A. McKillip"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Tim Pratt"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "M. Rickert"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Isobelle Carmody"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Jane Yolen"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Margo Lanagan"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Peter S. Beagle"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Frances Hardinge"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Garth Nix"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Holly Black"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Charles de Lint"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 0.1,
+       "series": {
+        "id": 6000,
+        "name": "The World of Riverside"
+       }
+      },
+      {
+       "position": 1.5,
+       "series": {
+        "id": 6945,
+        "name": "Innkeeper's World"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 10330,
+        "name": "Bigfoot Trilogy"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 1961592,
+     "title": "Summer Knight",
+     "release_year": 1985,
+     "release_date": "1985-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 0.5,
+    "book": {
+     "id": 931706,
+     "title": "Restoration of Faith",
+     "release_year": 2010,
+     "release_date": "2010-01-01",
+     "compilation": false,
+     "users_count": 209,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 0.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.6,
+    "book": {
+     "id": 461427,
+     "title": "Brief Cases",
+     "release_year": 2018,
+     "release_date": "2018-06-05",
+     "compilation": true,
+     "users_count": 462,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.1,
+    "book": {
+     "id": 468898,
+     "title": "A Fistful of Warlocks",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 77,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5.5,
+    "book": {
+     "id": 427803,
+     "title": "Vignette",
+     "release_year": 2008,
+     "release_date": "2008-01-01",
+     "compilation": false,
+     "users_count": 192,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.5,
+    "book": {
+     "id": 183503,
+     "title": "Backup",
+     "release_year": 2008,
+     "release_date": "2008-10-30",
+     "compilation": false,
+     "users_count": 218,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Mike Mignola"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1116456,
+     "title": "Dresden Files Boxed Set",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": true,
+     "users_count": 3,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2854480,
+     "title": "Δαιμονική καταιγίδα",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Χρύσα Τσαλικίδου"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 3021836,
+     "title": "Feenzorn",
+     "release_year": 2002,
+     "release_date": "2002-09-03",
+     "compilation": false,
+     "users_count": 2,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jürgen Langowski"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Frederic Böhle"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 3021837,
+     "title": "Grabesruh",
+     "release_year": 2001,
+     "release_date": "2001-09-01",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "Richard Barenberg"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 2157411,
+     "title": "Blood Rites (The Dresden Files, Book 6) 1st (first) edition Text Only",
+     "release_year": 2004,
+     "release_date": "2004-08-03",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 18.6,
+    "book": {
+     "id": 2161874,
+     "title": "Paranormal Payback",
+     "release_year": 2026,
+     "release_date": "2026-04-14",
+     "compilation": false,
+     "users_count": 46,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Kevin Hearne"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Holly Black"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Isla Jewell"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Tanya Huff"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jennifer Blackstream"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Maurice Broaddus"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Kim Harrison"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Faith Hunter"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Kerrie L. Hughes"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Kerrie L. Hughes"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "R.L. King"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "R.R. Virdi"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 18.6,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 18,
+    "book": {
+     "id": 3046887,
+     "title": "Twelve Months",
+     "release_year": 2026,
+     "release_date": "2026-01-20",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 18,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 18,
+    "book": {
+     "id": 3042184,
+     "title": "Twelve Months",
+     "release_year": 2026,
+     "release_date": "2026-01-20",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 18,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.4,
+    "book": {
+     "id": 931693,
+     "title": "Curses",
+     "release_year": 2011,
+     "release_date": "2011-07-05",
+     "compilation": false,
+     "users_count": 44,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 2171764,
+     "title": "Bláznivý úplněk",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Pavel Toman"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 8,
+    "book": {
+     "id": 2172159,
+     "title": "Culpable",
+     "release_year": 2006,
+     "release_date": "2006-02-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "David Luque Cantos"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 8,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10,
+    "book": {
+     "id": 2172163,
+     "title": "Un pequeño favor",
+     "release_year": 2008,
+     "release_date": "2008-04-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "David Luque Cantos"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 13.1,
+    "book": {
+     "id": 2608844,
+     "title": "Mulheres Perigosas: Inclui novela inédita de \"As crônicas de Gelo e Fogo\"",
+     "release_year": 2013,
+     "release_date": "2013-01-01",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "George R.R. Martin"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 13.1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 2010432,
+     "title": "El caballero",
+     "release_year": 2009,
+     "release_date": "2009-05-10",
+     "compilation": false,
+     "users_count": 3,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 209744,
+     "title": "Blood Lite",
+     "release_year": 2008,
+     "release_date": "2008-10-21",
+     "compilation": false,
+     "users_count": 62,
+     "contributions": [
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "Kevin J. Anderson"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Nancy Kilpatrick"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Will Ludwigsen"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Janet Berliner"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Kelley Armstrong"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Sherrilyn Kenyon"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Mike Resnick"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Joe R. Lansdale"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Lucien Soulban"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "D.L. Snell"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Christopher Welch"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Jeff Strand"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Eric James Stone"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Matt Venne"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Mark Onspaugh"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Dan D'Ammassa"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Charlaine Harris"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Sharyn McCrumb"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Steven Savile"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "J.A. Konrath"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "F. Paul Wilson"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Nancy Holder"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 1013,
+        "name": "Blood Lite"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 7286,
+        "name": "Otherworld Stories"
+       }
+      },
+      {
+       "position": null,
+       "series": {
+        "id": 10907,
+        "name": "Hellchasers"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2391090,
+     "title": "The Dresden files: Prima trilogia",
+     "release_year": 2023,
+     "release_date": "2023-04-04",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Stefano Andrea Cresti"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2970750,
+     "title": "স্টর্ম ফ্রন্ট",
+     "release_year": 2000,
+     "release_date": "2000-04-01",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "তানজীম  রহমান"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 2970651,
+     "title": "ফুলমুন",
+     "release_year": 2001,
+     "release_date": "2001-01-09",
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "তানজীম  রহমান"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "মোহতাসিম হাদী রাফী"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.3,
+    "book": {
+     "id": 931749,
+     "title": "Zoo Day",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 29,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.4,
+    "book": {
+     "id": 579850,
+     "title": "Job Placement",
+     "release_year": 2020,
+     "release_date": "2020-05-05",
+     "compilation": false,
+     "users_count": 55,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.4,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 17.2,
+    "book": {
+     "id": 570553,
+     "title": "Christmas Eve",
+     "release_year": 2018,
+     "release_date": "2018-12-24",
+     "compilation": false,
+     "users_count": 119,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 17.2,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 9.5,
+    "book": {
+     "id": 460693,
+     "title": "Mike",
+     "release_year": 2020,
+     "release_date": "2020-01-07",
+     "compilation": false,
+     "users_count": 70,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 9.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 10.5,
+    "book": {
+     "id": 462240,
+     "title": "Strange Brew",
+     "release_year": 2009,
+     "release_date": "2009-01-01",
+     "compilation": true,
+     "users_count": 98,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Patricia Briggs"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Faith Hunter"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Karen Chance"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Rachel Caine"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Caitlin Kittredge"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jenna Maclaine"
+       }
+      },
+      {
+       "contribution": "Editor",
+       "author": {
+        "name": "P. N. Elrod"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Charlaine Harris"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 10.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      },
+      {
+       "position": 1.5,
+       "series": {
+        "id": 2605,
+        "name": "Alpha & Omega"
+       }
+      },
+      {
+       "position": 4.4,
+       "series": {
+        "id": 6050,
+        "name": "Cassandra Palmer"
+       }
+      },
+      {
+       "position": 1,
+       "series": {
+        "id": 14070,
+        "name": "Holly & Andrew"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 508048,
+     "title": "The Dresden Files Collection 1-6",
+     "release_year": null,
+     "release_date": null,
+     "compilation": true,
+     "users_count": 46,
+     "contributions": [],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 508051,
+     "title": "The Dresden Files Collection 7-12",
+     "release_year": null,
+     "release_date": null,
+     "compilation": true,
+     "users_count": 32,
+     "contributions": [],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1080087,
+     "title": "The Dresden Files Boxset, Books 4-6",
+     "release_year": 2010,
+     "release_date": "2010-10-05",
+     "compilation": true,
+     "users_count": 4,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 1097816,
+     "title": "The Dresden Files Series Set",
+     "release_year": 2005,
+     "release_date": "2005-01-01",
+     "compilation": true,
+     "users_count": 7,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 608698,
+     "title": "Fool Moon / Storm Front / Grave Peril",
+     "release_year": 2001,
+     "release_date": "2001-01-01",
+     "compilation": true,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2321836,
+     "title": "The Dresden Files Books 1-17",
+     "release_year": null,
+     "release_date": null,
+     "compilation": true,
+     "users_count": 3,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 13,
+    "book": {
+     "id": 1781849,
+     "title": "The Dresden Files Collection 13-15",
+     "release_year": null,
+     "release_date": null,
+     "compilation": true,
+     "users_count": 6,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 13,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1097292,
+     "title": "Dresden Files Boxset, Books 1-4: Storm Front / Fool Moon / Grave Peril / Summer Knight",
+     "release_year": 2016,
+     "release_date": "2016-07-26",
+     "compilation": true,
+     "users_count": 5,
+     "contributions": [
+      {
+       "contribution": "Reading",
+       "author": {
+        "name": "James Marsters"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 18.5,
+    "book": {
+     "id": 2060304,
+     "title": "Out Law",
+     "release_year": 2026,
+     "release_date": "2026-05-05",
+     "compilation": false,
+     "users_count": 129,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 18.5,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15,
+    "book": {
+     "id": 2426613,
+     "title": "Грязная игра",
+     "release_year": 2014,
+     "release_date": "2014-05-27",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15,
+    "book": {
+     "id": 1942157,
+     "title": "Skin Game",
+     "release_year": 2014,
+     "release_date": "2014-05-27",
+     "compilation": false,
+     "users_count": 8,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Narrator",
+       "author": {
+        "name": "James Marsters"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 15.3,
+    "book": {
+     "id": 563940,
+     "title": "Parallel Worlds: The Heroes Within",
+     "release_year": 2019,
+     "release_date": "2019-10-08",
+     "compilation": false,
+     "users_count": 36,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "L.J.  Hachmeister"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "R.R. Virdi"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Aaron Michael Ritchey"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "E.A. Copen"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Russell Nohelty"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Todd Fahnestock"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Colton Hehr"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jody Lynn Nye"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "D.J. Butler"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Husberg"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Yudhanjaya Wijeratne"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 15.3,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 2732906,
+     "title": "Dans l'oeil du cyclone",
+     "release_year": null,
+     "release_date": null,
+     "compilation": false,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jim Butcher"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 990,
+        "name": "The Dresden Files"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

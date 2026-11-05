@@ -28,6 +28,12 @@ The user's two biggest pain points in that afternoon of cleanup:
 - **Stories inside a collection the user owns count as owned. Which collection contains which story is looked up from another source.** Hardcover's data can't tell us: its only link is an anthology sharing a story's number. The user chose this over leaving the stories missing and over guessing from numbers ("a story numbered below an owned collection is covered").
 
   The user owns *Side Jobs* and *Brief Cases*, which between them collect most of Dresden's ~40 in-between stories. Without containment data those stories would all show as missing books the user has read.
+- **Progress and "next up" count every visible group, not only the main series.** The user's words: "I want to see if there are books in the series (not just the main series) that I have not read yet … a series where I have read all of the main series but not the sub-series or one-offs is still in progress." Books the user dismissed don't count, so a story they never mean to read can be taken off the count.
+  - **Progress is shown per group**, e.g. **Main 17/17 · Khaavren Romances 4/5 · Stories 3/34**. A series is "in progress" while any visible group has an unread, undismissed book.
+  - **"Next up" names the main series' next unread book.** Once the main series is all read, it switches to **"Main series done; also unread: The Phoenix Guards (Khaavren Romances)"**, naming the next unread book from the other groups in group order.
+  - **The dashboard's "Next up" widget** lists main-series next-ups first, then the "also unread" kind in a subtler style.
+
+  The user chose this (option A) over a single combined count with a cross-group "next up".
 - **The first sweep after this ships may fill the releases inbox once**, with the books the wider lists newly reveal: novellas, spinoffs and in-between stories. The user accepted this over keeping older books on the series pages only. There is no backfill and no special seeding: newly revealed books arrive as ordinary `new` sweep rows.
 
 ## What the cached Hardcover data shows (measured 2026-11-05 on a copy of the library)
@@ -109,11 +115,10 @@ It returns no language, no `featured` flag, and no other series memberships. The
 
 ## Decided by the user
 
-The grouping, the five groups' contents and order, Volumes as the default with a switch, the anthology tag, in-place status with "mark up to here as read", quick links, and the slice order.
+The grouping, the five groups' contents and order, Volumes as the default with a switch, the anthology tag, in-place status with "mark up to here as read", quick links, the slice order, owned collection contents counting as owned, the one-time inbox fill, and progress and "next up" across all visible groups (option A).
 
 ## My calls (the user saw these in the playback and didn't object, but didn't choose them)
 
-- **Progress and "next up" use the main group only.** Spinoffs and short stories don't count toward "N of M read" or "next up".
 - **Deeper sub-series** (Viscount of Adrilankha inside the Khaavren Romances) show as a tag on the row, not a nested group.
 - **Collections and anthologies sit in the short-stories group**, tagged.
 - **Merge from a duplicate row** reuses slice 1's merge preview (`mergePreview` / `mergeWorks`).
@@ -163,7 +168,8 @@ The grouping, the five groups' contents and order, Volumes as the default with a
 
 1. **Grouped page.**
    - the five groups, hiding with reasons, the Volumes/Issues switch, anthology titles and tags, and the extended member query;
-   - collection contents: first the coverage measurement, then marking stories inside owned collections as owned, e.g. tagged "read in Side Jobs".
+   - collection contents: first the coverage measurement, then marking stories inside owned collections as owned, e.g. tagged "read in Side Jobs";
+   - per-group progress and the two-kind "next up", on the series page and the dashboard widget.
 
    New releases come from every non-hidden group, which changes slice 1's sweep. The one-time inbox jump is accepted. Measure the before and after release counts on a copy of the real library and report them.
 2. **Status and adding.**

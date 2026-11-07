@@ -6,7 +6,7 @@ import { createRoutesStub } from "react-router";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
 import { series } from "../app/db/schema";
-import { ingestCandidate } from "../app/lib/catalog.server";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { CANON_ISBN, GROUP_ISBN } from "../app/providers/fixture.server";
 
 beforeAll(() => {
@@ -109,6 +109,15 @@ test("set_track_mode sets the series' track mode and redirects back", async () =
   expect(row(id).trackMode).toBe("issues");
 });
 
+test("set_track_mode changes only its own series; an unknown series is a 404", async () => {
+  const id = seedSeries("Own Track Saga", "9780000000211");
+  const other = seedSeries("Bystander Track Saga", "9780000000212");
+  await act(id, { intent: "set_track_mode", mode: "issues" });
+  expect(row(id).trackMode).toBe("issues");
+  expect(row(other).trackMode).toBe("volumes");
+  await expect(act(987654, { intent: "set_track_mode", mode: "issues" })).rejects.toMatchObject({ status: 404 });
+});
+
 test("set_track_mode with an unknown mode is a 400 and changes nothing", async () => {
   const id = seedSeries("Bogus Track Saga", "9780000000209");
   expect(row(id).trackMode).toBe("volumes");
@@ -139,6 +148,23 @@ test("with a Hardcover comparison loaded, the card's library-only Next up line g
   // React separates the literal text and the title with a comment in static markup.
   expect(html).toMatch(/<p>Next up: (<!-- -->)?Group \w+<\/p>/);
   expect(html).not.toContain(CARD_NEXT_UP);
+});
+
+test("with the main series all read, the page names the next unread book in another group", async () => {
+  const db = getDb();
+  const dawn = ingestCandidate(db, { provider: "t", externalId: "group-1", title: "Group Dawn", authors: ["Group Testauthor"],
+    isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1 }).workId;
+  const rising = ingestCandidate(db, { provider: "t", externalId: "group-2", title: "Group Rising", authors: ["Group Testauthor"],
+    isbns: [], seriesName: "Group Saga", seriesPosition: 2 }).workId;
+  upsertLibraryEntry(db, dawn, { status: "read" });
+  upsertLibraryEntry(db, rising, { status: "read" });
+  const id = db.select().from(series).all().find((s) => s.name === "Group Saga")!.id;
+  await act(id, { intent: "hardcover_match" });
+  await act(id, { intent: "compare_load" });
+  // React separates literal text and expressions with comments in static markup.
+  const html = (await renderPage(id)).replaceAll("<!-- -->", "");
+  expect(html).toContain("<p>Main series done; also unread: Group Side One (Spinoff: Group Side Stories)</p>");
+  expect(html).not.toMatch(/<p>Next up: /);
 });
 
 test("with no comparison (an unmatched series), the card keeps its Next up line", async () => {

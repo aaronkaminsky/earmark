@@ -4,7 +4,7 @@ import { compareSeries, type LibraryWork, type ReleaseRef } from "../app/lib/ser
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
-import { groupComparison, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
+import { groupComparison, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
 async function grouping(): Promise<SeriesGrouping> {
@@ -143,6 +143,52 @@ test("an owned hidden book is never lost: it shows in other, tagged with its hid
   expect(plain.hidden.map((h) => [h.title, h.reason]).sort()).toEqual([
     ["Group Saga Box Set", "box set"], ["Grupo Ascenso", "other edition"],
   ]);
+});
+
+test("a hidden box set matched only by ISBN is rescued into other as assumed", async () => {
+  const g = await grouping();
+  const gc = compare(g, [w("My Box", "read", { isbnBookId: "HC-GRP-BOX" })]);
+  const other = gc.groups.find((x) => x.kind === "other")!;
+  expect(other.rows.map((r) => [r.member.title, r.kind, "via" in r ? r.via : null, (r.member as { tags?: string[] }).tags]))
+    .toEqual([["Group Saga Box Set", "assumed", "isbn", ["box set"]]]);
+  expect(gc.hidden.map((h) => h.title)).toEqual(["Grupo Ascenso"]);
+});
+
+test("a hidden box set claimed by two works is rescued into other as a duplicate row", async () => {
+  const g = await grouping();
+  const gc = compare(g, [
+    w("My Box", "read", { linkedBookId: "HC-GRP-BOX" }), w("My Other Box", "want_to_read", { isbnBookId: "HC-GRP-BOX" }),
+  ]);
+  const other = gc.groups.find((x) => x.kind === "other")!;
+  expect(other.rows.map((r) => [r.member.title, r.kind, (r.member as { tags?: string[] }).tags]))
+    .toEqual([["Group Saga Box Set", "duplicate", ["box set"]]]);
+  expect(gc.hidden.map((h) => h.title)).toEqual(["Grupo Ascenso"]);
+});
+
+test("strays join an existing other group, after its visible rows", () => {
+  const gm = (title: string, group: GroupKind, n: number | null): GroupedMember => ({
+    externalId: `B-${title}`, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
+    releaseDate: null, releaseYear: 2020, group, groupName: null, groupPosition: n, tags: [],
+  });
+  const g: SeriesGrouping = {
+    groups: [
+      { kind: "main", name: null, members: [gm("Built One", "main", 1)] },
+      { kind: "other", name: null, members: [gm("Zed Visible", "other", null)] },
+    ],
+    hidden: [{ member: { ...gm("Aardvark Edition", "other", null), position: null }, reason: "other edition" }],
+    tagged: [],
+  };
+  const gc = compare(g, [w("My Aardvark", "read", { linkedBookId: "B-Aardvark Edition" })]);
+  expect(gc.groups.map((x) => x.kind)).toEqual(["main", "other"]);
+  // The stray sorts before the visible row by title, but comes after it.
+  expect(titlesIn(gc, "other")).toEqual(["Zed Visible", "Aardvark Edition"]);
+});
+
+test("each group kind has its heading", () => {
+  expect(groupLabel({ kind: "main", name: null })).toBe("Main series");
+  expect(groupLabel({ kind: "spinoff", name: "Side" })).toBe("Spinoff: Side");
+  expect(groupLabel({ kind: "stories", name: null })).toBe("Short stories & novellas");
+  expect(groupLabel({ kind: "other", name: null })).toBe("Other books in this world");
 });
 
 test("an owned anthology that is only a tag shows in other, tagged anthology", async () => {

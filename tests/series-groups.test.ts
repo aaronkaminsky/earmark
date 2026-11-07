@@ -196,6 +196,98 @@ test("rule 4: a well-read non-compilation beats a more-read compilation (tier 1 
   expect(reason(g, "The Book of Taltos")).toBe("other edition");
 });
 
+test("rule 4 siblings: a 3+-author well-read sibling at a main number is the representative's anthology tag", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1),
+    e(2, "Zero Translation", 2, { readers: 0, authors: [] }),
+    e(3, "Book Two", 2),
+    e(4, "Big Anthology", 3, { readers: 20, authors: ["A1", "A2", "A3", "A4"] }),
+    e(5, "Book Three", 3),
+    e(6, "Three Hands", 4, { readers: 5, authors: ["A1", "A2", "A3"] }),
+    e(7, "Book Four", 4),
+    e(8, "Few Hands", 5, { readers: 4, authors: ["A1", "A2", "A3", "A4"] }),
+    e(9, "Two Hands", 5, { readers: 20, authors: ["A1", "A2"] }),
+    e(10, "Book Five", 5),
+  ], "volumes");
+  expect(titles(g, "main")).toEqual(["Book One", "Book Two", "Book Three", "Book Four", "Book Five"]);
+  expect(member(g, "Book Three").tags).toEqual(["in the anthology Big Anthology"]);
+  expect(member(g, "Book Four").tags).toEqual(["in the anthology Three Hands"]);
+  expect(g.tagged.map((m) => m.title).sort()).toEqual(["Big Anthology", "Three Hands"]);
+  // Positive controls: an authorless 0-reader sibling, a 4-reader one and a 2-author one are other editions, with no tag.
+  expect(member(g, "Book Two").tags).toEqual([]);
+  expect(member(g, "Book Five").tags).toEqual([]);
+  expect(reason(g, "Zero Translation")).toBe("other edition");
+  expect(reason(g, "Few Hands")).toBe("other edition");
+  expect(reason(g, "Two Hands")).toBe("other edition");
+});
+
+test("rule 1: the series' authors are the most-read entry's, not the first entry's", () => {
+  const g = groupSeries("1", [
+    e(1, "Fan Retelling", null, { readers: 10, authors: ["Other"] }),
+    e(2, "Book One", 1, { readers: 900, authors: ["Main Author"] }),
+    e(3, "Book Two", 2, { readers: 800, authors: ["Main Author"] }),
+    e(4, "Side Book", null, { readers: 30, authors: ["Main Author"] }),
+  ], "volumes");
+  expect(reason(g, "Fan Retelling")).toBe("adaptation");
+  expect(titles(g, "main")).toEqual(["Book One", "Book Two"]);
+  // Positive control: an unnumbered entry by the series' author stays.
+  expect(titles(g, "other")).toEqual(["Side Book"]);
+});
+
+test("rule 3: with no numbering of its own, the main group is the sub-series shared by the most entries", () => {
+  const small = (n: number) => [{ seriesId: "S", name: "Small", position: n }];
+  const big = (n: number) => [{ seriesId: "B", name: "Big", position: n }];
+  const g = groupSeries("1", [
+    e(1, "Small One", null, { memberships: small(1) }),
+    e(2, "Small Two", null, { memberships: small(2) }),
+    e(3, "Big One", null, { memberships: big(1) }),
+    e(4, "Big Two", null, { memberships: big(2) }),
+    e(5, "Big Three", null, { memberships: big(3) }),
+  ], "volumes");
+  expect(titles(g, "main")).toEqual(["Big One", "Big Two", "Big Three"]);
+  expect(titles(g, "spinoff", "Small")).toEqual(["Small One", "Small Two"]);
+});
+
+test("rule 3: a membership held by only one entry never becomes the main group", () => {
+  const g = groupSeries("1", [
+    e(1, "Solo One", null, { memberships: [{ seriesId: "S", name: "Solo", position: 1 }] }),
+    e(2, "Loose Book", null),
+  ], "volumes");
+  expect(g.groups.map((x) => x.kind)).toEqual(["other"]);
+  expect(titles(g, "other")).toEqual(["Loose Book", "Solo One"]);
+});
+
+test("groups come in order main, stories, other whatever the input order", () => {
+  const g = groupSeries("1", [
+    e(1, "Loose Book", null),
+    e(2, "Interlude", 1.5),
+    e(3, "Book Two", 2),
+    e(4, "Book One", 1),
+  ], "volumes");
+  expect(g.groups.map((x) => x.kind)).toEqual(["main", "stories", "other"]);
+});
+
+test("within a group, members are by number with the unnumbered last, then by title", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(3, "Zed Story", 1.5), e(4, "Alpha Story", 1.5), e(5, "Early Story", 0.5),
+    e(6, "Anthology Late", null, { authors: [] }), e(7, "Anthology Early", null, { authors: [] }),
+  ], "volumes");
+  expect(titles(g, "stories")).toEqual(["Early Story", "Alpha Story", "Zed Story", "Anthology Early", "Anthology Late"]);
+});
+
+test("spinoffs come largest first, then by name", () => {
+  const ms = (id: string, name: string, n: number) => [{ seriesId: id, name, position: n }];
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(3, "Gamma A", null, { memberships: ms("G", "Gamma", 1) }), e(4, "Gamma B", null, { memberships: ms("G", "Gamma", 2) }),
+    e(5, "Zeta A", null, { memberships: ms("Z", "Zeta", 1) }), e(6, "Zeta B", null, { memberships: ms("Z", "Zeta", 2) }),
+    e(7, "Zeta C", null, { memberships: ms("Z", "Zeta", 3) }),
+    e(8, "Beta A", null, { memberships: ms("B", "Beta", 1) }), e(9, "Beta B", null, { memberships: ms("B", "Beta", 2) }),
+  ], "volumes");
+  expect(g.groups.map((x) => x.name)).toEqual([null, "Zeta", "Beta", "Gamma"]);
+});
+
 test("duplicate: of two unnumbered entries with the same normalized title, the most-read stays", () => {
   // "The Foo" and "Foo!" differ only by case, a leading "The" and punctuation; the less-read comes first.
   const g = groupSeries("1", [

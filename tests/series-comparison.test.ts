@@ -43,6 +43,20 @@ test("a row rescued from hidden into Other gets no Link and no Use, while a visi
   expect(html).not.toContain("position 7");
   expect(html).toContain('aria-label="Remove Big Anthology from series"');
   expect(html).toContain("box set");
+  expect(html).toContain("Other books in this world");
+});
+
+test("the number column shows a story's group position", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "stories", name: null, read: 0, total: 1, rows: [
+        { kind: "missing", release: null, member: member("S", "The Warrior", { group: "stories", position: null, groupPosition: 10.3 }) },
+      ],
+    }],
+  });
+  expect(html).toContain('<td class="py-2 text-gray-500 dark:text-gray-400">10.3</td>');
+  expect(html).toContain("Short stories &amp; novellas");
 });
 
 test("a main row with a differing position still offers Use, numbered by its group position", () => {

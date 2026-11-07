@@ -18,7 +18,7 @@ export type SeriesGrouping = {
   tagged: SeriesMember[];
 };
 
-const BOX_SET = /\b(box(ed)?\s?set|boxset|series set|slipcase|omnibus|collection \d+\s*[-–]\s*\d+|books? \d+\s*[-–]\s*\d+)\b/i;
+const BOX_SET = /\b(box(ed)?\s?set|boxset|series set|slipcase|omnibus|collection \d+\s*[-–]\s*\d+|books? \d+\s*[-–]\s*\d+|2-in-1)\b|\bcollection\W*$/i;
 
 type Entry = {
   raw: RawSeriesEntry;
@@ -35,6 +35,23 @@ type Row = { entry: Entry; groupPosition: number | null; tags: string[] };
 
 function normTitle(title: string): string {
   return title.toLowerCase().replace(/^the\s+/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/** The normalized title without a subtitle (after ":" or " - ") or a trailing ", book N" / ", part N" / ", vol N". */
+function baseTitle(title: string): string {
+  return normTitle(title.split(/:| - /)[0].replace(/,\s*(book|part|vol\.?|volume)\s+\d+\s*$/i, ""));
+}
+
+type TitleKey = { full: string; base: string };
+const titleKey = (title: string): TitleKey => ({ full: normTitle(title), base: baseTitle(title) });
+
+/**
+ * Two titles name the same book when one's base title is the other's whole title ("Revelation Space,
+ * part 1" and "Revelation Space"). Two subtitled titles sharing only a base ("Locke & Key, Vol. 1:
+ * Welcome to Lovecraft" and "Locke & Key: Heaven and Earth") are different books.
+ */
+function sameTitle(a: TitleKey, b: TitleKey): boolean {
+  return a.full === b.base || a.base === b.full;
 }
 
 function isMainNumber(n: number | null): n is number {
@@ -133,17 +150,27 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     }
     mainRows.push({ entry: rep, groupPosition: n, tags });
   }
-  const keptTitles = new Set(mainRows.map((r) => normTitle(r.entry.title)));
+  // Titles of kept rows: a later unnumbered or story entry with the same title (or base title) is a duplicate.
+  const kept: TitleKey[] = mainRows.map((r) => titleKey(r.entry.title));
+  const isDuplicate = (e: Entry) => kept.some((k) => sameTitle(k, titleKey(e.title)));
+  const byReaders = (list: Entry[]) => [...list].sort((a, b) => b.readers - a.readers);
 
-  // Rule 5: stories, from in-between numbers and leftover anthologies.
-  const stories: Entry[] = [];
+  // Rule 5: stories, from in-between numbers and leftover anthologies; the most-read of equal titles stays.
+  const storyCandidates: Entry[] = [];
   for (const e of live) {
     if (placed.has(e)) continue;
     if (!(e.anthology || (e.mainNo != null && !isMainNumber(e.mainNo)))) continue;
     placed.add(e);
     if (e.readers < MIN_READERS) hide(e, "few readers");
-    else if (keptTitles.has(normTitle(e.title))) hide(e, "duplicate");
-    else stories.push(e);
+    else storyCandidates.push(e);
+  }
+  const stories: Entry[] = [];
+  for (const e of byReaders(storyCandidates)) {
+    if (isDuplicate(e)) hide(e, "duplicate");
+    else {
+      stories.push(e);
+      kept.push(titleKey(e.title));
+    }
   }
   const sharesNumber = (a: Entry, b: Entry) => a !== b && a.mainNo != null && a.mainNo === b.mainNo;
   const storyRows: Row[] = [];
@@ -159,22 +186,23 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
       for (const a of stories) if (a.anthology && sharesNumber(e, a)) tags.push(`in the anthology ${a.title}`);
     }
     storyRows.push({ entry: e, groupPosition: e.mainNo, tags });
-    keptTitles.add(normTitle(e.title));
   }
 
-  // Rule 6: everything left.
+  // Rule 6: everything left; the most-read of equal titles stays.
   const left = live.filter((e) => {
     if (placed.has(e)) return false;
     if (e.readers < MIN_READERS) hide(e, "few readers");
-    else if (keptTitles.has(normTitle(e.title))) hide(e, "duplicate");
     else if (e.compilation && (mode === "issues" || mainSub != null)) hide(e, "other edition");
     else return true;
     return false;
   });
   const survivors: Entry[] = [];
-  for (const e of [...left].sort((a, b) => b.readers - a.readers)) {
-    if (survivors.some((s) => normTitle(s.title) === normTitle(e.title))) hide(e, "duplicate");
-    else survivors.push(e);
+  for (const e of byReaders(left)) {
+    if (isDuplicate(e)) hide(e, "duplicate");
+    else {
+      survivors.push(e);
+      kept.push(titleKey(e.title));
+    }
   }
 
   // Rules 7 and 8: spinoffs (another series shared by 2+ survivors), else other.

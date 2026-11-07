@@ -195,3 +195,101 @@ test("rule 4: a well-read non-compilation beats a more-read compilation (tier 1 
   expect(titles(g, "main")).toEqual(["Jhereg", "Taltos"]);
   expect(reason(g, "The Book of Taltos")).toBe("other edition");
 });
+
+test("duplicate: of two unnumbered entries with the same normalized title, the most-read stays", () => {
+  // "The Foo" and "Foo!" differ only by case, a leading "The" and punctuation; the less-read comes first.
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(3, "The Foo", null, { readers: 10 }),
+    e(4, "Foo!", null, { readers: 40 }),
+  ], "volumes");
+  expect(titles(g, "other")).toEqual(["Foo!"]);
+  expect(reason(g, "The Foo")).toBe("duplicate");
+});
+
+test("duplicate: an unnumbered entry or a story titled like a main row is hidden", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(3, "Book One", null, { readers: 500 }),
+    e(4, "book two!", 1.5, { readers: 500 }),
+    e(5, "Book Three", null),
+    e(6, "Interlude", 1.5),
+  ], "volumes");
+  expect(reason(g, "book two!")).toBe("duplicate");
+  expect(g.hidden.filter((h) => h.member.title === "Book One").map((h) => h.reason)).toEqual(["duplicate"]);
+  // Positive controls: distinct titles stay, as other and as a story.
+  expect(titles(g, "other")).toEqual(["Book Three"]);
+  expect(titles(g, "stories")).toEqual(["Interlude"]);
+});
+
+test("duplicate: an unnumbered entry titled like a kept story is hidden", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(3, "Interlude", null, { readers: 500 }),
+    e(4, "Interlude", 1.5, { readers: 6 }),
+  ], "volumes");
+  expect(titles(g, "stories")).toEqual(["Interlude"]);
+  expect(g.hidden.map((h) => [h.member.externalId, h.reason])).toEqual([["3", "duplicate"]]);
+});
+
+test("duplicate: an entry whose base title is a kept row's title is hidden", () => {
+  // Kingkiller and Revelation Space: ", Book 1" / ", part 1" copies of the main books.
+  const g = groupSeries("1", [
+    e(1, "The Name of the Wind", 1), e(2, "The Wise Man's Fear", 2), e(3, "Revelation Space", 3),
+    e(4, "The Name of the Wind, Book 1", 1.1, { readers: 400 }),
+    e(5, "The Wise Man's Fear, VOLUME 2", null, { readers: 400 }),
+    e(6, "Revelation Space, part 1", null, { readers: 400 }),
+    e(7, "Revelation Space - The Graphic Novel", null, { readers: 400 }),
+    e(8, "The Name of the Wind: Tenth Anniversary Edition", null, { readers: 400 }),
+    e(9, "Revelation Space, part 2b", null, { readers: 400 }),
+    e(10, "Chasm City", null),
+  ], "volumes");
+  for (const t of ["The Name of the Wind, Book 1", "The Wise Man's Fear, VOLUME 2", "Revelation Space, part 1",
+    "Revelation Space - The Graphic Novel", "The Name of the Wind: Tenth Anniversary Edition"]) {
+    expect(reason(g, t)).toBe("duplicate");
+  }
+  // Positive controls: a distinct title, and a suffix that isn't ", part N", stay.
+  expect(titles(g, "other")).toEqual(["Chasm City", "Revelation Space, part 2b"]);
+  expect(titles(g, "stories")).toEqual([]);
+});
+
+test("duplicate: of two stories sharing a base title, the most-read stays", () => {
+  // Jack Reacher 19.1: "Good and Valuable Consideration" and its subtitled edition, less-read first.
+  const plain = e(1, "Good and Valuable Consideration", 19.1, { readers: 30 });
+  const subtitled = e(2, "Good and Valuable Consideration: Jack Reacher vs. Nick Heller", 19.1, { readers: 60 });
+  const mains = [e(10, "Killing Floor", 1), e(11, "Die Trying", 2)];
+  const g = groupSeries("1", [...mains, plain, subtitled], "volumes");
+  expect(titles(g, "stories")).toEqual([subtitled.book.title]);
+  expect(reason(g, plain.book.title)).toBe("duplicate");
+  // Readers swapped: the plain title stays instead.
+  const swapped = groupSeries("1", [...mains, { ...plain, book: { ...plain.book, usersCount: 90 } }, subtitled], "volumes");
+  expect(titles(swapped, "stories")).toEqual([plain.book.title]);
+  expect(reason(swapped, subtitled.book.title)).toBe("duplicate");
+});
+
+test("duplicate: titles that share only a base title are different books", () => {
+  // Locke & Key: every volume's base title is "Locke & Key", as is Heaven and Earth's.
+  const g = groupSeries("1", [
+    e(1, "Locke & Key, Vol. 1: Welcome to Lovecraft", 1), e(2, "Locke & Key, Vol. 2: Head Games", 2),
+    e(3, "Locke & Key: Heaven and Earth", null),
+  ], "volumes");
+  expect(titles(g, "other")).toEqual(["Locke & Key: Heaven and Earth"]);
+  expect(g.hidden).toEqual([]);
+});
+
+test("box set: a 2-in-1 edition and a title ending in collection are box sets; Collected Stories is not", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(3, "Paper Girls (2-in-1 Edition), Book One", 1),
+    e(4, "The Revelation Space Collection", null),
+    e(5, "The Saga Collection.", 0.1),
+    e(6, "Collected Stories", null),
+    e(7, "A Collection of Tales", null),
+  ], "volumes");
+  expect(reason(g, "Paper Girls (2-in-1 Edition), Book One")).toBe("box set");
+  expect(reason(g, "The Revelation Space Collection")).toBe("box set");
+  expect(reason(g, "The Saga Collection.")).toBe("box set");
+  // Positive controls: "collection" mid-title, or "Collected", is not a box set.
+  expect(titles(g, "other")).toEqual(["A Collection of Tales", "Collected Stories"]);
+  expect(titles(g, "main")).toEqual(["Book One", "Book Two"]);
+});

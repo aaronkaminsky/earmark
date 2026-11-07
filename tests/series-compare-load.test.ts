@@ -203,3 +203,22 @@ test("a work linked to an anthology that is only a tag appears in other, tagged 
     ["Mixed Tales", "owned", ["anthology"]],
   ]);
 });
+
+test("a work with two links, a hidden edition's first, is owned on the visible row", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-2-ES");
+  const workId = db.select().from(externalId).all().find((x) => x.value === "HC-GRP-2-ES")!.entityId;
+  db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: "HC-GRP-2" }).run();
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(allRows(c).find((r) => r.member.title === "Group Rising")).toMatchObject({ kind: "owned", work: { workId } });
+  expect(allRows(c).map((r) => r.member.title)).not.toContain("Grupo Ascenso");
+  expect(c.hidden.map((h) => h.title)).toContain("Grupo Ascenso");
+});
+
+test("positive control: with only the hidden edition's link, the work is rescued into other", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-2-ES");
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(allRows(c).find((r) => r.member.title === "Group Rising")!.kind).toBe("missing");
+  expect(c.groups.at(-1)!.rows.map((r) => [r.member.title, r.kind])).toEqual([["Grupo Ascenso", "owned"]]);
+});

@@ -47,8 +47,10 @@ export async function loadComparison(
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
   ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList"> & { isbn: string | null })[];
-  // A work can hold Hardcover links for other series' lists too: prefer the one in this list.
-  const memberIds = new Set([...members, ...fallback].map((m) => m.externalId));
+  // A work can hold Hardcover links for other series' lists, or for a hidden edition, too: prefer a
+  // visible member of this list, then a hidden or tag-only one.
+  const memberIds = new Set(members.map((m) => m.externalId));
+  const fallbackIds = new Set(fallback.map((m) => m.externalId));
   const linksByWork = new Map<number, string[]>();
   const linkRows = db.$client.prepare(
     `SELECT x.entity_id workId, x.value FROM external_id x
@@ -62,7 +64,7 @@ export async function loadComparison(
   const works: LibraryWork[] = rows.map(({ isbn, ...r }) => {
     const book = isbn ? books.get(isbn) : undefined;
     return {
-      ...r, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds), isbnBookId: book?.bookId ?? null,
+      ...r, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
       inHardcoverList: !!book?.series.some((x) => x.externalId === hardcoverId),
     };
   });

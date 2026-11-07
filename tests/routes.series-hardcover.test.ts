@@ -1,10 +1,13 @@
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
 import { series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
-import { CANON_ISBN } from "../app/providers/fixture.server";
+import { CANON_ISBN, GROUP_ISBN } from "../app/providers/fixture.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -111,6 +114,38 @@ test("set_track_mode with an unknown mode is a 400 and changes nothing", async (
   expect(row(id).trackMode).toBe("volumes");
   await expect(act(id, { intent: "set_track_mode", mode: "bogus" })).rejects.toMatchObject({ status: 400 });
   expect(row(id).trackMode).toBe("volumes");
+});
+
+async function renderPage(id: number): Promise<string> {
+  const route = await import("../app/routes/_app.series_.$id");
+  const data = await load(id);
+  const Stub = createRoutesStub([{ id: "series", path: "/series/:id", Component: route.default as any, loader: () => data }]);
+  return renderToStaticMarkup(createElement(Stub, {
+    initialEntries: [`/series/${id}`], hydrationData: { loaderData: { series: data } },
+  }));
+}
+
+const CARD_NEXT_UP = '<strong class="font-semibold">Next up:</strong>';
+
+test("with a Hardcover comparison loaded, the card's library-only Next up line gives way to the grouped one", async () => {
+  ingestCandidate(getDb(), { provider: "t", externalId: "group-1", title: "Group Dawn", authors: ["Group Testauthor"],
+    isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1 });
+  const id = getDb().select().from(series).all().find((s) => s.name === "Group Saga")!.id;
+  await act(id, { intent: "hardcover_match" });
+  await act(id, { intent: "compare_load" });
+  const html = await renderPage(id);
+  expect(html).toContain("Last read:");
+  expect(html).toContain('aria-label="Compared with Hardcover"');
+  // React separates the literal text and the title with a comment in static markup.
+  expect(html).toMatch(/<p>Next up: (<!-- -->)?Group \w+<\/p>/);
+  expect(html).not.toContain(CARD_NEXT_UP);
+});
+
+test("with no comparison (an unmatched series), the card keeps its Next up line", async () => {
+  const id = seedSeries("Unmatched Card Saga", "9780000000210");
+  const html = await renderPage(id);
+  expect(html).toContain("Last read:");
+  expect(html).toContain(CARD_NEXT_UP);
 });
 
 test("a Hardcover intent on an unknown series is a 404", async () => {

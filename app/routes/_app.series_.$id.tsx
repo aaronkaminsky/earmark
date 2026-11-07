@@ -376,7 +376,9 @@ export default function SeriesPage() {
       <PageHeader title={p.seriesName} />
       <Card className="mb-6 space-y-1 text-sm">
         <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
-        <p><strong className="font-semibold">Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}</p>
+        {p.compare ? null : (
+          <p><strong className="font-semibold">Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}</p>
+        )}
       </Card>
 
       <div className="mb-6 flex flex-wrap gap-3">

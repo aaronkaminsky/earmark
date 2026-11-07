@@ -79,6 +79,8 @@ requests/minute and 5,000/day, and tokens expire — renew it in Hardcover's set
 
 The first check after adding the token matches every followed series (a few minutes, and a manual "Check" waits for it), and fills the inbox with each series' missing books once. On a matched series, the series page compares your books with Hardcover's list and lets you add, dismiss or link books, and take Hardcover's positions.
 
+The comparison is split into groups — the main series, spinoffs, short stories & novellas, and other books in the same world — each with its own progress, and "Next up" moves on to the other groups once the main series is read. Other editions, translations, box sets and adaptations are tucked behind "Show N hidden" (a book you own is never hidden). A Volumes/Issues switch per series decides whether collected trade paperbacks count as the main volumes; pick Issues for a comic you read issue by issue.
+
 ## Importing your borrowing history
 
 If you have an SJPL Classic Catalog "Full Display" export of your reading

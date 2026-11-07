@@ -8,8 +8,13 @@ export type HiddenReason = "other edition" | "duplicate" | "few readers" | "box 
 /** Readers an entry needs to get its own row; a main-series representative has no minimum. */
 export const MIN_READERS = 5;
 
-/** position: the main-series number (null outside the main group). groupPosition: the number shown in its group. */
-export type GroupedMember = SeriesMember & { group: GroupKind; groupName: string | null; groupPosition: number | null; tags: string[] };
+/**
+ * position: the main-series number (null outside the main group). groupPosition: the number shown in its group.
+ * rescued: a hidden or tag-only member moved into Other because a library work claims it.
+ */
+export type GroupedMember = SeriesMember & {
+  group: GroupKind; groupName: string | null; groupPosition: number | null; tags: string[]; rescued?: boolean;
+};
 export type SeriesGroup = { kind: GroupKind; name: string | null; members: GroupedMember[] };
 /** tagged: entries shown only as a tag on another row (an anthology holding that row's story). */
 export type SeriesGrouping = {
@@ -230,7 +235,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     kind, name,
     members: rows.map((r) => ({
       ...toMember(r.entry, kind === "main" ? r.groupPosition : null),
-      group: kind, groupName: name, groupPosition: r.groupPosition, tags: r.tags,
+      group: kind, groupName: name, groupPosition: r.groupPosition, tags: [...new Set(r.tags)],
     })).sort(byGroupPosition),
   });
   const groups = [

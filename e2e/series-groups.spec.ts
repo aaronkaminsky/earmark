@@ -46,4 +46,6 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   await page.getByRole("button", { name: "Issues" }).click();
   await expect(page.getByRole("button", { name: "Issues" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Volumes" })).toHaveAttribute("aria-pressed", "false");
+  // Issues excludes compilation-flagged Group Rising, so the translation takes #2.
+  await expect(page.getByText("Next up: Grupo Ascenso", { exact: true })).toBeVisible();
 });

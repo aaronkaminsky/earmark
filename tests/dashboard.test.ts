@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test, vi } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { creator, follow, release, series } from "../app/db/schema";
+import { consumptionEvent, creator, follow, release, series, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
 import { setCreatorFollowStatus, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
@@ -99,7 +99,37 @@ test("positive control: an unmatched or uncached followed series falls back to l
   setSeriesFollowStatus(db, unmatched, "active");
   setSeriesFollowStatus(db, uncached, "active");
   const rows = await nextUpWidget(db, groupingSource({}));
-  expect(rows.map((r) => [r.kind, r.title])).toEqual([["main", "P2"], ["main", "U2"]].sort());
+  expect(rows.map((r) => [r.kind, r.title])).toEqual([["main", "P2"], ["main", "U2"]]);
+});
+
+test("nextUpWidget orders each kind by last read, most recent first", async () => {
+  const db = createTestDb();
+  // Names sort opposite to recency, so a name order would fail.
+  const readAt = (title: string, at: string) => {
+    const workId = db.select().from(work).where(eq(work.title, title)).get()!.id;
+    db.insert(consumptionEvent).values({ workId, source: "manual", occurredAt: at }).run();
+  };
+  const oldMain = seedSeries(db, "A Old Main", ["AM1", "AM2"], 1);
+  const newMain = seedSeries(db, "B New Main", ["BM1", "BM2"], 1);
+  const oldDone = seedSeries(db, "C Old Done", ["CD1"], 1);
+  const newDone = seedSeries(db, "D New Done", ["DD1"], 1);
+  readAt("AM1", "2020-01-01");
+  readAt("BM1", "2024-01-01");
+  readAt("CD1", "2019-01-01");
+  readAt("DD1", "2023-01-01");
+  matchSeries(db, oldDone, 601);
+  matchSeries(db, newDone, 602);
+  for (const id of [oldMain, newMain, oldDone, newDone]) setSeriesFollowStatus(db, id, "active");
+  const doneGrouping = (main: string, story: string): SeriesGrouping => ({
+    groups: [{ kind: "main", name: null, members: [grouped(hcMember(`H-${main}`, main, 1), "main")] },
+      { kind: "stories", name: null, members: [grouped(hcMember(`H-${story}`, story, null), "stories")] }],
+    hidden: [], tagged: [],
+  });
+  const source = groupingSource({ "601": doneGrouping("CD1", "C Story"), "602": doneGrouping("DD1", "D Story") });
+  const rows = await nextUpWidget(db, source);
+  expect(rows.map((r) => [r.kind, r.seriesName])).toEqual([
+    ["main", "B New Main"], ["main", "A Old Main"], ["also", "D New Done"], ["also", "C Old Done"],
+  ]);
 });
 
 test("recentWantToRead lists newest want_to_read entries", () => {

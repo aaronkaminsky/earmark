@@ -77,16 +77,13 @@ function isGrouped(m: SeriesMember): m is GroupedMember {
   return "group" in m && "tags" in m;
 }
 
-/** Tags groupComparison gives an owned hidden or tag-only member it moves into Other. */
-const RESCUE_TAGS = new Set(["other edition", "duplicate", "few readers", "box set", "adaptation", "anthology"]);
-
 /**
  * A row moved into Other from hidden or tag-only: its member isn't a visible entry of the list, so
- * member-bound actions (Link, Use N) don't apply. Visible Other members only ever carry "collection".
+ * member-bound actions (Link, Use N) don't apply.
  */
 function isRescued(row: CompareRow): boolean {
   const m = row.member;
-  return isGrouped(m) && m.group === "other" && m.tags.some((t) => RESCUE_TAGS.has(t));
+  return isGrouped(m) && m.rescued === true;
 }
 
 function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
@@ -183,7 +180,9 @@ function PairForm({ work, pairable }: { work: LibraryWork; pairable: SeriesMembe
       <input type="hidden" name="intent" value="compare_pair" />
       <input type="hidden" name="workId" value={work.workId} />
       <Select name="bookId" aria-label={`Hardcover book that ${work.title} is`}>
-        {pairable.map((m) => <option key={m.externalId} value={m.externalId}>{m.position ?? "—"} · {m.title}</option>)}
+        {pairable.map((m) => (
+          <option key={m.externalId} value={m.externalId}>{m.position ?? (isGrouped(m) ? m.groupPosition : null) ?? "—"} · {m.title}</option>
+        ))}
       </Select>
       <Button type="submit" variant="secondary" size="sm" aria-label={`Pair ${work.title}`}>Same as</Button>
     </Form>
@@ -245,7 +244,7 @@ function GroupTable({ group, followed }: { group: GroupedRows; followed: boolean
               return (
                 <tr key={row.member.externalId} className="border-t border-gray-100 align-top dark:border-gray-800">
                   <td className="py-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
-                  <td className="py-2">{row.member.title}{m?.tags.map((t) => <Tag key={t}>{t}</Tag>)}</td>
+                  <td className="py-2">{row.member.title}{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}</td>
                   <RowCells row={row} followed={followed} />
                 </tr>
               );

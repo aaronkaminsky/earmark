@@ -45,7 +45,7 @@ export function groupComparison(grouping: SeriesGrouping, cmp: Comparison, track
     return row && (row.kind === "owned" || row.kind === "assumed" || row.kind === "duplicate") ? row : null;
   };
   const asOther = (m: SeriesMember, tag: string): GroupedMember =>
-    ({ ...m, position: null, group: "other", groupName: null, groupPosition: null, tags: [tag] });
+    ({ ...m, position: null, group: "other", groupName: null, groupPosition: null, tags: [tag], rescued: true });
 
   const strays: CompareRow[] = [];
   const hidden: GroupedComparison["hidden"] = [];

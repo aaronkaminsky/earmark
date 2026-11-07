@@ -221,6 +221,16 @@ test("rule 4 siblings: a 3+-author well-read sibling at a main number is the rep
   expect(reason(g, "Two Hands")).toBe("other edition");
 });
 
+test("rule 4: two same-titled anthology siblings give the representative one tag", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1),
+    e(2, "Big Anthology", 2, { readers: 20, authors: ["A1", "A2", "A3"] }),
+    e(3, "Big Anthology", 2, { readers: 10, authors: ["A1", "A2", "A3"] }),
+    e(4, "Book Two", 2, { readers: 60 }),
+  ], "volumes");
+  expect(member(g, "Book Two").tags).toEqual(["in the anthology Big Anthology"]);
+});
+
 test("rule 1: the series' authors are the most-read entry's, not the first entry's", () => {
   const g = groupSeries("1", [
     e(1, "Fan Retelling", null, { readers: 10, authors: ["Other"] }),

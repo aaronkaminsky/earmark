@@ -83,7 +83,8 @@ const compareMatch = { externalId: COMPARE_SERIES_ID, name: "Compare Saga", slug
 
 // Reserved for the grouped series page: one series that exercises every group and hidden reason —
 // a main series with a translation at #2, a novella tagged by the anthology sharing its number, a
-// two-book spinoff, and a box set.
+// two-book spinoff, and a box set. Group Rising is flagged a compilation, so Issues mode (which
+// excludes compilations) makes the translation #2 instead.
 export const GROUP_ISBN = "9780000000325";
 export const GROUP_SERIES_ID = "9003";
 export const GROUP_SLUG = "group-saga";
@@ -95,7 +96,7 @@ const groupBookOne: WorkCandidate = {
 const sideStories = (position: number) => [{ seriesId: "9004", name: "Group Side Stories", position }];
 const groupEntries: RawSeriesEntry[] = [
   { id: "HC-GRP-1", title: "Group Dawn", position: 1, usersCount: 100 },
-  { id: "HC-GRP-2", title: "Group Rising", position: 2, usersCount: 90 },
+  { id: "HC-GRP-2", title: "Group Rising", position: 2, usersCount: 90, compilation: true },
   { id: "HC-GRP-2-ES", title: "Grupo Ascenso", position: 2, usersCount: 0 },
   { id: "HC-GRP-INT", title: "Group Interlude", position: 2.5, usersCount: 40 },
   { id: "HC-GRP-MIX", title: "Mixed Tales", position: 2.5, usersCount: 60, compilation: true,

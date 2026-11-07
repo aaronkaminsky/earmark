@@ -22,6 +22,15 @@ test("the fixture source groups Group Saga into main, spinoff and stories, taggi
   expect(members.map((m) => m.title)).toContain("Group Rising"); // positive control at the same position
 });
 
+test("the fixture source honours the track mode: Issues drops compilation-flagged Group Rising for its translation", async () => {
+  const src = fixtureSeriesSource();
+  const titlesAt2 = (ms: { title: string; position: number | null }[]) => ms.filter((m) => m.position === 2).map((m) => m.title);
+  expect(titlesAt2((await src.listMembers(GROUP_SERIES_ID, { mode: "volumes" }))!)).toEqual(["Group Rising"]);
+  expect(titlesAt2((await src.listMembers(GROUP_SERIES_ID, { mode: "issues" }))!)).toEqual(["Grupo Ascenso"]);
+  const issues = (await src.listGrouping!(GROUP_SERIES_ID, { mode: "issues" }))!;
+  expect(issues.hidden.map((h) => [h.member.title, h.reason])).toContainEqual(["Group Rising", "other edition"]);
+});
+
 test("Canon and Compare still group into a single main series, positions 1-4", async () => {
   const src = fixtureSeriesSource();
   for (const id of [CANON_SERIES_ID, COMPARE_SERIES_ID]) {

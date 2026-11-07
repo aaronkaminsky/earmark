@@ -182,6 +182,8 @@ test("strays join an existing other group, after its visible rows", () => {
   expect(gc.groups.map((x) => x.kind)).toEqual(["main", "other"]);
   // The stray sorts before the visible row by title, but comes after it.
   expect(titlesIn(gc, "other")).toEqual(["Zed Visible", "Aardvark Edition"]);
+  // Only the stray is marked rescued, so the page withholds its member-bound actions.
+  expect(gc.groups[1].rows.map((r) => (r.member as GroupedMember).rescued)).toEqual([undefined, true]);
 });
 
 test("each group kind has its heading", () => {

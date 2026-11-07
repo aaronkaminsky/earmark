@@ -28,9 +28,9 @@ test("a row rescued from hidden into Other gets no Link and no Use, while a visi
     groups: [{
       kind: "other", name: null, read: 2, total: 3, rows: [
         { kind: "assumed", via: "title", member: member("V", "Visible Side Book", {}), work: work(1, "Visible Side Book", null) },
-        { kind: "assumed", via: "isbn", member: member("B", "Saga Omnibus", { tags: ["box set"] }), work: work(2, "Saga Omnibus", null) },
+        { kind: "assumed", via: "isbn", member: member("B", "Saga Omnibus", { tags: ["box set"], rescued: true }), work: work(2, "Saga Omnibus", null) },
         // Its member position was 3 before the rescue, so 2a would offer "Use 3".
-        { kind: "owned", via: "link", positionDiffers: true, member: member("T", "Big Anthology", { tags: ["anthology"] }),
+        { kind: "owned", via: "link", positionDiffers: true, member: member("T", "Big Anthology", { tags: ["anthology"], rescued: true }),
           work: work(3, "Big Anthology", 7) },
       ],
     }],
@@ -44,6 +44,32 @@ test("a row rescued from hidden into Other gets no Link and no Use, while a visi
   expect(html).toContain('aria-label="Remove Big Anthology from series"');
   expect(html).toContain("box set");
   expect(html).toContain("Other books in this world");
+});
+
+test("a visible row tagged anthology is not rescued: it keeps its Link", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "stories", name: null, read: 1, total: 1, rows: [
+        { kind: "assumed", via: "title", member: member("A", "Shadowed Souls", { group: "stories", tags: ["anthology"] }),
+          work: work(5, "Shadowed Souls", null) },
+      ],
+    }],
+  });
+  expect(html).toContain('aria-label="Link Shadowed Souls"');
+});
+
+test("the Same as list numbers a story by its group position", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "stories", name: null, read: 0, total: 1, rows: [
+        { kind: "missing", release: null, member: member("S", "The Warrior", { group: "stories", position: null, groupPosition: 10.3 }) },
+      ],
+    }],
+    extras: [work(6, "Stray Novella", null)],
+  });
+  expect(html).toMatch(/<option value="S">10\.3(<!-- -->)? · (<!-- -->)?The Warrior<\/option>/);
 });
 
 test("the number column shows a story's group position", () => {

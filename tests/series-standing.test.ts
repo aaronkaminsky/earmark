@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import { matchKey } from "../app/lib/normalize";
 import { compareSeries, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
-import { visibleMembers, type SeriesGrouping } from "../app/lib/series-groups";
+import {
+  visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
+} from "../app/lib/series-groups";
 import { groupComparison, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
@@ -58,6 +60,42 @@ test("once the main series is all done, also names the first unread book across 
   });
   // Positive control on the ordering: the natural order (spinoff first) names the spinoff.
   expect(seriesStanding(compare(g, works())).also).toEqual({ title: "Group Side One", workId: null, groupName: "Spinoff: Group Side Stories" });
+});
+
+/** A built grouping: main rows numbered 1..n by title, and an optional spinoff, all by Group Testauthor. */
+function built(mainTitles: string[], spinoffTitles: string[] = []): SeriesGrouping {
+  const gm = (title: string, group: GroupKind, n: number): GroupedMember => ({
+    externalId: `B-${title}`, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
+    releaseDate: null, releaseYear: 2020, group, groupName: group === "spinoff" ? "Built Spin" : null, groupPosition: n, tags: [],
+  });
+  const groups: SeriesGroup[] = [
+    { kind: "main" as const, name: null, members: mainTitles.map((t, i) => gm(t, "main", i + 1)) },
+    { kind: "spinoff" as const, name: "Built Spin", members: spinoffTitles.map((t, i) => gm(t, "spinoff", i + 1)) },
+  ].filter((x) => x.members.length > 0);
+  return { groups, hidden: [], tagged: [] };
+}
+
+test("next up is the first unread after the last done row, not the first unread overall", () => {
+  const g = built(["Built One", "Built Two", "Built Three", "Built Four"]);
+  const gc = compare(g, [w("Built One", "read"), w("Built Two", "want_to_read"), w("Built Three", "read"), w("Built Four", "want_to_read")]);
+  expect(seriesStanding(gc)).toEqual({ main: { title: "Built Four", workId: expect.any(Number) }, also: null });
+  // The fallback: nothing done, so the first unread.
+  expect(seriesStanding(compare(built(["Built One", "Built Two"]), [])).main).toEqual({ title: "Built One", workId: null });
+});
+
+test("also needs a main series: no main group (Issues on an all-compilation comic) gives nothing", () => {
+  expect(seriesStanding(compare(built([], ["Built Side"]), []))).toEqual({ main: null, also: null });
+  // Positive control: with a done main row, the spinoff is named.
+  expect(seriesStanding(compare(built(["Built One"], ["Built Side"]), [w("Built One", "read")])).also?.title).toBe("Built Side");
+});
+
+test("also needs a done row in the main series: an all-dismissed main group gives nothing", () => {
+  const g = built(["Built One"], ["Built Side"]);
+  expect(seriesStanding(compare(g, [], [dismissed("Built One", 1)]))).toEqual({ main: null, also: null });
+  // Positive control: the same input with its main row done names the spinoff.
+  expect(seriesStanding(compare(g, [w("Built One", "read")]))).toEqual({
+    main: null, also: { title: "Built Side", workId: null, groupName: "Spinoff: Built Spin" },
+  });
 });
 
 test("also is null while nothing in the main series is done", async () => {

@@ -97,6 +97,22 @@ test("hardcover_match clears a previous match before resolving", async () => {
   });
 });
 
+test("set_track_mode sets the series' track mode and redirects back", async () => {
+  const id = seedSeries("Track Saga", "9780000000208");
+  expect(row(id).trackMode).toBe("volumes");
+  const res = await act(id, { intent: "set_track_mode", mode: "issues" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  expect(row(id).trackMode).toBe("issues");
+});
+
+test("set_track_mode with an unknown mode is a 400 and changes nothing", async () => {
+  const id = seedSeries("Bogus Track Saga", "9780000000209");
+  expect(row(id).trackMode).toBe("volumes");
+  await expect(act(id, { intent: "set_track_mode", mode: "bogus" })).rejects.toMatchObject({ status: 400 });
+  expect(row(id).trackMode).toBe("volumes");
+});
+
 test("a Hardcover intent on an unknown series is a 404", async () => {
   await expect(act(987654, { intent: "hardcover_unlink" })).rejects.toMatchObject({ status: 404 });
 });

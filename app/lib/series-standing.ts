@@ -84,7 +84,9 @@ function ref(row: CompareRow): { title: string; workId: number | null } {
   return { title: row.member.title, workId };
 }
 
-function groupLabel(g: GroupedRows): string {
+/** A group's heading on the series page. */
+export function groupLabel(g: Pick<GroupedRows, "kind" | "name">): string {
+  if (g.kind === "main") return "Main series";
   if (g.kind === "spinoff") return `Spinoff: ${g.name}`;
   if (g.kind === "stories") return "Short stories & novellas";
   return "Other books in this world";

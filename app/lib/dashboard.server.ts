@@ -25,7 +25,14 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
     const last = p.works.find((w) => w.workId === p.lastReadWorkId);
     const sortKey = last ? `${last.lastReadAt ?? ""}|${String(last.lastOrdinal ?? "").padStart(12, "0")}` : "";
     const base = { seriesId: f.targetId, seriesName: p.seriesName, sortKey };
-    const gc = source ? await loadComparison(db, source, f.targetId, { cacheOnly: true }) : null;
+    let gc: Awaited<ReturnType<typeof loadComparison>> = null;
+    if (source) {
+      try {
+        gc = await loadComparison(db, source, f.targetId, { cacheOnly: true });
+      } catch (err) {
+        console.error(`next up: comparison failed for series ${f.targetId}, using library progress`, err);
+      }
+    }
     if (gc) {
       const standing = seriesStanding(gc);
       if (standing.main) rows.push({ ...base, ...standing.main, kind: "main", groupName: null });

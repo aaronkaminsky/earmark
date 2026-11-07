@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
 import { creator, follow, release, series } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
@@ -193,4 +193,30 @@ test("a creator-follow release counts and appears in the dashboard's new-release
   const rows = latestNewReleases(db);
   expect(rows.map((r) => r.title)).toContain("Authored Thing");
   expect(rows.find((r) => r.title === "Authored Thing")?.targetName).toBe("Dashboard Author");
+});
+
+test("a source that throws for one series falls back to library progress for it; others still group", async () => {
+  const db = createTestDb();
+  const bad = seedSeries(db, "Bad Saga", ["B1", "B2"], 1);
+  const good = seedSeries(db, "Good Saga", ["G1", "G2"], 2);
+  matchSeries(db, bad, 601);
+  matchSeries(db, good, 602);
+  setSeriesFollowStatus(db, bad, "active");
+  setSeriesFollowStatus(db, good, "active");
+  const source = groupingSource({
+    "602": { groups: [{ kind: "main", name: null, members: [grouped(hcMember("H-G1", "G1", 1), "main"), grouped(hcMember("H-G2", "G2", 2), "main")] },
+      { kind: "stories", name: null, members: [grouped(hcMember("H-GS", "Good Story", null), "stories")] }], hidden: [], tagged: [] },
+  });
+  const inner = source.listGrouping!;
+  source.listGrouping = async (id, opts) => { if (id === "601") throw new Error("corrupt cache"); return inner(id, opts); };
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const rows = await nextUpWidget(db, source);
+    expect(rows.map((r) => [r.kind, r.title, r.seriesName])).toEqual([
+      ["main", "B2", "Bad Saga"], ["also", "Good Story", "Good Saga"],
+    ]);
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
 });

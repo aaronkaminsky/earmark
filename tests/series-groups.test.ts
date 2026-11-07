@@ -75,6 +75,8 @@ test("Dresden: 19 main books, 38 stories with anthology tags, box sets and trans
   expect(g.hidden).toHaveLength(47);
   expect(reason(g, "The Dresden Files Collection 1-6")).toBe("box set");
   expect(reason(g, "Tormenta")).toBe("other edition");
+  // The authorless 0-reader translation at #7 is a sibling of the representative: other edition, not few readers.
+  expect(reason(g, "Барабаны зомби")).toBe("other edition");
 });
 
 test("hidden members carry no position; main members carry their main number", () => {
@@ -119,4 +121,77 @@ test("a spinoff needs a series shared by at least 2 surviving entries", () => {
   expect(titles(g, "spinoff", "Side Tales")).toEqual(["Side A", "Side B"]);
   expect(titles(g, "other")).toEqual(["Loner"]);
   expect(g.groups.some((x) => x.name === "Lone Series")).toBe(false);
+});
+
+type EntryOpts = { readers?: number; authors?: string[]; compilation?: boolean;
+  memberships?: RawSeriesEntry["book"]["memberships"] };
+function e(id: number, title: string, position: number | null, o: EntryOpts = {}): RawSeriesEntry {
+  return {
+    position,
+    book: {
+      id, title, releaseYear: null, releaseDate: null, compilation: o.compilation ?? false, usersCount: o.readers ?? 50,
+      authors: o.authors ?? ["Saga Author"], memberships: o.memberships ?? [],
+    },
+  };
+}
+
+test("rule 4: an authorless 100-reader entry represents its number over a 3-reader sibling", () => {
+  // Descender #2 Machine Moon has no authors on Hardcover.
+  const g = groupSeries("1", [
+    e(1, "Book One", 1),
+    e(2, "Vol. 2 reprint", 2, { readers: 3 }),
+    e(3, "Machine Moon", 2, { readers: 100, authors: [] }),
+  ], "volumes");
+  expect(titles(g, "main")).toEqual(["Book One", "Machine Moon"]);
+  expect(reason(g, "Vol. 2 reprint")).toBe("other edition");
+});
+
+test("rule 4: a 3-author 28-reader entry represents its number", () => {
+  // Runaways #5 Escape to New York lists writer, artist and colorist.
+  const g = groupSeries("1", [
+    e(1, "Book One", 1),
+    e(2, "Escape Reprint", 5, { readers: 2 }),
+    e(3, "Escape to New York", 5, { readers: 28, authors: ["Writer", "Artist", "Colorist"] }),
+  ], "volumes");
+  expect(titles(g, "main")).toEqual(["Book One", "Escape to New York"]);
+  expect(member(g, "Escape to New York").tags).toEqual([]);
+  expect(reason(g, "Escape Reprint")).toBe("other edition");
+});
+
+test("rule 4: the most-read entry at a number represents it though not by the series' author", () => {
+  // Runaways #8 Dead End Kids is by Joss Whedon; the top entry's author is someone else.
+  const g = groupSeries("1", [
+    e(1, "Book One", 1, { readers: 1000 }),
+    e(2, "Kids Reprint", 8, { readers: 2 }),
+    e(3, "Dead End Kids", 8, { readers: 200, authors: ["Guest Writer"] }),
+  ], "volumes");
+  expect(titles(g, "main")).toEqual(["Book One", "Dead End Kids"]);
+  expect(reason(g, "Dead End Kids")).toBeUndefined();
+  expect(reason(g, "Kids Reprint")).toBe("other edition");
+});
+
+test("rule 4: a 0-reader edition loses to a 1,700-reader compilation in Volumes mode, wins in Issues", () => {
+  // Jack Reacher #1: Killing Floor is flagged a compilation; a Polish edition has 0 readers.
+  const input = [
+    e(1, "Poziom śmierci", 1, { readers: 0 }),
+    e(2, "Killing Floor", 1, { readers: 1700, compilation: true }),
+    e(3, "Die Trying", 2),
+  ];
+  const vol = groupSeries("1", input, "volumes");
+  expect(titles(vol, "main")).toEqual(["Killing Floor", "Die Trying"]);
+  expect(reason(vol, "Poziom śmierci")).toBe("other edition");
+  // Issues mode excludes compilations, so the 0-reader entry is the only eligible one (tier 3).
+  const iss = groupSeries("1", input, "issues");
+  expect(titles(iss, "main")).toEqual(["Poziom śmierci", "Die Trying"]);
+  expect(reason(iss, "Killing Floor")).toBe("other edition");
+});
+
+test("rule 4: a well-read non-compilation beats a more-read compilation (tier 1 before tier 2)", () => {
+  const g = groupSeries("1", [
+    e(1, "The Book of Taltos", 4, { readers: 121, compilation: true }),
+    e(2, "Taltos", 4, { readers: 18 }),
+    e(3, "Jhereg", 1),
+  ], "volumes");
+  expect(titles(g, "main")).toEqual(["Jhereg", "Taltos"]);
+  expect(reason(g, "The Book of Taltos")).toBe("other edition");
 });

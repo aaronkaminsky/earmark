@@ -93,15 +93,17 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const tagged: SeriesMember[] = [];
   const placed = new Set<Entry>();
 
-  // Rule 2: adaptations and box sets.
+  // Rule 2: box sets, and adaptations outside the whole main numbers (at one, rule 4 decides).
   const live: Entry[] = [];
   for (const e of all) {
-    if (!e.anthology && !e.bySeriesAuthors && !e.compilation) hide(e, "adaptation");
-    else if (BOX_SET.test(e.title)) hide(e, "box set");
+    if (BOX_SET.test(e.title)) hide(e, "box set");
+    else if (!isMainNumber(e.mainNo) && !e.anthology && !e.bySeriesAuthors && !e.compilation) hide(e, "adaptation");
     else live.push(e);
   }
 
-  // Rule 4: one representative per whole main number.
+  // Rule 4: one representative per whole main number. Anything but a box set (and, in Issues mode,
+  // a compilation) is eligible; tiers: a non-compilation with MIN_READERS, then any entry with
+  // MIN_READERS, then any entry; the most-read in the first non-empty tier wins.
   const byNumber = new Map<number, Entry[]>();
   for (const e of live) {
     if (!isMainNumber(e.mainNo)) continue;
@@ -112,12 +114,9 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const mainRows: Row[] = [];
   for (const [n, list] of byNumber) {
     for (const e of list) placed.add(e);
-    const candidates = list.filter((e) => !e.anthology && (mode === "volumes" || !e.compilation));
-    const tiers = [
-      candidates.filter((e) => e.bySeriesAuthors && !e.compilation),
-      candidates.filter((e) => e.bySeriesAuthors),
-      candidates,
-    ];
+    const eligible = list.filter((e) => mode === "volumes" || !e.compilation);
+    const wellRead = eligible.filter((e) => e.readers >= MIN_READERS);
+    const tiers = [wellRead.filter((e) => !e.compilation), wellRead, eligible];
     const rep = mostRead(tiers.find((t) => t.length > 0) ?? []);
     if (!rep) {
       for (const e of list) hide(e, "other edition");
@@ -126,12 +125,11 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     const tags: string[] = [];
     for (const e of list) {
       if (e === rep) continue;
-      if (!e.anthology) hide(e, "other edition");
-      else if (e.readers >= MIN_READERS) {
+      if (e.raw.book.authors.length >= 3 && e.readers >= MIN_READERS) {
         tags.push(`in the anthology ${e.title}`);
         tagged.push(toMember(e, null));
       }
-      else hide(e, "few readers");
+      else hide(e, "other edition");
     }
     mainRows.push({ entry: rep, groupPosition: n, tags });
   }

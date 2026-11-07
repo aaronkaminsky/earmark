@@ -70,9 +70,11 @@ test("listMembers skips a null book, tolerates null contributions, and ignores a
   ] } }));
   vi.stubGlobal("fetch", fetchMock);
   const src = hardcoverSeriesSource(createTestDb());
-  // No authors makes Solo an anthology, which never represents a main number: it is hidden, not dropped.
-  expect((await src.listGrouping!("2"))?.hidden).toEqual([{ reason: "other edition",
-    member: { externalId: "20", title: "Solo", authors: [], position: null, releaseDate: null, releaseYear: 2021 } }]);
+  // Null contributions give no authors; an authorless entry still represents its main number (rule 4).
+  const grouping = (await src.listGrouping!("2"))!;
+  expect(grouping.hidden).toEqual([]);
+  expect(grouping.groups.flatMap((g) => g.members)).toMatchObject([
+    { externalId: "20", title: "Solo", authors: [], position: 2, releaseDate: null, releaseYear: 2021, group: "main" }]);
   expect(await src.listMembers("not-a-number")).toBeNull();
   expect(await src.listGrouping!("not-a-number")).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(1);

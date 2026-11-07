@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
 import { creator, follow, release, series } from "../app/db/schema";
@@ -7,7 +8,8 @@ import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
 import { setCreatorFollowStatus, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import { latestNewReleases, newReleaseCount, runReleaseCheck } from "../app/lib/releases.server";
-import type { WorkCandidate } from "../app/providers/types";
+import type { GroupedMember, SeriesGrouping } from "../app/lib/series-groups";
+import type { SeriesMember, SeriesSource, WorkCandidate } from "../app/providers/types";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -27,7 +29,7 @@ function seedSeries(db: ReturnType<typeof createTestDb>, name: string, titles: s
   return db.select().from(series).all().find((s) => s.name === name)!.id;
 }
 
-test("nextUpWidget returns next unread per active follow only", () => {
+test("nextUpWidget returns next unread per active follow only", async () => {
   const db = createTestDb();
   const a = seedSeries(db, "Alpha", ["A1", "A2"], 1);
   const b = seedSeries(db, "Beta", ["B1", "B2"], 2);
@@ -35,8 +37,69 @@ test("nextUpWidget returns next unread per active follow only", () => {
   setSeriesFollowStatus(db, a, "active");
   setSeriesFollowStatus(db, b, "active");
   setSeriesFollowStatus(db, c, "archived");
-  const rows = nextUpWidget(db);
-  expect(rows).toEqual([{ seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2" }]);
+  const rows = await nextUpWidget(db, null);
+  expect(rows).toEqual([{ seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2", kind: "main", groupName: null }]);
+});
+
+const hcMember = (id: string, title: string, position: number | null): SeriesMember =>
+  ({ externalId: id, title, authors: ["Dash Author"], position, releaseDate: null, releaseYear: 2001 });
+const grouped = (m: SeriesMember, group: "main" | "stories"): GroupedMember =>
+  ({ ...m, group, groupName: null, groupPosition: null, tags: [] });
+
+function groupingSource(byId: Record<string, SeriesGrouping>, seen: unknown[] = []): SeriesSource {
+  return {
+    name: "stub",
+    async booksByIsbn() { return new Map(); },
+    async listMembers() { return undefined; },
+    async listGrouping(id, opts) { seen.push(opts); return byId[id]; },
+    async findSeries() { return null; },
+  };
+}
+
+function matchSeries(db: ReturnType<typeof createTestDb>, id: number, hcId: number) {
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: hcId, hardcoverName: "x", hardcoverSlug: "x" })
+    .where(eq(series.id, id)).run();
+}
+
+test("nextUpWidget lists main-series books first, then also-unread, even when seeded also-first", async () => {
+  const db = createTestDb();
+  // Done is followed first, so it would sort first without the kind ordering.
+  const done = seedSeries(db, "Done Saga", ["D1"], 1);
+  const live = seedSeries(db, "Live Saga", ["L1", "L2"], 1);
+  matchSeries(db, done, 501);
+  matchSeries(db, live, 502);
+  setSeriesFollowStatus(db, done, "active");
+  setSeriesFollowStatus(db, live, "active");
+  const d1 = hcMember("H-D1", "D1", 1);
+  const story = hcMember("H-DS", "Unread Story", null);
+  const l1 = hcMember("H-L1", "L1", 1);
+  const l2 = hcMember("H-L2", "L2", 2);
+  const seen: unknown[] = [];
+  const source = groupingSource({
+    "501": { groups: [{ kind: "main", name: null, members: [grouped(d1, "main")] },
+      { kind: "stories", name: null, members: [grouped(story, "stories")] }], hidden: [], tagged: [] },
+    "502": { groups: [{ kind: "main", name: null, members: [grouped(l1, "main"), grouped(l2, "main")] }], hidden: [], tagged: [] },
+  }, seen);
+  const rows = await nextUpWidget(db, source);
+  expect(rows.map((r) => [r.kind, r.title, r.seriesName, r.groupName])).toEqual([
+    ["main", "L2", "Live Saga", null],
+    ["also", "Unread Story", "Done Saga", "Short stories & novellas"],
+  ]);
+  expect(rows[1].workId).toBeNull();
+  expect(rows[0].workId).toEqual(expect.any(Number));
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((o) => (o as { cacheOnly: boolean }).cacheOnly === true)).toBe(true);
+});
+
+test("positive control: an unmatched or uncached followed series falls back to library progress as main", async () => {
+  const db = createTestDb();
+  const unmatched = seedSeries(db, "Plain Saga", ["P1", "P2"], 1);
+  const uncached = seedSeries(db, "Uncached Saga", ["U1", "U2"], 1);
+  matchSeries(db, uncached, 503);
+  setSeriesFollowStatus(db, unmatched, "active");
+  setSeriesFollowStatus(db, uncached, "active");
+  const rows = await nextUpWidget(db, groupingSource({}));
+  expect(rows.map((r) => [r.kind, r.title])).toEqual([["main", "P2"], ["main", "U2"]].sort());
 });
 
 test("recentWantToRead lists newest want_to_read entries", () => {

@@ -20,7 +20,8 @@ import type { LibraryStatus } from "../lib/import.server";
 import {
   CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, linkWorkToMember, loadComparison,
 } from "../lib/series-compare.server";
-import type { Comparison } from "../lib/series-compare";
+import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
+import type { TrackMode } from "../lib/series-groups";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
   AllProvidersFailedError, addReleasesToSeries, checkSeriesNow, dismissReleases, releaseIdsForSeries,
@@ -55,7 +56,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const row = db.select().from(series).where(eq(series.id, seriesId)).get();
   const source = getSeriesSource(db);
   const matched = !!row && (row.hardcoverStatus === "matched" || row.hardcoverStatus === "manual");
-  let compare: Comparison | null = null;
+  let compare: GroupedComparison | null = null;
   if (source && matched) {
     try {
       compare = await loadComparison(db, source, seriesId, { cacheOnly: true });
@@ -115,6 +116,15 @@ export async function action({ request, params }: Route.ActionArgs) {
       throw new Response("name already used by another series of this type — use merge instead", { status: 400 });
     }
     db.update(series).set({ name }).where(eq(series.id, seriesId)).run();
+    return redirect(`/series/${seriesId}`);
+  }
+  if (intent === "set_track_mode") {
+    const mode = String(form.get("mode"));
+    if (!(TRACK_MODES as readonly string[]).includes(mode)) throw new Response("bad mode", { status: 400 });
+    const seriesId = Number(params.id);
+    const db = getDb();
+    if (!db.select().from(series).where(eq(series.id, seriesId)).get()) throw new Response("series not found", { status: 404 });
+    db.update(series).set({ trackMode: mode as TrackMode }).where(eq(series.id, seriesId)).run();
     return redirect(`/series/${seriesId}`);
   }
   if (intent === "undo_merge") {
@@ -295,6 +305,34 @@ export async function action({ request, params }: Route.ActionArgs) {
   return redirect(`/series/${targetId}`);
 }
 
+const TRACK_MODES = ["volumes", "issues"] as const satisfies readonly TrackMode[];
+
+function ComparisonSummary({ compare }: { compare: GroupedComparison }) {
+  const { main, also } = seriesStanding(compare);
+  return (
+    <div className="mb-3 space-y-1 text-sm">
+      <Form method="post" className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+        <input type="hidden" name="intent" value="set_track_mode" />
+        <span>Track:</span>
+        {TRACK_MODES.map((mode) => (
+          <Button
+            key={mode} type="submit" name="mode" value={mode} size="sm"
+            variant={compare.trackMode === mode ? "primary" : "secondary"} aria-pressed={compare.trackMode === mode}
+          >
+            {mode === "volumes" ? "Volumes" : "Issues"}
+          </Button>
+        ))}
+      </Form>
+      {compare.groups.length ? (
+        <p>Progress: {compare.groups.map((g) => `${groupLabel(g)} ${g.read}/${g.total}`).join(" · ")}</p>
+      ) : null}
+      {main ? <p>Next up: {main.title}</p>
+        : also ? <p>Main series done; also unread: {also.title} ({also.groupName})</p>
+        : null}
+    </div>
+  );
+}
+
 function HardcoverSetForm() {
   return (
     <Form method="post" className="flex items-center gap-2">
@@ -338,7 +376,9 @@ export default function SeriesPage() {
       <PageHeader title={p.seriesName} />
       <Card className="mb-6 space-y-1 text-sm">
         <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
-        <p><strong className="font-semibold">Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}</p>
+        {p.compare ? null : (
+          <p><strong className="font-semibold">Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}</p>
+        )}
       </Card>
 
       <div className="mb-6 flex flex-wrap gap-3">
@@ -442,7 +482,10 @@ export default function SeriesPage() {
 
       {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
       {p.compare ? (
-        <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+        <>
+          <ComparisonSummary compare={p.compare} />
+          <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+        </>
       ) : (
         <>
           {p.compareLoadable ? (

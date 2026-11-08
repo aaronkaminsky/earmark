@@ -1,4 +1,6 @@
-import type { CacheOpts, MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "./types";
+import { groupSeries, visibleMembers, type TrackMode } from "../lib/series-groups";
+import type { RawSeriesEntry } from "../lib/series-match";
+import type { CacheOpts, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -47,9 +49,15 @@ const canonBookOne: WorkCandidate = {
   provider: "fixture", externalId: "F-CN1", title: "Canon Dawn", authors: ["Canon Testauthor"],
   isbns: [CANON_ISBN], seriesName: "Canon Saga", seriesPosition: 1,
 };
-const canonMembers: SeriesMember[] = ["Canon Dawn", "Canon Rising", "Canon Fall", "Canon End"].map((title, i) => ({
-  externalId: `HC-CANON-${i + 1}`, title, authors: ["Canon Testauthor"], position: i + 1,
-  releaseDate: null, releaseYear: 2020 + i,
+type EntryInput = { id: string; title: string; position: number | null; usersCount?: number; releaseYear: number | null;
+  authors: string[]; compilation?: boolean; memberships?: RawSeriesEntry["book"]["memberships"] };
+const rawEntry = (x: EntryInput): RawSeriesEntry => ({
+  position: x.position,
+  book: { id: x.id, title: x.title, releaseYear: x.releaseYear, releaseDate: null, compilation: x.compilation ?? false,
+    usersCount: x.usersCount ?? 100, authors: x.authors, memberships: x.memberships ?? [] },
+});
+const canonEntries: RawSeriesEntry[] = ["Canon Dawn", "Canon Rising", "Canon Fall", "Canon End"].map((title, i) => rawEntry({
+  id: `HC-CANON-${i + 1}`, title, authors: ["Canon Testauthor"], position: i + 1, releaseYear: 2020 + i,
 }));
 const canonMatch = { externalId: CANON_SERIES_ID, name: "Canon Saga", slug: CANON_SLUG };
 
@@ -68,10 +76,39 @@ const compareExtra: WorkCandidate = {
   provider: "fixture", externalId: "F-CPX", title: "Compare Rising Deluxe Edition", authors: ["Compare Testauthor"],
   isbns: [COMPARE_EXTRA_ISBN], seriesName: "Compare Saga", seriesPosition: 9,
 };
-const compareMembers: SeriesMember[] = ["Compare Dawn", "Compare Rising", "Compare Fall", "Compare End"].map((title, i) => ({
-  externalId: `HC-CMP-${i + 1}`, title, authors: ["Compare Testauthor"], position: i + 1, releaseDate: null, releaseYear: 2010 + i,
+const compareEntries: RawSeriesEntry[] = ["Compare Dawn", "Compare Rising", "Compare Fall", "Compare End"].map((title, i) => rawEntry({
+  id: `HC-CMP-${i + 1}`, title, authors: ["Compare Testauthor"], position: i + 1, releaseYear: 2010 + i,
 }));
 const compareMatch = { externalId: COMPARE_SERIES_ID, name: "Compare Saga", slug: COMPARE_SLUG };
+
+// Reserved for the grouped series page: one series that exercises every group and hidden reason —
+// a main series with a translation at #2, a novella tagged by the anthology sharing its number, a
+// two-book spinoff, and a box set. Group Rising is flagged a compilation, so Issues mode (which
+// excludes compilations) makes the translation #2 instead.
+export const GROUP_ISBN = "9780000000325";
+export const GROUP_SERIES_ID = "9003";
+export const GROUP_SLUG = "group-saga";
+const GROUP_AUTHOR = "Group Testauthor";
+const groupBookOne: WorkCandidate = {
+  provider: "fixture", externalId: "F-GR1", title: "Group Dawn", authors: [GROUP_AUTHOR],
+  isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1,
+};
+const sideStories = (position: number) => [{ seriesId: "9004", name: "Group Side Stories", position }];
+const groupEntries: RawSeriesEntry[] = [
+  { id: "HC-GRP-1", title: "Group Dawn", position: 1, usersCount: 100 },
+  { id: "HC-GRP-2", title: "Group Rising", position: 2, usersCount: 90, compilation: true },
+  { id: "HC-GRP-2-ES", title: "Grupo Ascenso", position: 2, usersCount: 0 },
+  { id: "HC-GRP-INT", title: "Group Interlude", position: 2.5, usersCount: 40 },
+  { id: "HC-GRP-MIX", title: "Mixed Tales", position: 2.5, usersCount: 60, compilation: true,
+    authors: [GROUP_AUTHOR, "Other One", "Other Two"] },
+  { id: "HC-GRP-S1", title: "Group Side One", position: null, usersCount: 30, memberships: sideStories(1) },
+  { id: "HC-GRP-S2", title: "Group Side Two", position: null, usersCount: 25, memberships: sideStories(2) },
+  { id: "HC-GRP-BOX", title: "Group Saga Box Set", position: null, usersCount: 10, compilation: true },
+].map((x, i) => rawEntry({ authors: [GROUP_AUTHOR], releaseYear: 2015 + i, ...x }));
+const groupMatch = { externalId: GROUP_SERIES_ID, name: "Group Saga", slug: GROUP_SLUG };
+
+const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries]]);
+const seriesMatches = [canonMatch, compareMatch, groupMatch];
 
 // Reserved for e2e/library-maintenance.spec.ts: three standalone books with distinct titles, so the
 // import makes three works the spec then removes and merges.
@@ -107,11 +144,13 @@ export function fixtureProvider(): MetadataProvider {
       if (author === "Compare Testauthor") return [compareBookOne, compareExtra];
       const compareHit = [compareBookOne, compareExtra].find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (compareHit) return [compareHit];
+      if (title?.toLowerCase() === groupBookOne.title.toLowerCase()) return [groupBookOne];
       return [];
     },
     async lookupByIsbn(isbn) {
       if (isbn === CANON_ISBN) return canonBookOne;
       if (isbn === COMPARE_ISBN) return compareBookOne;
+      if (isbn === GROUP_ISBN) return groupBookOne;
       if (isbn === COMPARE_EXTRA_ISBN) return compareExtra;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
     },
@@ -123,23 +162,29 @@ export function fixtureProvider(): MetadataProvider {
 const listedSeries = new Set<string>();
 
 export function fixtureSeriesSource(): SeriesSource {
+  async function listGrouping(seriesId: string, opts: CacheOpts & { mode?: TrackMode } = {}) {
+    if (opts.cacheOnly && !listedSeries.has(seriesId)) return undefined;
+    listedSeries.add(seriesId);
+    const entries = seriesEntries.get(seriesId);
+    return entries ? groupSeries(seriesId, entries, opts.mode ?? "volumes") : null;
+  }
+
   return {
     name: "fixture",
     async booksByIsbn(isbns, _opts?: CacheOpts) {
       const found = new Map<string, { bookId: string; series: typeof canonMatch[] }>();
       if (isbns.includes(CANON_ISBN)) found.set(CANON_ISBN, { bookId: "HC-CANON-1", series: [canonMatch] });
       if (isbns.includes(COMPARE_ISBN)) found.set(COMPARE_ISBN, { bookId: "HC-CMP-1", series: [compareMatch] });
+      if (isbns.includes(GROUP_ISBN)) found.set(GROUP_ISBN, { bookId: "HC-GRP-1", series: [groupMatch] });
       return found;
     },
-    async listMembers(seriesId, opts?: CacheOpts) {
-      if (opts?.cacheOnly && !listedSeries.has(seriesId)) return undefined;
-      listedSeries.add(seriesId);
-      if (seriesId === COMPARE_SERIES_ID) return [...compareMembers];
-      return seriesId === CANON_SERIES_ID ? [...canonMembers] : null;
+    listGrouping,
+    async listMembers(seriesId, opts = {}) {
+      const grouping = await listGrouping(seriesId, opts);
+      return grouping ? visibleMembers(grouping) : grouping;
     },
     async findSeries(ref) {
-      if ("id" in ref ? String(ref.id) === COMPARE_SERIES_ID : ref.slug === COMPARE_SLUG) return compareMatch;
-      return ("id" in ref ? String(ref.id) === CANON_SERIES_ID : ref.slug === CANON_SLUG) ? canonMatch : null;
+      return seriesMatches.find((m) => ("id" in ref ? String(ref.id) === m.externalId : ref.slug === m.slug)) ?? null;
     },
   };
 }

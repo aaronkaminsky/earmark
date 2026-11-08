@@ -12,6 +12,7 @@ import { resolveCandidateLanguage } from "./language";
 import type { FollowFailure, ReleaseCheckState } from "./release-check";
 import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
+import { numberLinePosition } from "./series-groups";
 
 export type ReleaseCheckStats = {
   checked: number; found: number; failures: number; degraded: number;
@@ -109,7 +110,7 @@ async function checkViaSeriesSource(
   const s = read();
   if ((s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
 
-  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId));
+  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
   if (members == null) {
     // Hardcover no longer has this series (deleted or merged): drop the match so this follow
     // uses author search now, and re-resolves after the unmatched retry window.
@@ -129,7 +130,8 @@ async function checkViaSeriesSource(
     if (findWorkByMatchKey(db, matchKey(m.title, author))) continue;
     const stripped = stripParentheticals(m.title);
     if (stripped !== m.title && findWorkByMatchKey(db, matchKey(stripped, author))) continue;
-    if (m.position != null && claimedPositions.has(m.position)) continue;
+    const no = numberLinePosition(m);
+    if (no != null && claimedPositions.has(no)) continue;
     const candidate: WorkCandidate = {
       provider: "hardcover", externalId: m.externalId, title: m.title, authors: m.authors, isbns: [],
       firstPublicationYear: m.releaseYear ?? undefined, seriesName: s.name, seriesPosition: m.position ?? undefined,

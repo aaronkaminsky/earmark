@@ -1,3 +1,5 @@
+import type { SeriesGrouping, TrackMode } from "../lib/series-groups";
+
 export interface WorkCandidate {
   provider: string;
   externalId: string;
@@ -40,8 +42,11 @@ export interface SeriesSource {
   name: string;
   /** Keyed by the ISBN passed in; ISBNs the source does not know (or, with cacheOnly, has not cached) are absent. */
   booksByIsbn(isbns: string[], opts?: CacheOpts): Promise<Map<string, IsbnBook>>;
-  /** Canonical members only — see canonicalMembers. null: the series does not exist.
-   *  undefined: only with cacheOnly, when the list is not cached. */
-  listMembers(seriesId: string, opts?: CacheOpts): Promise<SeriesMember[] | null | undefined>;
+  /** The visible members of the series' grouping (every group, nothing hidden) — see groupSeries.
+   *  null: the series does not exist. undefined: only with cacheOnly, when the list is not cached. */
+  listMembers(seriesId: string, opts?: CacheOpts & { mode?: TrackMode }): Promise<SeriesMember[] | null | undefined>;
+  /** The full grouping, hidden entries included; null and undefined as for listMembers. Optional so
+   *  that a source which only lists members still satisfies the interface. */
+  listGrouping?(seriesId: string, opts?: CacheOpts & { mode?: TrackMode }): Promise<SeriesGrouping | null | undefined>;
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
 }

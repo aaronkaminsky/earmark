@@ -1,0 +1,1 @@
+ALTER TABLE `series` ADD `track_mode` text DEFAULT 'volumes' NOT NULL;

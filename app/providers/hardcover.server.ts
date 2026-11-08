@@ -1,6 +1,7 @@
 import type { Db } from "../db/client.server";
 import { hardcoverApiToken } from "../lib/config.server";
-import { canonicalMembers } from "../lib/series-match";
+import { groupSeries, visibleMembers, type TrackMode } from "../lib/series-groups";
+import type { RawSeriesEntry } from "../lib/series-match";
 import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
 import type { CacheOpts, IsbnBook, SeriesMatch, SeriesSource } from "./types";
 
@@ -21,7 +22,8 @@ const BOOK_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w, limit
   book { id book_series { series { id name slug } } } } }`;
 const SERIES_MEMBERS = `query ($id: Int!) { series_by_pk(id: $id) { id book_series {
   position book { id title release_year release_date compilation users_count
-    contributions { contribution author { name } } } } } }`;
+    contributions { contribution author { name } }
+    book_series { position series { id name } } } } } }`;
 const SERIES_BY_SLUG = `query ($slug: String!) { series(where: { slug: { _eq: $slug } }, limit: 1) { id name slug } }`;
 const SERIES_BY_ID = `query ($id: Int!) { series_by_pk(id: $id) { id name slug } }`;
 
@@ -61,7 +63,44 @@ async function gql<T>(db: Db, query: string, variables: Record<string, unknown>,
   return (await request<T>(db, query, variables, ttlSeconds, false))!;
 }
 
+type GqlSeriesBook = {
+  id: number; title: string; release_year: number | null; release_date: string | null;
+  compilation: boolean | null; users_count: number | null;
+  contributions: { contribution: string | null; author: { name: string } | null }[] | null;
+  book_series: { position: number | null; series: { id: number; name: string } | null }[] | null;
+};
+type GqlSeriesMembers = { book_series: { position: number | null; book: GqlSeriesBook | null }[] | null };
+
+/** Maps a SERIES_MEMBERS response to raw entries; null when the series doesn't exist. */
+export function parseSeriesEntries(seriesId: string, data: { series_by_pk: unknown }): RawSeriesEntry[] | null {
+  const series = data.series_by_pk as GqlSeriesMembers | null;
+  if (!series) return null;
+  return (series.book_series ?? []).flatMap((bs) => !bs.book ? [] : [{
+    position: bs.position,
+    book: {
+      id: bs.book.id, title: bs.book.title, releaseYear: bs.book.release_year, releaseDate: bs.book.release_date,
+      compilation: !!bs.book.compilation, usersCount: bs.book.users_count ?? 0,
+      // contributions also lists translators and illustrators; only authors identify the book.
+      authors: (bs.book.contributions ?? [])
+        .filter((c) => c.contribution == null || c.contribution === "Author")
+        .map((c) => c.author?.name).filter((n): n is string => !!n),
+      memberships: (bs.book.book_series ?? []).flatMap((m) => !m.series || String(m.series.id) === seriesId ? [] : [{
+        seriesId: String(m.series.id), name: m.series.name, position: m.position,
+      }]),
+    },
+  }]);
+}
+
 export function hardcoverSeriesSource(db: Db): SeriesSource {
+  async function listGrouping(seriesId: string, opts: CacheOpts & { mode?: TrackMode } = {}) {
+    if (!Number.isInteger(Number(seriesId))) return null;
+    const data = await request<{ series_by_pk: unknown }>(
+      db, SERIES_MEMBERS, { id: Number(seriesId) }, DAY_S, !!opts.cacheOnly);
+    if (data === undefined) return undefined;
+    const entries = parseSeriesEntries(seriesId, data);
+    return entries === null ? null : groupSeries(seriesId, entries, opts.mode ?? "volumes");
+  }
+
   return {
     name: PROVIDER,
 
@@ -79,27 +118,11 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
       return out;
     },
 
-    async listMembers(seriesId, opts: CacheOpts = {}) {
-      if (!Number.isInteger(Number(seriesId))) return null;
-      const data = await request<{ series_by_pk: { book_series: {
-        position: number | null;
-        book: { id: number; title: string; release_year: number | null; release_date: string | null;
-          compilation: boolean | null; users_count: number | null;
-          contributions: { contribution: string | null; author: { name: string } | null }[] | null } | null;
-      }[] | null } | null }>(db, SERIES_MEMBERS, { id: Number(seriesId) }, DAY_S, !!opts.cacheOnly);
-      if (data === undefined) return undefined;
-      if (!data.series_by_pk) return null;
-      return canonicalMembers((data.series_by_pk.book_series ?? []).flatMap((bs) => !bs.book ? [] : [{
-        position: bs.position,
-        book: {
-          id: bs.book.id, title: bs.book.title, releaseYear: bs.book.release_year, releaseDate: bs.book.release_date,
-          compilation: !!bs.book.compilation, usersCount: bs.book.users_count ?? 0,
-          // contributions also lists translators and illustrators; only authors identify the book.
-          authors: (bs.book.contributions ?? [])
-            .filter((c) => c.contribution == null || c.contribution === "Author")
-            .map((c) => c.author?.name).filter((n): n is string => !!n),
-        },
-      }]));
+    listGrouping,
+
+    async listMembers(seriesId, opts = {}) {
+      const grouping = await listGrouping(seriesId, opts);
+      return grouping ? visibleMembers(grouping) : grouping;
     },
 
     async findSeries(ref) {

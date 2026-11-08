@@ -1,5 +1,7 @@
 import { Form, Link } from "react-router";
-import type { Comparison, CompareRow, LibraryWork } from "../lib/series-compare";
+import type { CompareRow, LibraryWork } from "../lib/series-compare";
+import type { GroupedMember } from "../lib/series-groups";
+import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -70,17 +72,33 @@ function WorkControls({ work }: { work: LibraryWork }) {
   );
 }
 
+/** Sources type their members as SeriesMember, but a grouped comparison's carry the group fields. */
+function isGrouped(m: SeriesMember): m is GroupedMember {
+  return "group" in m && "tags" in m;
+}
+
+/**
+ * A row moved into Other from hidden or tag-only: its member isn't a visible entry of the list, so
+ * member-bound actions (Link, Use N) don't apply.
+ */
+function isRescued(row: CompareRow): boolean {
+  const m = row.member;
+  return isGrouped(m) && m.rescued === true;
+}
+
 function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
+  const rescued = isRescued(row);
   switch (row.kind) {
-    case "owned":
+    case "owned": {
+      const differs = row.positionDiffers && !rescued;
       return (
         <>
           <td className="py-2">✓ <WorkLabel work={row.work} />
-            {row.positionDiffers ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">position {row.work.position ?? "—"} → {row.member.position}</span> : null}
+            {differs ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">position {row.work.position ?? "—"} → {row.member.position}</span> : null}
           </td>
           <td className="py-2">
             <div className="flex flex-wrap items-center gap-2">
-              {row.positionDiffers ? (
+              {differs ? (
                 <Form method="post" preventScrollReset>
                   <input type="hidden" name="intent" value="compare_position" />
                   <input type="hidden" name="workId" value={row.work.workId} />
@@ -94,18 +112,21 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
           </td>
         </>
       );
+    }
     case "assumed":
       return (
         <>
           <td className="py-2">⚠ <WorkLabel work={row.work} /> <span className="text-xs text-gray-500 dark:text-gray-400">(matched by {row.via})</span></td>
           <td className="py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Form method="post" preventScrollReset>
-                <input type="hidden" name="intent" value="compare_link" />
-                <input type="hidden" name="workId" value={row.work.workId} />
-                <input type="hidden" name="bookId" value={row.member.externalId} />
-                <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
-              </Form>
+              {rescued ? null : (
+                <Form method="post" preventScrollReset>
+                  <input type="hidden" name="intent" value="compare_link" />
+                  <input type="hidden" name="workId" value={row.work.workId} />
+                  <input type="hidden" name="bookId" value={row.member.externalId} />
+                  <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
+                </Form>
+              )}
               <WorkControls work={row.work} />
             </div>
           </td>
@@ -159,7 +180,9 @@ function PairForm({ work, pairable }: { work: LibraryWork; pairable: SeriesMembe
       <input type="hidden" name="intent" value="compare_pair" />
       <input type="hidden" name="workId" value={work.workId} />
       <Select name="bookId" aria-label={`Hardcover book that ${work.title} is`}>
-        {pairable.map((m) => <option key={m.externalId} value={m.externalId}>{m.position ?? "—"} · {m.title}</option>)}
+        {pairable.map((m) => (
+          <option key={m.externalId} value={m.externalId}>{m.position ?? (isGrouped(m) ? m.groupPosition : null) ?? "—"} · {m.title}</option>
+        ))}
       </Select>
       <Button type="submit" variant="secondary" size="sm" aria-label={`Pair ${work.title}`}>Same as</Button>
     </Form>
@@ -189,10 +212,22 @@ function WorkList({ title, works, pairable, inList }: {
   );
 }
 
-export function SeriesComparison({ compare, followed }: { compare: Comparison; followed: boolean }) {
-  const pairable = compare.rows.filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
+function Tag({ children }: { children: string }) {
   return (
-    <section className="mb-6" aria-label="Compared with Hardcover">
+    <span className="ml-2 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+      {children}
+    </span>
+  );
+}
+
+function GroupTable({ group, followed }: { group: GroupedRows; followed: boolean }) {
+  const heading = groupLabel(group);
+  return (
+    <div className="mb-4">
+      <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
+        {heading}{" "}
+        <span className="text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400">{group.read}/{group.total}</span>
+      </h3>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -204,18 +239,39 @@ export function SeriesComparison({ compare, followed }: { compare: Comparison; f
             </tr>
           </thead>
           <tbody>
-            {compare.rows.map((row) => (
-              <tr key={row.member.externalId} className="border-t border-gray-100 align-top dark:border-gray-800">
-                <td className="py-2 text-gray-500 dark:text-gray-400">{row.member.position ?? ""}</td>
-                <td className="py-2">{row.member.title}</td>
-                <RowCells row={row} followed={followed} />
-              </tr>
-            ))}
+            {group.rows.map((row) => {
+              const m = isGrouped(row.member) ? row.member : null;
+              return (
+                <tr key={row.member.externalId} className="border-t border-gray-100 align-top dark:border-gray-800">
+                  <td className="py-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
+                  <td className="py-2">{row.member.title}{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}</td>
+                  <RowCells row={row} followed={followed} />
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+export function SeriesComparison({ compare, followed }: { compare: GroupedComparison; followed: boolean }) {
+  const pairable = compare.groups.flatMap((g) => g.rows)
+    .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
+  return (
+    <section className="mb-6" aria-label="Compared with Hardcover">
+      {compare.groups.map((g) => <GroupTable key={`${g.kind}:${g.name ?? ""}`} group={g} followed={followed} />)}
       <WorkList title="Not in Hardcover's list" works={compare.extras} pairable={pairable} inList={false} />
       <WorkList title="In Hardcover's list, not a numbered entry" works={compare.inList} pairable={pairable} inList />
+      {compare.hidden.length ? (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {compare.hidden.length} hidden</summary>
+          <ul className="mt-2 space-y-1 text-gray-600 dark:text-gray-300">
+            {compare.hidden.map((h, i) => <li key={i}>{h.title} — {h.reason}</li>)}
+          </ul>
+        </details>
+      ) : null}
     </section>
   );
 }

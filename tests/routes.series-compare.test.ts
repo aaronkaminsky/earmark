@@ -74,8 +74,9 @@ test("the loader reads only the cache: an unlisted series offers Load, and compa
   const res = await act(id, { intent: "compare_load" });
   expect(res.status).toBe(302);
   const p = await load(id);
-  expect(p.compare.rows).toHaveLength(4);
-  expect(p.compare.rows.map((r: any) => r.kind)).toEqual(["assumed", "missing", "missing", "missing"]);
+  expect(p.compare.groups.map((g: any) => g.kind)).toEqual(["main"]);
+  expect(p.compare.groups[0].rows).toHaveLength(4);
+  expect(p.compare.groups[0].rows.map((r: any) => r.kind)).toEqual(["assumed", "missing", "missing", "missing"]);
   expect(p.compare.extras.map((w: any) => w.title)).toContain("Compare Loader Rising Deluxe");
   expect(p.compareLoadable).toBe(false);
   expect(p.compareError).toBeNull();
@@ -119,11 +120,11 @@ test("compare_dismiss needs a followed series, and the loader then shows the row
   const id = seedCompare("Compare Dismiss Followed", { follow: true });
   // the shared "Compare Dawn" work belongs to the first series that created it, so row 1's kind varies
   // with test order: compare only the dismissed row, before and after
-  const before = (await load(id)).compare.rows.map((r: any) => r.kind);
+  const before = (await load(id)).compare.groups[0].rows.map((r: any) => r.kind);
   expect(before[2]).toBe("missing");
   const res = await act(id, { intent: "compare_dismiss", bookId: "HC-CMP-3" });
   expect(res.status).toBe(302);
-  const after = (await load(id)).compare.rows.map((r: any) => r.kind);
+  const after = (await load(id)).compare.groups[0].rows.map((r: any) => r.kind);
   expect(after[2]).toBe("dismissed");
   expect(after.filter((_: string, i: number) => i !== 2)).toEqual(before.filter((_: string, i: number) => i !== 2));
 });
@@ -132,7 +133,7 @@ test("compare_pair links the Deluxe work to book 2 and the loader shows it owned
   const id = seedCompare("Compare Pair");
   const res = await act(id, { intent: "compare_pair", workId: String(deluxeId(id)), bookId: "HC-CMP-2" });
   expect(res.status).toBe(302);
-  const row2 = (await load(id)).compare.rows[1];
+  const row2 = (await load(id)).compare.groups[0].rows[1];
   expect(row2).toMatchObject({ kind: "owned", positionDiffers: true });
 });
 
@@ -140,7 +141,7 @@ test("compare_position takes Hardcover's position for the linked work", async ()
   const id = getDb().select().from(series).all().find((s) => s.name === "Compare Pair")!.id;
   const res = await act(id, { intent: "compare_position", workId: String(deluxeId(id)) });
   expect(res.status).toBe(302);
-  expect((await load(id)).compare.rows[1]).toMatchObject({ kind: "owned", positionDiffers: false });
+  expect((await load(id)).compare.groups[0].rows[1]).toMatchObject({ kind: "owned", positionDiffers: false });
 });
 
 test("compare_link refuses a book already linked to another work, with a message on the page", async () => {
@@ -166,11 +167,11 @@ test("compare_load fetches the list and redirects back without an error", async 
 test("compare_link links an assumed work, and the loader then shows it owned", async () => {
   // test 1's series: the shared Compare Dawn work is in it, assumed by title
   const id = getDb().select().from(series).all().find((s) => s.name === "Compare Loader")!.id;
-  const before = (await load(id)).compare.rows[0];
+  const before = (await load(id)).compare.groups[0].rows[0];
   expect(before).toMatchObject({ kind: "assumed", via: "title" });
   const res = await act(id, { intent: "compare_link", workId: String(before.work.workId), bookId: "HC-CMP-1" });
   expect(res.status).toBe(302);
   expect(res.headers.get("Location")).toBe(`/series/${id}`);
   expect(hardcoverLinks().filter((l) => l.value === "HC-CMP-1").map((l) => l.entityId)).toEqual([before.work.workId]);
-  expect((await load(id)).compare.rows[0]).toMatchObject({ kind: "owned", work: { workId: before.work.workId } });
+  expect((await load(id)).compare.groups[0].rows[0]).toMatchObject({ kind: "owned", work: { workId: before.work.workId } });
 });

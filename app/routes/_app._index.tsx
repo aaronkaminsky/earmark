@@ -30,7 +30,8 @@ import { getProviders, getSeriesSource } from "../providers/index.server";
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
-  maybeStartBackgroundReleaseCheck(db, getProviders(db), getSeriesSource(db));
+  const seriesSource = getSeriesSource(db);
+  maybeStartBackgroundReleaseCheck(db, getProviders(db), seriesSource);
   const url = new URL(request.url);
   const sortParam = url.searchParams.get("sort");
   const dirParam = url.searchParams.get("dir");
@@ -46,7 +47,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return {
     rows,
     widgets: {
-      nextUp: nextUpWidget(db),
+      nextUp: await nextUpWidget(db, seriesSource),
       releases: { count: newReleaseCount(db), latest: latestNewReleases(db), lastCheckedAt: lastReleaseCheckAt(db) },
       releaseCheck: releaseCheckState(db),
       backup: backupHealth(db),
@@ -123,13 +124,23 @@ export default function Library() {
           <Card>
             <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Next up</h2>
             <ul className="space-y-1.5 text-sm">
-              {widgets.nextUp.map((n) => (
-                <li key={n.workId}>
-                  <Link to={`/works/${n.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{n.title}</Link>
-                  {" — "}
+              {widgets.nextUp.map((n) => {
+                const to = n.workId != null ? `/works/${n.workId}` : `/series/${n.seriesId}`;
+                const seriesLink = (
                   <Link to={`/series/${n.seriesId}`} className="text-gray-500 hover:text-orange-600 dark:text-gray-400 dark:hover:text-orange-400">{n.seriesName}</Link>
-                </li>
-              ))}
+                );
+                return n.kind === "also" ? (
+                  <li key={`also-${n.seriesId}`} className="text-gray-500 dark:text-gray-400">
+                    <Link to={to} className="hover:text-orange-600 dark:hover:text-orange-400">{n.title}</Link>
+                    {" — "}{seriesLink} ({n.groupName})
+                  </li>
+                ) : (
+                  <li key={`main-${n.seriesId}`}>
+                    <Link to={to} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{n.title}</Link>
+                    {" — "}{seriesLink}
+                  </li>
+                );
+              })}
             </ul>
           </Card>
         ) : null}

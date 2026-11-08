@@ -1,5 +1,6 @@
 import type { SeriesMember } from "../providers/types";
 import { matchKey, stripParentheticals } from "./normalize";
+import { numberLinePosition } from "./series-groups";
 
 export type LibraryWork = {
   workId: number; title: string; author: string | null; position: number | null; status: string | null;
@@ -22,9 +23,14 @@ export type CompareRow =
 /** extras: not in Hardcover's list at all. inList: in its list, but not one of the numbered entries. */
 export type Comparison = { rows: CompareRow[]; extras: LibraryWork[]; inList: LibraryWork[] };
 
-/** Of a work's Hardcover links, the one that is a member of this list (else its first link). */
-export function inListLink(links: string[], memberIds: ReadonlySet<string>): string | null {
-  return links.find((v) => memberIds.has(v)) ?? links[0] ?? null;
+/**
+ * Of a work's Hardcover links, the one that is a visible member of this list, else a fallback
+ * (hidden or tag-only) member, else its first link.
+ */
+export function inListLink(
+  links: string[], memberIds: ReadonlySet<string>, fallbackIds: ReadonlySet<string> = new Set(),
+): string | null {
+  return links.find((v) => memberIds.has(v)) ?? links.find((v) => fallbackIds.has(v)) ?? links[0] ?? null;
 }
 
 type Via = "link" | "isbn" | "title" | "position";
@@ -46,34 +52,55 @@ function titleKeys(title: string, author: string | null): Set<string> {
  * member: by identity first (its link, else its ISBN's book), then by title to the first member in
  * canonical order, and by position only as a last resort for a work with no identity at all. A
  * work with an identity never claims a position, so a mis-positioned book cannot hide a missing one.
+ * A story pairs by position using its in-between number. fallback: members that are not shown
+ * (hidden or tag-only) but must still pair, so an owned one is never lost. Every work pairs with
+ * the visible members first (identity, title, number); only a work still unclaimed then pairs with
+ * the fallback ones (identity, then title, never number), so a link or ISBN pointing at a hidden
+ * edition cannot take a book away from its visible row. Each fallback member gets a row too, after
+ * the visible ones.
  */
-export function compareSeries(members: SeriesMember[], works: LibraryWork[], releases: ReleaseRef[]): Comparison {
-  const ordered = [...members].sort(byPositionThenTitle((x) => x.position, (x) => x.title));
-  const memberIds = new Set(ordered.map((x) => x.externalId));
+export function compareSeries(
+  members: SeriesMember[], works: LibraryWork[], releases: ReleaseRef[], fallback: SeriesMember[] = [],
+): Comparison {
+  const sort = (list: SeriesMember[]) => [...list].sort(byPositionThenTitle(numberLinePosition, (x) => x.title));
+  const visible = sort(members);
+  const visibleIds = new Set(visible.map((x) => x.externalId));
+  const hidden = sort(fallback.filter((x) => !visibleIds.has(x.externalId)));
+  const ordered = [...visible, ...hidden];
   const claims = new Map<string, { work: LibraryWork; via: Via }[]>(ordered.map((x) => [x.externalId, []]));
   const claimed = new Set<number>();
   const claim = (memberId: string, work: LibraryWork, via: Via) => {
     claims.get(memberId)!.push({ work, via });
     claimed.add(work.workId);
   };
+  const pairByIdentity = (ids: ReadonlySet<string>) => {
+    for (const work of works) {
+      if (claimed.has(work.workId)) continue;
+      const linked = work.linkedBookId && ids.has(work.linkedBookId) ? work.linkedBookId : null;
+      const byIsbn = !linked && work.isbnBookId && ids.has(work.isbnBookId) ? work.isbnBookId : null;
+      if (linked) claim(linked, work, "link");
+      else if (byIsbn) claim(byIsbn, work, "isbn");
+    }
+  };
+  const pairByTitle = (list: SeriesMember[]) => {
+    for (const work of works) {
+      if (claimed.has(work.workId)) continue;
+      const keys = titleKeys(work.title, work.author);
+      const member = list.find((x) => [...titleKeys(x.title, x.authors[0] ?? null)].some((k) => keys.has(k)));
+      if (member) claim(member.externalId, work, "title");
+    }
+  };
 
-  for (const work of works) {
-    const linked = work.linkedBookId && memberIds.has(work.linkedBookId) ? work.linkedBookId : null;
-    const byIsbn = !linked && work.isbnBookId && memberIds.has(work.isbnBookId) ? work.isbnBookId : null;
-    if (linked) claim(linked, work, "link");
-    else if (byIsbn) claim(byIsbn, work, "isbn");
-  }
-  for (const work of works) {
-    if (claimed.has(work.workId)) continue;
-    const keys = titleKeys(work.title, work.author);
-    const member = ordered.find((x) => [...titleKeys(x.title, x.authors[0] ?? null)].some((k) => keys.has(k)));
-    if (member) claim(member.externalId, work, "title");
-  }
-  for (const member of ordered) {
-    if (member.position == null || claims.get(member.externalId)!.length) continue;
-    const work = works.find((x) => !claimed.has(x.workId) && !x.linkedBookId && !x.isbnBookId && x.position === member.position);
+  pairByIdentity(visibleIds);
+  pairByTitle(visible);
+  for (const member of visible) {
+    const no = numberLinePosition(member);
+    if (no == null || claims.get(member.externalId)!.length) continue;
+    const work = works.find((x) => !claimed.has(x.workId) && !x.linkedBookId && !x.isbnBookId && x.position === no);
     if (work) claim(member.externalId, work, "position");
   }
+  pairByIdentity(new Set(hidden.map((x) => x.externalId)));
+  pairByTitle(hidden);
 
   const releaseByKey = new Map(releases.map((r) => [r.matchKey, r]));
   const rows: CompareRow[] = ordered.map((member) => {

@@ -1,0 +1,695 @@
+{
+ "series_by_pk": {
+  "id": 13036,
+  "name": "Gideon Falls",
+  "slug": "gideon-falls",
+  "book_series": [
+   {
+    "position": 3,
+    "book": {
+     "id": 773619,
+     "title": "Gideon Falls, Vol. 3: Stations of the Cross",
+     "release_year": 2019,
+     "release_date": "2019-01-01",
+     "compilation": false,
+     "users_count": 28,
+     "contributions": [
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 1177248,
+     "title": "Gideon Falls, Book Two: The Eater of All Things",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": true,
+     "users_count": 9,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1073648,
+     "title": "Gideon Falls Omnibus",
+     "release_year": 2018,
+     "release_date": "2018-10-17",
+     "compilation": true,
+     "users_count": 1,
+     "contributions": [
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jacek Drewnowski"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 683021,
+     "title": "Gideon Falls, Vol. 4: The Pentoculus",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": false,
+     "users_count": 51,
+     "contributions": [
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 449621,
+     "title": "Gideon Falls, Vol. 2: Original Sins",
+     "release_year": 2019,
+     "release_date": "2019-04-17",
+     "compilation": false,
+     "users_count": 74,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 554153,
+     "title": "The Black Barn",
+     "release_year": 2018,
+     "release_date": "2018-10-17",
+     "compilation": false,
+     "users_count": 10,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 449604,
+     "title": "Gideon Falls, Vol. 1: The Black Barn",
+     "release_year": 2018,
+     "release_date": "2018-01-01",
+     "compilation": false,
+     "users_count": 166,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344013,
+     "title": "Gideon Falls. Tom 6. Koniec",
+     "release_year": 2021,
+     "release_date": "2021-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344018,
+     "title": "Gideon Falls. Tom 1. Czarna Stodoła",
+     "release_year": 2018,
+     "release_date": "2018-10-17",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jacek Drewnowski"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344014,
+     "title": "Gideon Falls. Tom 5. Niegodziwe światy",
+     "release_year": 2020,
+     "release_date": "2020-11-25",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344017,
+     "title": "Gideon Falls. Tom 3. Droga krzyżowa",
+     "release_year": 2019,
+     "release_date": "2019-10-16",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Writer",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jacek Drewnowski"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344016,
+     "title": "Gideon Falls. Tom 4. Pentoculus",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Writer",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jacek Drewnowski"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2344019,
+     "title": "Gideon Falls. Tom 2. Grzechy pierworodne",
+     "release_year": 2019,
+     "release_date": "2019-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      },
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jacek Drewnowski"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5,
+    "book": {
+     "id": 683020,
+     "title": "Gideon Falls, Vol. 5: Wicked Worlds",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": false,
+     "users_count": 40,
+     "contributions": [
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": null,
+    "book": {
+     "id": 2020894,
+     "title": "Gideon Falls, Vol. 2: Original Sins",
+     "release_year": 2019,
+     "release_date": "2019-01-01",
+     "compilation": false,
+     "users_count": 0,
+     "contributions": [
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      },
+      {
+       "contribution": "Translator",
+       "author": {
+        "name": "Jacek Drewnowski"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": null,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 1133478,
+     "title": "Gideon Falls Book One: The Legend of the Black Barn",
+     "release_year": 2021,
+     "release_date": "2021-01-01",
+     "compilation": true,
+     "users_count": 22,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 6,
+    "book": {
+     "id": 683019,
+     "title": "Gideon Falls, Vol. 6: The End",
+     "release_year": 2021,
+     "release_date": "2021-01-01",
+     "compilation": false,
+     "users_count": 35,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Jeff Lemire"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Andrea Sorrentino"
+       }
+      },
+      {
+       "contribution": "Artist",
+       "author": {
+        "name": "Dave Stewart"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 13036,
+        "name": "Gideon Falls"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

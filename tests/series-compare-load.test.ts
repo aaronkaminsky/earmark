@@ -6,6 +6,8 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import { loadComparison } from "../app/lib/series-compare.server";
+import { allRows } from "../app/lib/series-standing";
+import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 import type { CacheOpts, SeriesMember, SeriesSource } from "../app/providers/types";
 
 const member = (pos: number, title: string): SeriesMember =>
@@ -51,7 +53,16 @@ test("cacheOnly is passed through, and uncached members give null", async () => 
   const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
   const { source, seen } = stub(undefined);
   expect(await loadComparison(db, source, id, { cacheOnly: true })).toBeNull();
-  expect(seen).toEqual([{ cacheOnly: true }]);
+  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes" }]);
+});
+
+test("the series' track mode is passed through", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
+  db.update(series).set({ trackMode: "issues" }).where(eq(series.id, id)).run();
+  const { source, seen } = stub(undefined);
+  await loadComparison(db, source, id, { cacheOnly: true });
+  expect(seen).toEqual([{ cacheOnly: true, mode: "issues" }]);
 });
 
 test("works carry their link, ISBN book and the follow's release states", async () => {
@@ -69,7 +80,7 @@ test("works carry their link, ISBN book and the follow's release states", async 
   const { source, seen } = stub([member(1, "Load One"), member(2, "Load Two"), member(3, "Load Three"), member(4, "Load Four")],
     { "9780000000401": "HB2" });
   const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
-  expect(c.rows.map((r) => [r.member.title, r.kind])).toEqual([
+  expect(allRows(c).map((r) => [r.member.title, r.kind])).toEqual([
     ["Load One", "owned"], ["Load Two", "assumed"], ["Load Three", "dismissed"], ["Load Four", "missing"],
   ]);
   expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
@@ -84,8 +95,8 @@ test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", a
   ]);
   const { source, seen } = stub([member(1, "Load One")], { "9780000000410": "HB1" });
   const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
-  expect(seen).toEqual([{ cacheOnly: true }, { cacheOnly: true }]);
-  expect(c.rows.map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
+  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes" }, { cacheOnly: true }]);
+  expect(allRows(c).map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
     ["Load One", "assumed", "isbn"],
   ]);
   expect(c.extras.map((x) => x.title)).toEqual(["Load Zed"]);
@@ -128,9 +139,86 @@ test("a release on another follow does not mark this series' member", async () =
     providerRef: "HB4x", matchKey: matchKey("Load Four", "Load Author"), state: "dismissed" }).run();
   const { source } = stub([member(1, "Load One"), member(2, "Load Two"), member(3, "Load Three"), member(4, "Load Four")]);
   const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
-  const four = c.rows.find((r) => r.member.title === "Load Four")!;
+  const four = allRows(c).find((r) => r.member.title === "Load Four")!;
   expect(four.kind).toBe("missing");
   expect(four.kind === "missing" && four.release).toBeNull();
-  const three = c.rows.find((r) => r.member.title === "Load Three")!;
+  const three = allRows(c).find((r) => r.member.title === "Load Three")!;
   expect(three.kind).toBe("dismissed");
+});
+
+test("a source with only listMembers gives a main group of the positioned members, the rest in other", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000440", pos: 1 }]);
+  const loose = { ...member(9, "Load Loose"), externalId: "HB-LOOSE", position: null };
+  // Out of order on purpose: the main group is sorted by position.
+  const { source } = stub([member(2, "Load Two"), loose, member(1, "Load One")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  expect(c.groups.map((g) => [g.kind, g.name, g.rows.map((r) => r.member.title), g.read, g.total])).toEqual([
+    ["main", null, ["Load One", "Load Two"], 1, 2],
+    ["other", null, ["Load Loose"], 0, 1],
+  ]);
+  expect(c.hidden).toEqual([]);
+  expect(c.trackMode).toBe("volumes");
+});
+
+function seedGroupSaga(db: ReturnType<typeof createTestDb>, linkTo: string | null) {
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: "my-box", title: "My Group Box", authors: ["Group Testauthor"],
+    isbns: [], seriesName: "Group Saga" });
+  upsertLibraryEntry(db, workId, { status: "want_to_read" });
+  if (linkTo) db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: linkTo }).run();
+  const id = db.select().from(series).all().find((s) => s.name === "Group Saga")!.id;
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: Number(GROUP_SERIES_ID), hardcoverName: "Group Saga",
+    hardcoverSlug: "group-saga" }).where(eq(series.id, id)).run();
+  return id;
+}
+
+test("an owned box set, hidden by the grouping, appears in other tagged box set", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-BOX");
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(c.groups.map((g) => g.kind)).toEqual(["main", "spinoff", "stories", "other"]);
+  const other = c.groups.at(-1)!;
+  expect(other.rows.map((r) => [r.member.title, r.kind, (r.member as { tags?: string[] }).tags])).toEqual([
+    ["Group Saga Box Set", "owned", ["box set"]],
+  ]);
+  expect(c.extras).toEqual([]);
+  expect(c.hidden.map((h) => h.title)).toEqual(["Grupo Ascenso"]);
+});
+
+test("positive control: the same box set unowned is in no group, and listed in hidden", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, null);
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(c.groups.map((g) => g.kind)).toEqual(["main", "spinoff", "stories"]);
+  expect(allRows(c).map((r) => r.member.title)).not.toContain("Group Saga Box Set");
+  expect(c.hidden.map((h) => [h.title, h.reason]).sort()).toEqual([["Group Saga Box Set", "box set"], ["Grupo Ascenso", "other edition"]]);
+  expect(c.extras.map((x) => x.title)).toEqual(["My Group Box"]);
+});
+
+test("a work linked to an anthology that is only a tag appears in other, tagged anthology", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-MIX");
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(c.groups.at(-1)!.rows.map((r) => [r.member.title, r.kind, (r.member as { tags?: string[] }).tags])).toEqual([
+    ["Mixed Tales", "owned", ["anthology"]],
+  ]);
+});
+
+test("a work with two links, a hidden edition's first, is owned on the visible row", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-2-ES");
+  const workId = db.select().from(externalId).all().find((x) => x.value === "HC-GRP-2-ES")!.entityId;
+  db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: "HC-GRP-2" }).run();
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(allRows(c).find((r) => r.member.title === "Group Rising")).toMatchObject({ kind: "owned", work: { workId } });
+  expect(allRows(c).map((r) => r.member.title)).not.toContain("Grupo Ascenso");
+  expect(c.hidden.map((h) => h.title)).toContain("Grupo Ascenso");
+});
+
+test("positive control: with only the hidden edition's link, the work is rescued into other", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-2-ES");
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(allRows(c).find((r) => r.member.title === "Group Rising")!.kind).toBe("missing");
+  expect(c.groups.at(-1)!.rows.map((r) => [r.member.title, r.kind])).toEqual([["Grupo Ascenso", "owned"]]);
 });

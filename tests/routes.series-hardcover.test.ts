@@ -1,10 +1,13 @@
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
 import { series } from "../app/db/schema";
-import { ingestCandidate } from "../app/lib/catalog.server";
-import { CANON_ISBN } from "../app/providers/fixture.server";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { CANON_ISBN, GROUP_ISBN } from "../app/providers/fixture.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -95,6 +98,80 @@ test("hardcover_match clears a previous match before resolving", async () => {
   expect(row(id)).toMatchObject({
     hardcoverStatus: "unmatched", hardcoverSeriesId: null, hardcoverName: null, hardcoverSlug: null,
   });
+});
+
+test("set_track_mode sets the series' track mode and redirects back", async () => {
+  const id = seedSeries("Track Saga", "9780000000208");
+  expect(row(id).trackMode).toBe("volumes");
+  const res = await act(id, { intent: "set_track_mode", mode: "issues" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  expect(row(id).trackMode).toBe("issues");
+});
+
+test("set_track_mode changes only its own series; an unknown series is a 404", async () => {
+  const id = seedSeries("Own Track Saga", "9780000000211");
+  const other = seedSeries("Bystander Track Saga", "9780000000212");
+  await act(id, { intent: "set_track_mode", mode: "issues" });
+  expect(row(id).trackMode).toBe("issues");
+  expect(row(other).trackMode).toBe("volumes");
+  await expect(act(987654, { intent: "set_track_mode", mode: "issues" })).rejects.toMatchObject({ status: 404 });
+});
+
+test("set_track_mode with an unknown mode is a 400 and changes nothing", async () => {
+  const id = seedSeries("Bogus Track Saga", "9780000000209");
+  expect(row(id).trackMode).toBe("volumes");
+  await expect(act(id, { intent: "set_track_mode", mode: "bogus" })).rejects.toMatchObject({ status: 400 });
+  expect(row(id).trackMode).toBe("volumes");
+});
+
+async function renderPage(id: number): Promise<string> {
+  const route = await import("../app/routes/_app.series_.$id");
+  const data = await load(id);
+  const Stub = createRoutesStub([{ id: "series", path: "/series/:id", Component: route.default as any, loader: () => data }]);
+  return renderToStaticMarkup(createElement(Stub, {
+    initialEntries: [`/series/${id}`], hydrationData: { loaderData: { series: data } },
+  }));
+}
+
+const CARD_NEXT_UP = '<strong class="font-semibold">Next up:</strong>';
+
+test("with a Hardcover comparison loaded, the card's library-only Next up line gives way to the grouped one", async () => {
+  ingestCandidate(getDb(), { provider: "t", externalId: "group-1", title: "Group Dawn", authors: ["Group Testauthor"],
+    isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1 });
+  const id = getDb().select().from(series).all().find((s) => s.name === "Group Saga")!.id;
+  await act(id, { intent: "hardcover_match" });
+  await act(id, { intent: "compare_load" });
+  const html = await renderPage(id);
+  expect(html).toContain("Last read:");
+  expect(html).toContain('aria-label="Compared with Hardcover"');
+  // React separates the literal text and the title with a comment in static markup.
+  expect(html).toMatch(/<p>Next up: (<!-- -->)?Group \w+<\/p>/);
+  expect(html).not.toContain(CARD_NEXT_UP);
+});
+
+test("with the main series all read, the page names the next unread book in another group", async () => {
+  const db = getDb();
+  const dawn = ingestCandidate(db, { provider: "t", externalId: "group-1", title: "Group Dawn", authors: ["Group Testauthor"],
+    isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1 }).workId;
+  const rising = ingestCandidate(db, { provider: "t", externalId: "group-2", title: "Group Rising", authors: ["Group Testauthor"],
+    isbns: [], seriesName: "Group Saga", seriesPosition: 2 }).workId;
+  upsertLibraryEntry(db, dawn, { status: "read" });
+  upsertLibraryEntry(db, rising, { status: "read" });
+  const id = db.select().from(series).all().find((s) => s.name === "Group Saga")!.id;
+  await act(id, { intent: "hardcover_match" });
+  await act(id, { intent: "compare_load" });
+  // React separates literal text and expressions with comments in static markup.
+  const html = (await renderPage(id)).replaceAll("<!-- -->", "");
+  expect(html).toContain("<p>Main series done; also unread: Group Side One (Spinoff: Group Side Stories)</p>");
+  expect(html).not.toMatch(/<p>Next up: /);
+});
+
+test("with no comparison (an unmatched series), the card keeps its Next up line", async () => {
+  const id = seedSeries("Unmatched Card Saga", "9780000000210");
+  const html = await renderPage(id);
+  expect(html).toContain("Last read:");
+  expect(html).toContain(CARD_NEXT_UP);
 });
 
 test("a Hardcover intent on an unknown series is a 404", async () => {

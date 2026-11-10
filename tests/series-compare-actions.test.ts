@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { consumptionEvent, externalId, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
+import { collectionContent, consumptionEvent, externalId, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import {
   addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember, loadComparison,
+  saveCollectionContents,
 } from "../app/lib/series-compare.server";
 import { allRows } from "../app/lib/series-standing";
 import type { SeriesMember, SeriesSource } from "../app/providers/types";
@@ -223,4 +224,82 @@ test("a work with two links into this list: the page row and Use X pick the same
   await applyMemberPosition(db, source, id, merged);
   expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, merged))).get()!.position)
     .toBe(shown.member.position);
+});
+
+const stored = (db: Db) => db.select().from(collectionContent).all().map((r) => r.hardcoverBookId).sort();
+
+test("saveCollectionContents stores the ticks and loadComparison shows them contained", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const one = workIdOf(db, "Act One");
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  const rows = allRows((await loadComparison(db, source, id, { cacheOnly: false }))!);
+  const hb2 = rows.find((r) => r.member.externalId === "HB2")!;
+  expect(hb2.kind).toBe("contained");
+  expect(hb2.kind === "contained" && hb2.collection.workId).toBe(one);
+  expect(rows.find((r) => r.member.externalId === "HB3")!.kind).toBe("missing");
+});
+
+test("saving replaces this series' ticks but keeps ticks for books outside its list", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const one = workIdOf(db, "Act One");
+  db.insert(collectionContent).values({ collectionWorkId: one, hardcoverBookId: "HB-OTHER", createdAt: "2026-01-01" }).run();
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  expect(stored(db)).toEqual(["HB-OTHER", "HB2"]);
+  await saveCollectionContents(db, source, id, one, ["HB3"]);
+  expect(stored(db)).toEqual(["HB-OTHER", "HB3"]);
+  await saveCollectionContents(db, source, id, one, []);
+  expect(stored(db)).toEqual(["HB-OTHER"]);
+});
+
+test("saving marks the newly ticked members' pending releases added and leaves others", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  setSeriesFollowStatus(db, id, "active");
+  const f = getSeriesFollow(db, id)!;
+  const rel = (title: string, state: "new" | "seen" | "dismissed") =>
+    db.insert(release).values({ followId: f.id, title, provider: "hardcover", providerRef: title,
+      matchKey: matchKey(title, "Act Author"), state }).run();
+  rel("Act Two", "new");
+  rel("Act Three", "new");
+  const states = () => Object.fromEntries(db.select().from(release).all().map((r) => [r.title, r.state]));
+  const one = workIdOf(db, "Act One");
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  expect(states()).toEqual({ "Act Two": "added", "Act Three": "new" });
+  db.update(release).set({ state: "dismissed" }).where(eq(release.title, "Act Three")).run();
+  await saveCollectionContents(db, source, id, one, ["HB2", "HB3"]);
+  expect(states()).toEqual({ "Act Two": "added", "Act Three": "dismissed" });
+  // positive control: a seen release of a newly ticked member does flip
+  db.update(release).set({ state: "seen" }).where(eq(release.title, "Act Three")).run();
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  await saveCollectionContents(db, source, id, one, ["HB2", "HB3"]);
+  expect(states()["Act Three"]).toBe("added");
+});
+
+test("an unfollowed series stores ticks and skips the inbox", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  await saveCollectionContents(db, source, id, workIdOf(db, "Act One"), ["HB2", "HB3"]);
+  expect(stored(db)).toEqual(["HB2", "HB3"]);
+  expect(db.select().from(release).all()).toEqual([]);
+});
+
+test("forged saves are rejected and store nothing", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const one = workIdOf(db, "Act One");
+  const { workId: outsider } = ingestCandidate(db, { provider: "t", externalId: "out", title: "Outsider", authors: ["X"], isbns: [] });
+  db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB1" }).run();
+  const rejected = async (p: Promise<void>) => {
+    await expect(p).rejects.toBeInstanceOf(CompareError);
+    await expect(p).rejects.toMatchObject({ userFacing: false });
+  };
+  await rejected(saveCollectionContents(db, source, id, one, ["HB99"]));
+  await rejected(saveCollectionContents(db, source, id, outsider, ["HB2"]));
+  await rejected(saveCollectionContents(db, source, id, one, ["HB1"]));
+  expect(stored(db)).toEqual([]);
+  // positive control: the same save without HB1 succeeds
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  expect(stored(db)).toEqual(["HB2"]);
 });

@@ -19,6 +19,7 @@ import {
 import type { LibraryStatus } from "../lib/import.server";
 import {
   CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, linkWorkToMember, loadComparison,
+  saveCollectionContents,
 } from "../lib/series-compare.server";
 import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
 import type { TrackMode } from "../lib/series-groups";
@@ -273,6 +274,9 @@ export async function action({ request, params }: Route.ActionArgs) {
       } else if (intent === "compare_link" || intent === "compare_pair") {
         needWork();
         await linkWorkToMember(db, source, seriesId, workId, bookId);
+      } else if (intent === "compare_contents") {
+        needWork();
+        await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String));
       } else if (intent === "compare_position") {
         needWork();
         await applyMemberPosition(db, source, seriesId, workId);

@@ -8,7 +8,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { consumptionEvent, externalId, series, seriesWork, work } from "../app/db/schema";
+import { collectionContent, consumptionEvent, externalId, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 
@@ -162,6 +162,29 @@ test("compare_load fetches the list and redirects back without an error", async 
   const res = await act(id, { intent: "compare_load" });
   expect(res.status).toBe(302);
   expect(res.headers.get("Location")).toBe(`/series/${id}`);
+});
+
+test("compare_contents stores the ticked books and redirects; a bad workId is a 400", async () => {
+  const id = seedCompare("Compare Contents");
+  const wid = deluxeId(id);
+  const body = new URLSearchParams({ intent: "compare_contents", workId: String(wid) });
+  body.append("bookId", "HC-CMP-3");
+  body.append("bookId", "HC-CMP-4");
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const res = await (action as any)({
+    request: await authedRequest(`http://x/series/${id}`, { method: "POST", body }),
+    params: { id: String(id) },
+  });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  const rows = () => getDb().select().from(collectionContent).where(eq(collectionContent.collectionWorkId, wid)).all()
+    .map((r) => r.hardcoverBookId).sort();
+  expect(rows()).toEqual(["HC-CMP-3", "HC-CMP-4"]);
+  expect((await thrown(act(id, { intent: "compare_contents", workId: "abc" }))).status).toBe(400);
+  expect(rows()).toEqual(["HC-CMP-3", "HC-CMP-4"]);
+  // an empty list is valid and clears the ticks
+  expect((await act(id, { intent: "compare_contents", workId: String(wid) })).status).toBe(302);
+  expect(rows()).toEqual([]);
 });
 
 test("compare_link links an assumed work, and the loader then shows it owned", async () => {

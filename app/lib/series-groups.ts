@@ -3,10 +3,13 @@ import type { RawSeriesEntry } from "./series-match";
 
 export type TrackMode = "volumes" | "issues";
 export type GroupKind = "main" | "spinoff" | "stories" | "other";
-export type HiddenReason = "other edition" | "duplicate" | "few readers" | "box set" | "adaptation";
+export type HiddenReason = "other edition" | "duplicate" | "few readers" | "box set" | "adaptation" | "placeholder";
 
 /** Readers an entry needs to get its own row; a main-series representative has no minimum. */
 export const MIN_READERS = 5;
+
+/** Hardcover's "Untitled…" placeholder entries (e.g. "Untitled Hill 3 Of 3"), not real books. */
+export const PLACEHOLDER = /^untitled\b/i;
 
 /**
  * position: the main-series number (null outside the main group). groupPosition: the number shown in its group.
@@ -115,10 +118,11 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const tagged: SeriesMember[] = [];
   const placed = new Set<Entry>();
 
-  // Rule 2: box sets, and adaptations outside the whole main numbers (at one, rule 4 decides).
+  // Rule 2: placeholders, box sets, and adaptations outside the whole main numbers (at one, rule 4 decides).
   const live: Entry[] = [];
   for (const e of all) {
-    if (BOX_SET.test(e.title)) hide(e, "box set");
+    if (PLACEHOLDER.test(e.title)) hide(e, "placeholder");
+    else if (BOX_SET.test(e.title)) hide(e, "box set");
     else if (!isMainNumber(e.mainNo) && !e.anthology && !e.bySeriesAuthors && !e.compilation) hide(e, "adaptation");
     else live.push(e);
   }

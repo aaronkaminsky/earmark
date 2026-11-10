@@ -1,7 +1,7 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import {
-  consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
+  collectionContent, consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
   series, seriesWork, work, workCreator,
 } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
@@ -198,6 +198,10 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
         status: combined.status, rating: combined.rating, notes: combined.notes, statusOverridden: combined.statusOverridden,
       });
     }
+
+    db.run(sql`INSERT OR IGNORE INTO collection_content (collection_work_id, hardcover_book_id, created_at)
+      SELECT ${targetId}, hardcover_book_id, created_at FROM collection_content WHERE collection_work_id = ${sourceId}`);
+    db.delete(collectionContent).where(eq(collectionContent.collectionWorkId, sourceId)).run();
 
     db.delete(work).where(eq(work.id, sourceId)).run();
   });

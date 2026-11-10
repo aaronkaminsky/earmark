@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, release, series, seriesWork } from "../app/db/schema";
+import { collectionContent, externalId, release, series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { unlinkSeries } from "../app/lib/hardcover-link.server";
@@ -57,6 +57,17 @@ test("a matched series inserts exactly the missing canonical books, with no rece
   const r = db.select().from(release).all().find((x) => x.title === "Canon Two")!;
   expect(r).toMatchObject({ provider: "hardcover", providerRef: "HB2", origin: "sweep", state: "new", publicationDate: "1999" });
   expect(JSON.parse(r.rawData!)).toMatchObject({ provider: "hardcover", externalId: "HB2", seriesPosition: 2 });
+});
+
+test("a book ticked in a library collection is not inserted as a release; an unticked sibling is", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const box = ingestCandidate(db, { provider: "t", externalId: "Box", title: "Canon Omnibus", authors: ["Other Person"], isbns: [] }).workId;
+  db.insert(collectionContent).values({ collectionWorkId: box, hardcoverBookId: "HB-A", createdAt: "2026-01-01" }).run();
+  const { s } = source([member(1, "Canon One"), { ...member(null, "Canon A"), externalId: "HB-A" },
+    { ...member(null, "Canon B"), externalId: "HB-B" }], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual(["Canon B"]);
 });
 
 test("author search is not consulted for a matched series", async () => {

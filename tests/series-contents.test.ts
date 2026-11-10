@@ -32,8 +32,9 @@ function grouping(): SeriesGrouping {
     hidden: [], tagged: [],
   };
 }
-function compare(works: LibraryWork[], contents: Record<number, string[]> = {}, releases: ReleaseRef[] = []): GroupedComparison {
-  const g = grouping();
+function compare(
+  works: LibraryWork[], contents: Record<number, string[]> = {}, releases: ReleaseRef[] = [], g: SeriesGrouping = grouping(),
+): GroupedComparison {
   const cmp = compareSeries(visibleMembers(g), works, releases, []);
   return applyContents(groupComparison(g, cmp, "volumes"), contents);
 }
@@ -77,8 +78,10 @@ test("an owned story also in a collection keeps its row and gets an also-in tag"
 });
 
 test("two collections: the first in page order takes the story, the other becomes a tag", () => {
-  const c = w("C", "read");
+  // D is created first, so it has the lower workId and the first key, while C is first in page order.
   const d = w("D", "read");
+  const c = w("C", "read");
+  expect(d.workId).toBeLessThan(c.workId);
   const gc = compare([c, d], { [d.workId]: ["B-S2"], [c.workId]: ["B-S2"] });
   const s2 = rowOf(gc, "S2");
   expect(s2.kind === "contained" && s2.collection.workId).toBe(c.workId);
@@ -87,11 +90,15 @@ test("two collections: the first in page order takes the story, the other become
 
 test("nested rows sit directly under their collection, ordered by number", () => {
   const c = w("C", "read");
-  const gc = compare([c], { [c.workId]: ["B-S3", "B-S1"] });
-  expect(titles(gc, "stories")).toEqual(["S2", "C", "S1", "S3", "D"]);
-  expect(nestedOf(rowOf(gc, "S1"))).toBe(true);
-  expect(nestedOf(rowOf(gc, "S3"))).toBe(true);
+  // A spinoff group comes before the stories group, so P1 (number 9) is met before S1 and S3 in page order.
+  const g = grouping();
+  g.groups.splice(1, 0, { kind: "spinoff", name: "Spin", members: [gm("P1", "spinoff", 9, { groupName: "Spin" })] });
+  const gc = compare([c], { [c.workId]: ["B-S3", "B-P1", "B-S1"] }, [], g);
+  expect(titles(gc, "stories")).toEqual(["S2", "C", "S1", "S3", "P1", "D"]);
+  expect(gc.groups.map((x) => x.kind)).toEqual(["main", "stories"]);
+  for (const t of ["S1", "S3", "P1"]) expect(nestedOf(rowOf(gc, t))).toBe(true);
   expect(rowOf(gc, "S1").member).toMatchObject({ group: "stories", groupPosition: 1.5 });
+  expect(rowOf(gc, "P1").member).toMatchObject({ group: "spinoff", groupPosition: 9 });
   expect(rowOf(gc, "S2").kind).toBe("missing");
 });
 

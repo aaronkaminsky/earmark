@@ -4,6 +4,7 @@ import { compareSeries, type LibraryWork, type ReleaseRef } from "../app/lib/ser
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
+import { applyContents } from "../app/lib/series-contents";
 import { groupComparison, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
@@ -66,7 +67,7 @@ test("once the main series is all done, also names the first unread book across 
 function built(mainTitles: string[], spinoffTitles: string[] = []): SeriesGrouping {
   const gm = (title: string, group: GroupKind, n: number): GroupedMember => ({
     externalId: `B-${title}`, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
-    releaseDate: null, releaseYear: 2020, group, groupName: group === "spinoff" ? "Built Spin" : null, groupPosition: n, tags: [],
+    releaseDate: null, releaseYear: 2020, group, groupName: group === "spinoff" ? "Built Spin" : null, groupPosition: n, tags: [], compilation: false, anthology: false,
   });
   const groups: SeriesGroup[] = [
     { kind: "main" as const, name: null, members: mainTitles.map((t, i) => gm(t, "main", i + 1)) },
@@ -168,7 +169,7 @@ test("a hidden box set claimed by two works is rescued into other as a duplicate
 test("strays join an existing other group, after its visible rows", () => {
   const gm = (title: string, group: GroupKind, n: number | null): GroupedMember => ({
     externalId: `B-${title}`, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
-    releaseDate: null, releaseYear: 2020, group, groupName: null, groupPosition: n, tags: [],
+    releaseDate: null, releaseYear: 2020, group, groupName: null, groupPosition: n, tags: [], compilation: false, anthology: false,
   });
   const g: SeriesGrouping = {
     groups: [
@@ -216,4 +217,37 @@ test("an unlinked owned work at a story's in-between number pairs to it by posit
   const off = at(7);
   expect(off.groups.find((x) => x.kind === "stories")!.rows.map((r) => r.kind)).toEqual(["missing"]);
   expect(off.extras.map((x) => x.title)).toEqual(["Some Novella"]);
+});
+
+function contentsGrouping(mainTitles: string[]): SeriesGrouping {
+  const gm2 = (title: string, group: GroupKind, n: number, compilation = false): GroupedMember => ({
+    externalId: `B-${title}`, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
+    releaseDate: null, releaseYear: 2020, group, groupName: null, groupPosition: n, tags: [], compilation, anthology: false,
+  });
+  return {
+    groups: [
+      { kind: "main", name: null, members: mainTitles.map((t, i) => gm2(t, "main", i + 1)) },
+      { kind: "stories", name: null, members: [gm2("SS1", "stories", 1.5), gm2("CC", "stories", 2.5, true)] },
+    ],
+    hidden: [], tagged: [],
+  };
+}
+const linked = (title: string, status: string) => w(title, status, { linkedBookId: `B-${title}` });
+
+test("next up never names a contained story; an unread collection is named instead", () => {
+  const c = linked("CC", "want_to_read");
+  const gc = applyContents(compare(contentsGrouping(["MM1"]), [linked("MM1", "read"), c]), { [c.workId]: ["B-SS1"] });
+  expect(gc.groups.flatMap((x) => x.rows).find((r) => r.member.title === "SS1")!.kind).toBe("contained");
+  const next = seriesStanding(gc);
+  expect(next.main).toBeNull();
+  expect(next.also).toMatchObject({ title: "CC", workId: c.workId });
+});
+
+test("a contained main member that's next unread names its collection in main", () => {
+  const c = linked("CC", "want_to_read");
+  const gc = applyContents(compare(contentsGrouping(["MM1", "MM2"]), [linked("MM1", "read"), c]), { [c.workId]: ["B-MM2"] });
+  expect(gc.groups[0].rows[1].kind).toBe("contained");
+  const next = seriesStanding(gc);
+  expect(next.main).toEqual({ title: "CC", workId: c.workId });
+  expect(next.also).toBeNull();
 });

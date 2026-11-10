@@ -1,0 +1,136 @@
+import { expect, test } from "vitest";
+import { matchKey } from "../app/lib/normalize";
+import { compareSeries, type CompareRow, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
+import { visibleMembers, type GroupedMember, type GroupKind, type SeriesGrouping } from "../app/lib/series-groups";
+import { applyContents, contentsWork } from "../app/lib/series-contents";
+import { groupComparison, type GroupedComparison } from "../app/lib/series-standing";
+
+let nextId = 100;
+const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
+  workId: nextId++, title, author: "Group Testauthor", position: null, status,
+  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, ...o,
+});
+const dismissedRelease = (title: string): ReleaseRef => ({ id: 1, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
+
+const gm = (title: string, group: GroupKind, n: number, o: Partial<GroupedMember> = {}): GroupedMember => ({
+  externalId: `B-${title}`, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
+  releaseDate: null, releaseYear: 2020, group, groupName: null, groupPosition: n, tags: [],
+  compilation: false, anthology: false, ...o,
+});
+function grouping(): SeriesGrouping {
+  return {
+    groups: [
+      { kind: "main", name: null, members: [gm("M1", "main", 1), gm("M2", "main", 2)] },
+      {
+        kind: "stories", name: null,
+        members: [
+          gm("S1", "stories", 1.5), gm("S2", "stories", 2.2), gm("S3", "stories", 2.4),
+          gm("C", "stories", 2.5, { compilation: true }), gm("D", "stories", 3.5, { compilation: true }),
+        ],
+      },
+    ],
+    hidden: [], tagged: [],
+  };
+}
+function compare(works: LibraryWork[], contents: Record<number, string[]> = {}, releases: ReleaseRef[] = []): GroupedComparison {
+  const g = grouping();
+  const cmp = compareSeries(visibleMembers(g), works, releases, []);
+  return applyContents(groupComparison(g, cmp, "volumes"), contents);
+}
+const rowOf = (gc: GroupedComparison, title: string): CompareRow =>
+  gc.groups.flatMap((g) => g.rows).find((r) => r.member.title === title)!;
+const titles = (gc: GroupedComparison, kind: GroupKind) => gc.groups.find((g) => g.kind === kind)!.rows.map((r) => r.member.title);
+const tagsOf = (r: CompareRow) => (r.member as GroupedMember).tags;
+const nestedOf = (r: CompareRow) => (r.kind === "contained" ? r.nested : null);
+
+test("a ticked missing story becomes contained by the owned collection; an unticked one stays missing", () => {
+  const c = w("C", "read");
+  const gc = compare([c], { [c.workId]: ["B-S2"] });
+  const s2 = rowOf(gc, "S2");
+  expect(s2.kind).toBe("contained");
+  expect(s2.kind === "contained" && s2.collection.workId).toBe(c.workId);
+  expect(rowOf(gc, "S3").kind).toBe("missing");
+  expect(gc.contents).toEqual({ [c.workId]: ["B-S2"] });
+});
+
+test("a dismissed story that is ticked is contained, not dismissed", () => {
+  const c = w("C", "read");
+  expect(rowOf(compare([c], {}, [dismissedRelease("S1")]), "S1").kind).toBe("dismissed");
+  const gc = compare([c], { [c.workId]: ["B-S1"] }, [dismissedRelease("S1")]);
+  expect(rowOf(gc, "S1").kind).toBe("contained");
+});
+
+test("a collection not in this comparison contains nothing", () => {
+  const c = w("C", "read");
+  expect(rowOf(compare([c], { 999999: ["B-S2"] }), "S2").kind).toBe("missing");
+  expect(rowOf(compare([c], { [c.workId]: ["B-S2"] }), "S2").kind).toBe("contained");
+});
+
+test("an owned story also in a collection keeps its row and gets an also-in tag", () => {
+  const c = w("C", "read");
+  const s1 = w("S1", "read");
+  const gc = compare([c, s1], { [c.workId]: ["B-S1", "B-S2"] });
+  expect(rowOf(gc, "S1").kind).toBe("owned");
+  expect(tagsOf(rowOf(gc, "S1"))).toEqual(["also in C"]);
+  expect(rowOf(gc, "S2").kind).toBe("contained");
+  expect(tagsOf(rowOf(gc, "S2"))).toEqual([]);
+});
+
+test("two collections: the first in page order takes the story, the other becomes a tag", () => {
+  const c = w("C", "read");
+  const d = w("D", "read");
+  const gc = compare([c, d], { [d.workId]: ["B-S2"], [c.workId]: ["B-S2"] });
+  const s2 = rowOf(gc, "S2");
+  expect(s2.kind === "contained" && s2.collection.workId).toBe(c.workId);
+  expect(tagsOf(s2)).toEqual(["also in D"]);
+});
+
+test("nested rows sit directly under their collection, ordered by number", () => {
+  const c = w("C", "read");
+  const gc = compare([c], { [c.workId]: ["B-S3", "B-S1"] });
+  expect(titles(gc, "stories")).toEqual(["S2", "C", "S1", "S3", "D"]);
+  expect(nestedOf(rowOf(gc, "S1"))).toBe(true);
+  expect(nestedOf(rowOf(gc, "S3"))).toBe(true);
+  expect(rowOf(gc, "S1").member).toMatchObject({ group: "stories", groupPosition: 1.5 });
+  expect(rowOf(gc, "S2").kind).toBe("missing");
+});
+
+test("a contained main-series member stays in place, not nested", () => {
+  const c = w("C", "read");
+  const gc = compare([c], { [c.workId]: ["B-M2"] });
+  expect(rowOf(gc, "M2").kind).toBe("contained");
+  expect(nestedOf(rowOf(gc, "M2"))).toBe(false);
+  expect(titles(gc, "main")).toEqual(["M1", "M2"]);
+});
+
+test("tallies count contained rows as done only when the collection is done", () => {
+  const stories = (gc: GroupedComparison) => gc.groups.find((g) => g.kind === "stories")!;
+  const c = w("C", "read");
+  const done = stories(compare([c], { [c.workId]: ["B-S1", "B-S2"] }));
+  expect([done.read, done.total]).toEqual([3, 5]);
+  const c2 = w("C", "want_to_read");
+  const undone = stories(compare([c2], { [c2.workId]: ["B-S1", "B-S2"] }));
+  expect([undone.read, undone.total]).toEqual([0, 5]);
+});
+
+test("contentsWork: owned compilation outside main yes; main-group, missing, duplicate, and non-compilation rows no", () => {
+  const c = w("C", "read");
+  const gc = compare([c]);
+  expect(contentsWork(rowOf(gc, "C"))?.workId).toBe(c.workId);
+  expect(contentsWork(rowOf(gc, "S1"))).toBeNull();
+  // A compilation inside the main group.
+  const g = grouping();
+  g.groups[0].members.push(gm("MC", "main", 3, { compilation: true }));
+  const mc = w("MC", "read");
+  const inMain = groupComparison(g, compareSeries(visibleMembers(g), [mc], [], []), "volumes");
+  expect(rowOf(inMain, "MC").kind).toBe("owned");
+  expect(contentsWork(rowOf(inMain, "MC"))).toBeNull();
+  // Owned, but neither a compilation nor an anthology.
+  const s1Row = rowOf(compare([w("S1", "read")]), "S1");
+  expect(s1Row.kind).toBe("owned");
+  expect(contentsWork(s1Row)).toBeNull();
+  // A duplicate compilation.
+  const dup = rowOf(compare([w("C", "read", { linkedBookId: null }), w("C", "read", { linkedBookId: null })]), "C");
+  expect(dup.kind).toBe("duplicate");
+  expect(contentsWork(dup)).toBeNull();
+});

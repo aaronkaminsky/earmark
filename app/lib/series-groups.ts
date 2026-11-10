@@ -17,6 +17,7 @@ export const PLACEHOLDER = /^untitled\b/i;
  */
 export type GroupedMember = SeriesMember & {
   group: GroupKind; groupName: string | null; groupPosition: number | null; tags: string[]; rescued?: boolean;
+  compilation: boolean; anthology: boolean;
 };
 export type SeriesGroup = { kind: GroupKind; name: string | null; members: GroupedMember[] };
 /** tagged: entries shown only as a tag on another row (an anthology holding that row's story). */
@@ -240,6 +241,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     members: rows.map((r) => ({
       ...toMember(r.entry, kind === "main" ? r.groupPosition : null),
       group: kind, groupName: name, groupPosition: r.groupPosition, tags: [...new Set(r.tags)],
+      compilation: r.entry.compilation, anthology: r.entry.anthology,
     })).sort(byGroupPosition),
   });
   const groups = [

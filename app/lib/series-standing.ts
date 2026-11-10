@@ -1,4 +1,5 @@
 import type { SeriesMember } from "../providers/types";
+import type { CollectionContents } from "./series-contents";
 import type { CompareRow, Comparison, LibraryWork } from "./series-compare";
 import type { GroupedMember, GroupKind, HiddenReason, SeriesGrouping, TrackMode } from "./series-groups";
 
@@ -7,6 +8,8 @@ export type GroupedRows = { kind: GroupKind; name: string | null; rows: CompareR
 export type GroupedComparison = {
   groups: GroupedRows[]; extras: LibraryWork[]; inList: LibraryWork[];
   hidden: { title: string; reason: HiddenReason }[]; trackMode: TrackMode;
+  /** Collection workId to the Hardcover book ids it holds, as applied by applyContents. */
+  contents: CollectionContents;
 };
 export type NextUp = {
   main: { title: string; workId: number | null } | null;
@@ -19,10 +22,11 @@ const isDoneWork = (w: LibraryWork) => w.status != null && DONE.has(w.status);
 function isDone(row: CompareRow): boolean {
   if (row.kind === "owned" || row.kind === "assumed") return isDoneWork(row.work);
   if (row.kind === "duplicate") return row.works.some(isDoneWork);
+  if (row.kind === "contained") return isDoneWork(row.collection);
   return false;
 }
 
-function tally(kind: GroupKind, name: string | null, rows: CompareRow[]): GroupedRows {
+export function tally(kind: GroupKind, name: string | null, rows: CompareRow[]): GroupedRows {
   const counted = rows.filter((r) => r.kind !== "dismissed");
   return { kind, name, rows, read: counted.filter(isDone).length, total: counted.length };
 }
@@ -45,7 +49,8 @@ export function groupComparison(grouping: SeriesGrouping, cmp: Comparison, track
     return row && (row.kind === "owned" || row.kind === "assumed" || row.kind === "duplicate") ? row : null;
   };
   const asOther = (m: SeriesMember, tag: string): GroupedMember =>
-    ({ ...m, position: null, group: "other", groupName: null, groupPosition: null, tags: [tag], rescued: true });
+    ({ ...m, position: null, group: "other", groupName: null, groupPosition: null, tags: [tag], rescued: true,
+      compilation: false, anthology: tag === "anthology" });
 
   const strays: CompareRow[] = [];
   const hidden: GroupedComparison["hidden"] = [];
@@ -74,11 +79,12 @@ export function groupComparison(grouping: SeriesGrouping, cmp: Comparison, track
   }
   return {
     groups: groups.map((g) => tally(g.kind, g.name, g.rows)),
-    extras: cmp.extras, inList: cmp.inList, hidden, trackMode,
+    extras: cmp.extras, inList: cmp.inList, hidden, trackMode, contents: {},
   };
 }
 
 function ref(row: CompareRow): { title: string; workId: number | null } {
+  if (row.kind === "contained") return { title: row.collection.title, workId: row.collection.workId };
   const workId = row.kind === "owned" || row.kind === "assumed" ? row.work.workId
     : row.kind === "duplicate" ? row.works[0].workId : null;
   return { title: row.member.title, workId };

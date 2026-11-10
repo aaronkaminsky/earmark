@@ -80,7 +80,7 @@ export async function loadComparison(
 function ungrouped(members: SeriesMember[] | null | undefined): SeriesGrouping | null | undefined {
   if (!members) return members;
   const as = (group: GroupKind) => (m: SeriesMember): GroupedMember =>
-    ({ ...m, group, groupName: null, groupPosition: m.position, tags: [] });
+    ({ ...m, group, groupName: null, groupPosition: m.position, tags: [], compilation: false, anthology: false });
   const main = members.filter((m) => m.position != null).map(as("main"))
     .sort((a, b) => a.position! - b.position! || a.title.localeCompare(b.title));
   const other = members.filter((m) => m.position == null).map(as("other"))

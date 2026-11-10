@@ -113,6 +113,13 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
         </>
       );
     }
+    case "contained":
+      return (
+        <>
+          <td className="py-2">✓ in <WorkLabel work={row.collection} /></td>
+          <td className="py-2" />
+        </>
+      );
     case "assumed":
       return (
         <>

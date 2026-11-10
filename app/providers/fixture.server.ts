@@ -107,8 +107,29 @@ const groupEntries: RawSeriesEntry[] = [
 ].map((x, i) => rawEntry({ authors: [GROUP_AUTHOR], releaseYear: 2015 + i, ...x }));
 const groupMatch = { externalId: GROUP_SERIES_ID, name: "Group Saga", slug: GROUP_SLUG };
 
-const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries]]);
-const seriesMatches = [canonMatch, compareMatch, groupMatch];
+// Reserved for e2e/series-contents.spec.ts: a main series, three short stories, a collection
+// (Tales Collected, the imported book) that can contain some of them, and a placeholder entry.
+export const TALES_ISBN = "9780000000349";
+export const TALES_SERIES_ID = "9005";
+export const TALES_SLUG = "tales-saga";
+const TALES_AUTHOR = "Tales Testauthor";
+const talesCollected: WorkCandidate = {
+  provider: "fixture", externalId: "F-TL1", title: "Tales Collected", authors: [TALES_AUTHOR],
+  isbns: [TALES_ISBN], seriesName: "Tales Saga", seriesPosition: 2.5,
+};
+const talesEntries: RawSeriesEntry[] = [
+  { id: "HC-TLS-1", title: "Tales One", position: 1, usersCount: 100 },
+  { id: "HC-TLS-2", title: "Tales Two", position: 2, usersCount: 90 },
+  { id: "HC-TLS-A", title: "Tale Alpha", position: 1.5, usersCount: 40 },
+  { id: "HC-TLS-B", title: "Tale Beta", position: 1.7, usersCount: 35 },
+  { id: "HC-TLS-G", title: "Tale Gamma", position: 2.2, usersCount: 30 },
+  { id: "HC-TLS-COL", title: "Tales Collected", position: 2.5, usersCount: 50, compilation: true },
+  { id: "HC-TLS-UNT", title: "Untitled", position: 3, usersCount: 14 },
+].map((x, i) => rawEntry({ authors: [TALES_AUTHOR], releaseYear: 2015 + i, ...x }));
+const talesMatch = { externalId: TALES_SERIES_ID, name: "Tales Saga", slug: TALES_SLUG };
+
+const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries]]);
+const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch];
 
 // Reserved for e2e/library-maintenance.spec.ts: three standalone books with distinct titles, so the
 // import makes three works the spec then removes and merges.
@@ -145,12 +166,14 @@ export function fixtureProvider(): MetadataProvider {
       const compareHit = [compareBookOne, compareExtra].find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (compareHit) return [compareHit];
       if (title?.toLowerCase() === groupBookOne.title.toLowerCase()) return [groupBookOne];
+      if (title?.toLowerCase() === talesCollected.title.toLowerCase()) return [talesCollected];
       return [];
     },
     async lookupByIsbn(isbn) {
       if (isbn === CANON_ISBN) return canonBookOne;
       if (isbn === COMPARE_ISBN) return compareBookOne;
       if (isbn === GROUP_ISBN) return groupBookOne;
+      if (isbn === TALES_ISBN) return talesCollected;
       if (isbn === COMPARE_EXTRA_ISBN) return compareExtra;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
     },
@@ -176,6 +199,7 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(CANON_ISBN)) found.set(CANON_ISBN, { bookId: "HC-CANON-1", series: [canonMatch] });
       if (isbns.includes(COMPARE_ISBN)) found.set(COMPARE_ISBN, { bookId: "HC-CMP-1", series: [compareMatch] });
       if (isbns.includes(GROUP_ISBN)) found.set(GROUP_ISBN, { bookId: "HC-GRP-1", series: [groupMatch] });
+      if (isbns.includes(TALES_ISBN)) found.set(TALES_ISBN, { bookId: "HC-TLS-COL", series: [talesMatch] });
       return found;
     },
     listGrouping,

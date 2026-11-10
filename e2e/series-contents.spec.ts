@@ -1,0 +1,52 @@
+import { expect, test } from "@playwright/test";
+
+// Reserved fixture series (app/providers/fixture.server.ts): Tales Saga, a main series, three short
+// stories, a collection (Tales Collected, imported here) and an "Untitled" placeholder.
+const jsonl = '{"title":"Tales Collected / Tales Testauthor.","authors":["Testauthor, Tales."],"isbns":["9780000000349"],"series":["Tales Saga ; bk. 2.5."]}';
+
+test("Contents: tick stories a collection holds, and they nest under it", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  await page.goto("/import");
+  await page.fill('textarea[name="jsonl"]', jsonl);
+  await page.click("text=Stage import");
+  await page.waitForURL(/\/import\/\d+/);
+  const batchId = page.url().match(/\/import\/(\d+)/)![1];
+  await page.goBack();
+  await page.locator("tr", { has: page.locator(`a[href="/import/${batchId}"]`) }).getByRole("button", { name: "Process" }).click();
+  await page.waitForURL(/\/import\/\d+/);
+
+  await page.goto("/?q=tales");
+  await page.click("table >> text=Tales Saga");
+  await page.waitForURL(/\/series\/\d+/);
+  await page.getByRole("button", { name: "Match now" }).click();
+  await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
+
+  const table = page.getByRole("region", { name: "Compared with Hardcover" });
+  const hidden = table.locator("details", { hasText: "Show 1 hidden" });
+  await hidden.locator("summary").click();
+  await expect(hidden).toContainText("Untitled — placeholder");
+
+  const stories = table.locator("div.mb-4", { has: page.getByRole("heading", { name: /Short stories & novellas/ }) });
+  await expect(stories.getByRole("heading")).toContainText("1/4");
+  // The checklist lists story titles inside the collection's row, so find a row by its Hardcover title cell.
+  const row = (title: string) => stories.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
+  await expect(row("Tale Gamma")).toContainText("missing");
+  const collected = row("Tales Collected");
+  await expect(collected.locator("summary").first()).toHaveText("Contents… (0)");
+
+  await collected.locator("summary").first().click();
+  await collected.getByLabel(/Tale Gamma/).check();
+  await collected.getByLabel(/Tale Alpha/).check();
+  await collected.getByRole("button", { name: "Save contents" }).click();
+
+  await expect(collected.locator("summary").first()).toHaveText("Contents… (2)");
+  await expect(stories.locator("tbody > tr").locator("td:nth-child(2)")).toHaveText([/^Tale Beta/, /^Tales Collected/, /^Tale Alpha/, /^Tale Gamma/]);
+  await expect(row("Tale Alpha")).toContainText("in Tales Collected");
+  await expect(row("Tale Gamma")).toContainText("in Tales Collected");
+  await expect(row("Tale Beta")).toContainText("missing");
+  await expect(stories.getByRole("heading")).toContainText("3/4");
+});

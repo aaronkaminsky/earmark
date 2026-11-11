@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
-import { creator, series, seriesWork, follow, followSuppression, release, work, workCreator, seriesMergeUndo } from "../app/db/schema";
+import { collectionStory, seriesMemberShown, creator, series, seriesWork, follow, followSuppression, release, work, workCreator, seriesMergeUndo } from "../app/db/schema";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { suppressSeriesSuggestion } from "../app/lib/follows.server";
 import {
@@ -1049,4 +1049,20 @@ test("addWorksToSeries writes nothing when one id is not a real work", () => {
   expect(() => addWorksToSeries(db, seriesId, [good.id, 999999])).toThrow();
 
   expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, seriesId)).all()).toHaveLength(0);
+});
+
+test("mergeSeries moves typed stories and put-back members to the target", () => {
+  const db = createTestDb();
+  const src = createSeries(db, { name: "Source Saga", mediaType: "book" }).seriesId;
+  const tgt = createSeries(db, { name: "Target Saga", mediaType: "book" }).seriesId;
+  const w = ingestCandidate(db, { provider: "t", externalId: "w", title: "Box", authors: ["X"], isbns: [] }).workId;
+  db.insert(collectionStory).values({ collectionWorkId: w, seriesId: src, title: "Typed", position: 1, createdAt: "2026-01-01" }).run();
+  for (const id of ["1", "2"]) db.insert(seriesMemberShown).values({ seriesId: src, hardcoverBookId: id, createdAt: "2026-01-01" }).run();
+  db.insert(seriesMemberShown).values({ seriesId: tgt, hardcoverBookId: "2", createdAt: "2026-01-02" }).run();
+  mergeSeries(db, tgt, src);
+  const stories = db.select().from(collectionStory).all();
+  expect(stories).toHaveLength(1);
+  expect(stories[0]).toMatchObject({ seriesId: tgt, title: "Typed" });
+  const shown = db.select().from(seriesMemberShown).all();
+  expect(shown.map((r) => [r.seriesId, r.hardcoverBookId]).sort()).toEqual([[tgt, "1"], [tgt, "2"]]);
 });

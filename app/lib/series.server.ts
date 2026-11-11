@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { normalizeSeriesName } from "./normalize";
@@ -134,6 +134,12 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       deletedFollowLastCheckedAt,
       movedReleaseIds: movedReleaseIds.length ? JSON.stringify(movedReleaseIds) : null,
     }).run();
+
+    // Undoing the merge does not move typed stories or put-back members back (same as followSuppression).
+    db.run(sql`UPDATE collection_story SET series_id = ${targetId} WHERE series_id = ${sourceId}`);
+    db.run(sql`INSERT OR IGNORE INTO series_member_shown (series_id, hardcover_book_id, created_at)
+      SELECT ${targetId}, hardcover_book_id, created_at FROM series_member_shown WHERE series_id = ${sourceId}`);
+    db.run(sql`DELETE FROM series_member_shown WHERE series_id = ${sourceId}`);
 
     db.delete(series).where(eq(series.id, sourceId)).run();
   });

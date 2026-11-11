@@ -65,6 +65,21 @@ export const collectionContent = sqliteTable("collection_content", {
   createdAt: text("created_at").notNull(),
 }, (t) => [primaryKey({ columns: [t.collectionWorkId, t.hardcoverBookId] })]);
 
+export const collectionStory = sqliteTable("collection_story", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  collectionWorkId: integer("collection_work_id").notNull().references(() => work.id, { onDelete: "cascade" }),
+  seriesId: integer("series_id").notNull().references(() => series.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  position: real("position"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const seriesMemberShown = sqliteTable("series_member_shown", {
+  seriesId: integer("series_id").notNull().references(() => series.id, { onDelete: "cascade" }),
+  hardcoverBookId: text("hardcover_book_id").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (t) => [primaryKey({ columns: [t.seriesId, t.hardcoverBookId] })]);
+
 export const seriesMergeUndo = sqliteTable("series_merge_undo", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   sourceName: text("source_name").notNull(),

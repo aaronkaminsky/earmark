@@ -8,7 +8,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { collectionContent, consumptionEvent, externalId, series, seriesWork, work } from "../app/db/schema";
+import { collectionContent, collectionStory, consumptionEvent, externalId, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 
@@ -197,4 +197,92 @@ test("compare_link links an assumed work, and the loader then shows it owned", a
   expect(res.headers.get("Location")).toBe(`/series/${id}`);
   expect(hardcoverLinks().filter((l) => l.value === "HC-CMP-1").map((l) => l.entityId)).toEqual([before.work.workId]);
   expect((await load(id)).compare.groups[0].rows[0]).toMatchObject({ kind: "owned", work: { workId: before.work.workId } });
+});
+
+function seedGroup(name: string): number {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: `${name}-1`, title: `${name} Dawn`, authors: ["Group Testauthor"],
+    isbns: [], seriesName: name, seriesPosition: 1 });
+  const id = db.select().from(series).all().find((s) => s.name === name)!.id;
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: 9003, hardcoverName: "Group Saga", hardcoverSlug: "group-saga" })
+    .where(eq(series.id, id)).run();
+  return id;
+}
+
+const shownIds = (id: number) => getDb().select().from(seriesMemberShown).where(eq(seriesMemberShown.seriesId, id)).all()
+  .map((r) => r.hardcoverBookId);
+const storyRows = (wid: number) => getDb().select().from(collectionStory).where(eq(collectionStory.collectionWorkId, wid)).all();
+
+test("compare_show puts a hidden book back and compare_unshow hides it again", async () => {
+  const id = seedGroup("Compare Show");
+  expect((await thrown(act(id, { intent: "compare_show", bookId: "HC-GRP-1" }))).status).toBe(400);
+  expect(shownIds(id)).toEqual([]);
+  const res = await act(id, { intent: "compare_show", bookId: "HC-GRP-2-ES" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  expect(shownIds(id)).toEqual(["HC-GRP-2-ES"]);
+  expect((await act(id, { intent: "compare_unshow", bookId: "HC-GRP-2-ES" })).status).toBe(302);
+  expect(shownIds(id)).toEqual([]);
+});
+
+test("compare_undismiss returns a dismissed book to the missing rows", async () => {
+  const id = seedCompare("Compare Undismiss", { follow: true });
+  await act(id, { intent: "compare_dismiss", bookId: "HC-CMP-3" });
+  const kind = async () => (await load(id)).compare.groups[0].rows[2].kind;
+  expect(await kind()).toBe("dismissed");
+  const res = await act(id, { intent: "compare_undismiss", bookId: "HC-CMP-3" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  expect(await kind()).toBe("missing");
+});
+
+test("compare_contents adds a typed story, ignores a blank title, and compare_story_remove deletes it", async () => {
+  const id = seedCompare("Compare Stories");
+  const wid = deluxeId(id);
+  const f = { intent: "compare_contents", workId: String(wid) };
+  expect((await act(id, { ...f, storyTitle: "   ", storyPosition: "" })).status).toBe(302);
+  expect(storyRows(wid)).toEqual([]);
+  expect((await thrown(act(id, { ...f, storyTitle: "Lost Tale", storyPosition: "abc" }))).status).toBe(400);
+  expect(storyRows(wid)).toEqual([]);
+  expect((await act(id, { ...f, storyTitle: "Lost Tale", storyPosition: "1.5" })).status).toBe(302);
+  const [story] = storyRows(wid);
+  expect(story).toMatchObject({ title: "Lost Tale", position: 1.5, seriesId: id });
+  expect((await thrown(act(id, { intent: "compare_story_remove", storyId: "x" }))).status).toBe(400);
+  expect(storyRows(wid)).toHaveLength(1);
+  const res = await act(id, { intent: "compare_story_remove", storyId: String(story.id) });
+  expect(res.status).toBe(302);
+  expect(storyRows(wid)).toEqual([]);
+  // storyRemove on compare_contents removes too
+  await act(id, { ...f, storyTitle: "Second Tale" });
+  const [second] = storyRows(wid);
+  expect(second.title).toBe("Second Tale");
+  await act(id, { ...f, storyRemove: String(second.id) });
+  expect(storyRows(wid)).toEqual([]);
+});
+
+test("compare_add refuses a typed-story ref", async () => {
+  const id = seedCompare("Compare Typed Add");
+  const before = getDb().select().from(seriesWork).where(eq(seriesWork.seriesId, id)).all().length;
+  expect((await thrown(act(id, { intent: "compare_add", bookId: "typed:1", status: "read" }))).status).toBe(400);
+  expect(getDb().select().from(seriesWork).where(eq(seriesWork.seriesId, id)).all()).toHaveLength(before);
+});
+
+test("compare_keep_in_collection needs confirmation for read history, then deletes the work", async () => {
+  const id = seedCompare("Compare Keep Only");
+  await act(id, { intent: "compare_add", bookId: "HC-CMP-3", status: "want_to_read" });
+  const fall = getDb().select({ id: work.id }).from(work).where(eq(work.title, "Compare Fall")).get()!.id;
+  await act(id, { intent: "compare_add", bookId: "HC-CMP-4", status: "want_to_read" });
+  const end = getDb().select({ id: work.id }).from(work).where(eq(work.title, "Compare End")).get()!.id;
+  expect((await act(id, { intent: "compare_contents", workId: String(end), bookId: "HC-CMP-3" })).status).toBe(302);
+  if (!getDb().select().from(consumptionEvent).where(eq(consumptionEvent.workId, fall)).get()) {
+    getDb().insert(consumptionEvent).values({ workId: fall, source: "manual", occurredAt: "2026-01-01" }).run();
+  }
+  const refused = await act(id, { intent: "compare_keep_in_collection", workId: String(fall) });
+  expect(refused.status).toBe(302);
+  expect(decodeURIComponent(refused.headers.get("Location")!)).toContain("compareError=Tick the confirmation");
+  expect(getDb().select().from(work).where(eq(work.id, fall)).get()).toBeDefined();
+  const ok = await act(id, { intent: "compare_keep_in_collection", workId: String(fall), confirmHistory: "1" });
+  expect(ok.status).toBe(302);
+  expect(ok.headers.get("Location")).toBe(`/series/${id}`);
+  expect(getDb().select().from(work).where(eq(work.id, fall)).get()).toBeUndefined();
 });

@@ -18,9 +18,10 @@ import {
 } from "../lib/hardcover-link.server";
 import type { LibraryStatus } from "../lib/import.server";
 import {
-  CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, linkWorkToMember, loadComparison,
-  saveCollectionContents,
+  CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepOnlyInCollection, linkWorkToMember,
+  loadComparison, saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
+import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
 import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
 import type { TrackMode } from "../lib/series-groups";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
@@ -276,7 +277,28 @@ export async function action({ request, params }: Route.ActionArgs) {
         await linkWorkToMember(db, source, seriesId, workId, bookId);
       } else if (intent === "compare_contents") {
         needWork();
+        const rawPosition = String(form.get("storyPosition") ?? "").trim();
+        const storyPosition = rawPosition === "" ? null : Number(rawPosition);
+        if (storyPosition !== null && !Number.isFinite(storyPosition)) throw new Response("bad position", { status: 400 });
+        const storyRemove = form.getAll("storyRemove").map((v) => Number(v));
+        if (storyRemove.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad story", { status: 400 });
         await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String));
+        saveCollectionStories(db, seriesId, workId, {
+          remove: storyRemove, add: { title: String(form.get("storyTitle") ?? ""), position: storyPosition },
+        });
+      } else if (intent === "compare_show") {
+        await showSeriesMember(db, source, seriesId, bookId);
+      } else if (intent === "compare_unshow") {
+        unshowSeriesMember(db, seriesId, bookId);
+      } else if (intent === "compare_undismiss") {
+        await undismissSeriesMember(db, source, seriesId, bookId);
+      } else if (intent === "compare_story_remove") {
+        const storyId = Number(form.get("storyId"));
+        if (!Number.isInteger(storyId) || storyId <= 0) throw new Response("bad story", { status: 400 });
+        removeCollectionStory(db, seriesId, storyId);
+      } else if (intent === "compare_keep_in_collection") {
+        needWork();
+        await keepOnlyInCollection(db, source, seriesId, workId, form.get("confirmHistory") === "1");
       } else if (intent === "compare_position") {
         needWork();
         await applyMemberPosition(db, source, seriesId, workId);

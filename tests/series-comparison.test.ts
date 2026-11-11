@@ -20,7 +20,7 @@ function render(compare: GroupedComparison): string {
   return renderToStaticMarkup(createElement(Stub));
 }
 
-const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const, contents: {} };
+const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const, contents: {}, stories: {} };
 
 test("a row rescued from hidden into Other gets no Link and no Use, while a visible Other row keeps its Link", () => {
   const html = render({

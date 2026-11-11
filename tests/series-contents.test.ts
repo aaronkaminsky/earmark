@@ -197,3 +197,55 @@ test("an assumed collection: its ticked story nests directly under it", () => {
   const t = titles(gc, "stories");
   expect(t[t.indexOf("C") + 1]).toBe("S2");
 });
+
+const typed = (id: number, title: string, position: number | null) => ({ id, title, position });
+function withStories(works: LibraryWork[], contents: Record<number, string[]>, stories: Record<number, ReturnType<typeof typed>[]>) {
+  const g = grouping();
+  const cmp = compareSeries(visibleMembers(g), works, [], []);
+  return applyContents(groupComparison(g, cmp, "volumes"), contents, stories);
+}
+
+test("a typed story nests under its collection and counts", () => {
+  const c = w("C", "read");
+  const contents = { [c.workId]: ["B-S2"] };
+  const stories = { [c.workId]: [typed(2, "Zeta", null), typed(1, "Something Borrowed", 1.1)] };
+  const gc = withStories([c], contents, stories);
+  const rows = gc.groups.find((g) => g.kind === "stories")!.rows;
+  const at = rows.findIndex((r) => r.member.title === "C");
+  expect(rows.slice(at, at + 4).map((r) => [r.member.title, r.kind])).toEqual([
+    ["C", "owned"], ["Something Borrowed", "typed"], ["S2", "contained"], ["Zeta", "typed"],
+  ]);
+  const typedRow = rowOf(gc, "Something Borrowed");
+  expect(typedRow.member).toMatchObject({
+    externalId: "typed:1", position: null, authors: [], releaseDate: null, releaseYear: null,
+    group: "stories", groupPosition: 1.1, tags: [], compilation: false, anthology: false,
+  });
+  const base = withStories([c], contents, {}).groups.find((g) => g.kind === "stories")!;
+  const now = gc.groups.find((g) => g.kind === "stories")!;
+  expect([now.read, now.total]).toEqual([base.read + 2, base.total + 2]);
+});
+
+test("typed stories of a collection in the main group are not shown or counted", () => {
+  const g = grouping();
+  g.groups[0].members.push(gm("MC", "main", 3, { compilation: true }));
+  const mc = w("MC", "read");
+  const run = (stories: Record<number, ReturnType<typeof typed>[]>) =>
+    applyContents(groupComparison(g, compareSeries(visibleMembers(g), [mc], [], []), "volumes"), {}, stories);
+  const gc = run({ [mc.workId]: [typed(1, "Typed In Main", 1)] });
+  expect(gc.groups.flatMap((x) => x.rows).some((r) => r.kind === "typed")).toBe(false);
+  expect(gc.groups[0]).toMatchObject({ read: 1, total: 3 });
+  // Positive control: the same stories on a collection outside main are shown.
+  const c = w("C", "read");
+  const out = withStories([c], {}, { [c.workId]: [typed(1, "Typed Out", 1)] });
+  expect(rowOf(out, "Typed Out").kind).toBe("typed");
+});
+
+test("a typed story of an unread collection is not done", () => {
+  const stories = (gc: GroupedComparison) => gc.groups.find((g) => g.kind === "stories")!;
+  const c = w("C", "want_to_read");
+  const unread = stories(withStories([c], {}, { [c.workId]: [typed(1, "Typed", 1)] }));
+  expect([unread.read, unread.total]).toEqual([0, 6]);
+  const r = w("C", "read");
+  const done = stories(withStories([r], {}, { [r.workId]: [typed(1, "Typed", 1)] }));
+  expect([done.read, done.total]).toEqual([2, 6]);
+});

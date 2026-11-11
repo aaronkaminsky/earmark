@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { collectionContent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
+import { collectionStories } from "./collection-stories.server";
 import { collectionContents } from "./collection-contents.server";
 import { getSeriesFollow } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
@@ -77,7 +78,8 @@ export async function loadComparison(
       .where(eq(release.followId, f.id)).all()
     : [];
   const grouped = groupComparison(grouping, compareSeries(members, works, releases, fallback), s.trackMode);
-  return applyContents(grouped, collectionContents(db, works.map((w) => w.workId)));
+  const workIds = works.map((w) => w.workId);
+  return applyContents(grouped, collectionContents(db, workIds), collectionStories(db, seriesId, workIds));
 }
 
 /** A grouping for a source with no listGrouping: the positioned members as the main series, the rest as other. */

@@ -1,5 +1,6 @@
 import type { SeriesMember } from "../providers/types";
 import { matchKey, stripParentheticals } from "./normalize";
+import type { CollectionStory } from "./series-contents";
 import { numberLinePosition } from "./series-groups";
 
 export type LibraryWork = {
@@ -19,7 +20,8 @@ export type CompareRow =
   | { kind: "duplicate"; member: SeriesMember; works: LibraryWork[] }
   | { kind: "missing"; member: SeriesMember; release: ReleaseRef | null }
   | { kind: "dismissed"; member: SeriesMember; release: ReleaseRef }
-  | { kind: "contained"; member: SeriesMember; collection: LibraryWork; nested: boolean };
+  | { kind: "contained"; member: SeriesMember; collection: LibraryWork; nested: boolean }
+  | { kind: "typed"; member: SeriesMember; collection: LibraryWork; story: CollectionStory };
 
 /** extras: not in Hardcover's list at all. inList: in its list, but not one of the numbered entries. */
 export type Comparison = { rows: CompareRow[]; extras: LibraryWork[]; inList: LibraryWork[] };

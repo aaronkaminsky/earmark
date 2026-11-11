@@ -1,5 +1,5 @@
 import type { SeriesMember } from "../providers/types";
-import type { CollectionContents } from "./series-contents";
+import type { CollectionContents, CollectionStories } from "./series-contents";
 import type { CompareRow, Comparison, LibraryWork } from "./series-compare";
 import type { GroupedMember, GroupKind, HiddenReason, SeriesGrouping, TrackMode } from "./series-groups";
 
@@ -10,6 +10,8 @@ export type GroupedComparison = {
   hidden: { bookId: string; title: string; reason: HiddenReason }[]; trackMode: TrackMode;
   /** Collection workId to the Hardcover book ids it holds, as applied by applyContents. */
   contents: CollectionContents;
+  /** Collection workId to the stories typed in for it. */
+  stories: CollectionStories;
 };
 export type NextUp = {
   main: { title: string; workId: number | null } | null;
@@ -22,7 +24,7 @@ const isDoneWork = (w: LibraryWork) => w.status != null && DONE.has(w.status);
 function isDone(row: CompareRow): boolean {
   if (row.kind === "owned" || row.kind === "assumed") return isDoneWork(row.work);
   if (row.kind === "duplicate") return row.works.some(isDoneWork);
-  if (row.kind === "contained") return isDoneWork(row.collection);
+  if (row.kind === "contained" || row.kind === "typed") return isDoneWork(row.collection);
   return false;
 }
 
@@ -79,12 +81,12 @@ export function groupComparison(grouping: SeriesGrouping, cmp: Comparison, track
   }
   return {
     groups: groups.map((g) => tally(g.kind, g.name, g.rows)),
-    extras: cmp.extras, inList: cmp.inList, hidden, trackMode, contents: {},
+    extras: cmp.extras, inList: cmp.inList, hidden, trackMode, contents: {}, stories: {},
   };
 }
 
 function ref(row: CompareRow): { title: string; workId: number | null } {
-  if (row.kind === "contained") return { title: row.collection.title, workId: row.collection.workId };
+  if (row.kind === "contained" || row.kind === "typed") return { title: row.collection.title, workId: row.collection.workId };
   const workId = row.kind === "owned" || row.kind === "assumed" ? row.work.workId
     : row.kind === "duplicate" ? row.works[0].workId : null;
   return { title: row.member.title, workId };

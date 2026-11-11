@@ -160,6 +160,7 @@ function RowCells({ row, followed, compare }: { row: CompareRow; followed: boole
       );
     }
     case "contained":
+    case "typed":
       return (
         <>
           <td className="py-2">✓ in <WorkLabel work={row.collection} /></td>

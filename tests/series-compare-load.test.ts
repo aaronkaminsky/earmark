@@ -53,7 +53,7 @@ test("cacheOnly is passed through, and uncached members give null", async () => 
   const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
   const { source, seen } = stub(undefined);
   expect(await loadComparison(db, source, id, { cacheOnly: true })).toBeNull();
-  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes" }]);
+  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes", shown: new Set() }]);
 });
 
 test("the series' track mode is passed through", async () => {
@@ -62,7 +62,7 @@ test("the series' track mode is passed through", async () => {
   db.update(series).set({ trackMode: "issues" }).where(eq(series.id, id)).run();
   const { source, seen } = stub(undefined);
   await loadComparison(db, source, id, { cacheOnly: true });
-  expect(seen).toEqual([{ cacheOnly: true, mode: "issues" }]);
+  expect(seen).toEqual([{ cacheOnly: true, mode: "issues", shown: new Set() }]);
 });
 
 test("works carry their link, ISBN book and the follow's release states", async () => {
@@ -95,7 +95,7 @@ test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", a
   ]);
   const { source, seen } = stub([member(1, "Load One")], { "9780000000410": "HB1" });
   const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
-  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes" }, { cacheOnly: true }]);
+  expect(seen).toEqual([{ cacheOnly: true, mode: "volumes", shown: new Set() }, { cacheOnly: true }]);
   expect(allRows(c).map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
     ["Load One", "assumed", "isbn"],
   ]);
@@ -221,4 +221,15 @@ test("positive control: with only the hidden edition's link, the work is rescued
   const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
   expect(allRows(c).find((r) => r.member.title === "Group Rising")!.kind).toBe("missing");
   expect(c.groups.at(-1)!.rows.map((r) => [r.member.title, r.kind])).toEqual([["Grupo Ascenso", "owned"]]);
+});
+
+test("hidden entries carry their book id", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, null);
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  const grouping = (await fixtureSeriesSource().listGrouping!(GROUP_SERIES_ID))!;
+  expect(c.hidden.length).toBeGreaterThan(0);
+  expect(c.hidden.map((h) => [h.title, h.bookId]).sort()).toEqual(
+    grouping.hidden.map((h) => [h.member.title, h.member.externalId]).sort());
+  expect(c.hidden.every((h) => h.bookId !== "" && h.bookId != null)).toBe(true);
 });

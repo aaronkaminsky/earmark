@@ -1,14 +1,15 @@
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { collectionContent, consumptionEvent, externalId, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
+import { collectionContent, consumptionEvent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import {
   addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember, loadComparison,
-  saveCollectionContents,
+  saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../app/lib/series-compare.server";
+import { visibleMembers, groupSeries } from "../app/lib/series-groups";
 import { allRows } from "../app/lib/series-standing";
 import type { SeriesMember, SeriesSource } from "../app/providers/types";
 
@@ -367,4 +368,72 @@ test("saving a hidden member's id is rejected and stores nothing", async () => {
   // positive control: a visible id saves
   await saveCollectionContents(db, withHidden, id, one, ["HB2"]);
   expect(stored(db)).toEqual(["HB2"]);
+});
+
+const rawEntry = (id: number, title: string, position: number | null, readers: number) => ({
+  position,
+  book: { id, title, releaseYear: null, releaseDate: null, compilation: false, usersCount: readers, authors: ["Act Author"], memberships: [] },
+});
+const ENTRIES = [rawEntry(1, "Act One", 1, 50), rawEntry(2, "Act Two", 2, 50), rawEntry(5, "Act Early Story", 1.5, 3)];
+const groupingSource: SeriesSource = {
+  ...source,
+  async listGrouping(id, opts = {}) { return groupSeries(id, ENTRIES, opts.mode ?? "volumes", opts.shown); },
+  async listMembers(id, opts = {}) { return visibleMembers(groupSeries(id, ENTRIES, opts.mode ?? "volumes", opts.shown)); },
+};
+
+test("a put-back hidden member can be added", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  await expect(addSeriesMember(db, groupingSource, id, "5", "want_to_read")).rejects.toBeInstanceOf(CompareError);
+  await showSeriesMember(db, groupingSource, id, "5");
+  const workId = await addSeriesMember(db, groupingSource, id, "5", "want_to_read");
+  expect(db.select().from(work).where(eq(work.id, workId)).get()!.title).toBe("Act Early Story");
+});
+
+test("showSeriesMember refuses a visible member", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const p = showSeriesMember(db, groupingSource, id, "1");
+  await expect(p).rejects.toBeInstanceOf(CompareError);
+  await expect(p).rejects.toMatchObject({ userFacing: false });
+  await showSeriesMember(db, groupingSource, id, "5");
+  expect(db.select().from(seriesMemberShown).all().map((r) => r.hardcoverBookId)).toEqual(["5"]);
+});
+
+test("unshowSeriesMember hides it again", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  await showSeriesMember(db, groupingSource, id, "5");
+  expect((await loadComparison(db, groupingSource, id, { cacheOnly: false }))!.hidden).toEqual([]);
+  unshowSeriesMember(db, id, "5");
+  const c = (await loadComparison(db, groupingSource, id, { cacheOnly: false }))!;
+  expect(c.hidden.map((h) => h.bookId)).toEqual(["5"]);
+  expect(() => unshowSeriesMember(db, id, "5")).toThrow(CompareError);
+});
+
+test("undismiss returns a dismissed member to missing with release state seen", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  setSeriesFollowStatus(db, id, "active");
+  await dismissSeriesMember(db, source, id, "HB2");
+  const kind = async () => allRows((await loadComparison(db, source, id, { cacheOnly: false }))!).find((r) => r.member.externalId === "HB2")!.kind;
+  expect(await kind()).toBe("dismissed");
+  await undismissSeriesMember(db, source, id, "HB2");
+  expect(db.select().from(release).all().map((r) => r.state)).toEqual(["seen"]);
+  expect(await kind()).toBe("missing");
+});
+
+test("undismiss refuses a member that is not dismissed", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  setSeriesFollowStatus(db, id, "active");
+  const f = getSeriesFollow(db, id)!;
+  db.insert(release).values({ followId: f.id, title: "Act Two", provider: "hardcover", providerRef: "HB2",
+    matchKey: matchKey("Act Two", "Act Author"), state: "new" }).run();
+  const p = undismissSeriesMember(db, source, id, "HB2");
+  await expect(p).rejects.toBeInstanceOf(CompareError);
+  await expect(p).rejects.toMatchObject({ userFacing: false });
+  expect(db.select().from(release).all().map((r) => r.state)).toEqual(["new"]);
+  await dismissSeriesMember(db, source, id, "HB2");
+  await undismissSeriesMember(db, source, id, "HB2");
 });

@@ -7,7 +7,7 @@ import type { GroupedMember, GroupKind, HiddenReason, SeriesGrouping, TrackMode 
 export type GroupedRows = { kind: GroupKind; name: string | null; rows: CompareRow[]; read: number; total: number };
 export type GroupedComparison = {
   groups: GroupedRows[]; extras: LibraryWork[]; inList: LibraryWork[];
-  hidden: { title: string; reason: HiddenReason }[]; trackMode: TrackMode;
+  hidden: { bookId: string; title: string; reason: HiddenReason }[]; trackMode: TrackMode;
   /** Collection workId to the Hardcover book ids it holds, as applied by applyContents. */
   contents: CollectionContents;
 };
@@ -57,7 +57,7 @@ export function groupComparison(grouping: SeriesGrouping, cmp: Comparison, track
   for (const h of grouping.hidden) {
     const row = claimedRow(h.member);
     if (row) strays.push(withMember(row, asOther(h.member, h.reason)));
-    else hidden.push({ title: h.member.title, reason: h.reason });
+    else hidden.push({ bookId: h.member.externalId, title: h.member.title, reason: h.reason });
   }
   for (const t of grouping.tagged) {
     const row = claimedRow(t);

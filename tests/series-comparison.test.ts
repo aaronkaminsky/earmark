@@ -107,7 +107,7 @@ test("the hidden list renders only when something is hidden", () => {
       { kind: "missing", release: null, member: member("M1", "Main One", { group: "main", position: 1, groupPosition: 1 }) },
     ],
   }];
-  const shown = render({ ...base, groups, hidden: [{ title: "Translated One", reason: "other edition" }] });
+  const shown = render({ ...base, groups, hidden: [{ bookId: "9", title: "Translated One", reason: "other edition" }] });
   expect(shown).toContain("Show 1 hidden");
   expect(shown).toContain("Translated One — other edition");
   const none = render({ ...base, groups });

@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { collectionContent, externalId, libraryEntry, release, series, seriesWork, work } from "../db/schema";
+import { collectionContent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { collectionContents } from "./collection-contents.server";
@@ -11,6 +11,7 @@ import { compareSeries, inListLink, type LibraryWork, type ReleaseRef } from "./
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
+import { shownBookIds } from "./series-shown.server";
 import { applyContents } from "./series-contents";
 import { groupComparison, type GroupedComparison } from "./series-standing";
 
@@ -29,7 +30,7 @@ export async function loadComparison(
 ): Promise<GroupedComparison | null> {
   const s = matchedSeries(db, seriesId);
   if (!s) return null;
-  const listOpts = { cacheOnly: opts.cacheOnly, mode: s.trackMode };
+  const listOpts = { cacheOnly: opts.cacheOnly, mode: s.trackMode, shown: shownBookIds(db, s.id) };
   const hcId = String(s.hardcoverSeriesId);
   const grouping = source.listGrouping
     ? await source.listGrouping(hcId, listOpts)
@@ -104,7 +105,7 @@ export class CompareError extends Error {
 async function memberOf(db: Db, source: SeriesSource, seriesId: number, bookId: string) {
   const s = matchedSeries(db, seriesId);
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
-  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
+  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
   const member = members?.find((m) => m.externalId === bookId);
   if (!member) throw new CompareError("That book is not in this series' Hardcover list.", false);
   return { s, member, members: members! };
@@ -198,7 +199,7 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
   const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
     eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).orderBy(externalId.id).all();
   if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
-  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
+  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
   // The same choice loadComparison makes, so "Use X" writes the member the page showed.
   const chosen = inListLink(links.map((l) => l.value), new Set((members ?? []).map((m) => m.externalId)));
   const member = members?.find((m) => m.externalId === chosen);
@@ -219,7 +220,7 @@ export async function saveCollectionContents(
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
   if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
   const hcId = String(s.hardcoverSeriesId);
-  const opts = { mode: s.trackMode };
+  const opts = { mode: s.trackMode, shown: shownBookIds(db, s.id) };
   const grouping = source.listGrouping ? await source.listGrouping(hcId, opts) : ungrouped(await source.listMembers(hcId, opts));
   const visible = grouping ? visibleMembers(grouping) : [];
   const byId = new Map(visible.map((m) => [m.externalId, m]));
@@ -244,4 +245,32 @@ export async function saveCollectionContents(
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(and(eq(release.followId, f.id), inArray(release.matchKey, keys), inArray(release.state, ["new", "seen"]))).run();
   });
+}
+
+export async function showSeriesMember(db: Db, source: SeriesSource, seriesId: number, bookId: string): Promise<void> {
+  const s = matchedSeries(db, seriesId);
+  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+  const hcId = String(s.hardcoverSeriesId);
+  const opts = { mode: s.trackMode, shown: shownBookIds(db, s.id) };
+  const grouping = source.listGrouping ? await source.listGrouping(hcId, opts) : ungrouped(await source.listMembers(hcId, opts));
+  if (!grouping?.hidden.some((h) => h.member.externalId === bookId)) {
+    throw new CompareError("That book is not hidden in this series' Hardcover list.", false);
+  }
+  db.insert(seriesMemberShown).values({ seriesId: s.id, hardcoverBookId: bookId, createdAt: new Date().toISOString() })
+    .onConflictDoNothing().run();
+}
+
+export function unshowSeriesMember(db: Db, seriesId: number, bookId: string): void {
+  const removed = db.delete(seriesMemberShown)
+    .where(and(eq(seriesMemberShown.seriesId, seriesId), eq(seriesMemberShown.hardcoverBookId, bookId))).run();
+  if (removed.changes === 0) throw new CompareError("That book was not put back.", false);
+}
+
+export async function undismissSeriesMember(db: Db, source: SeriesSource, seriesId: number, bookId: string): Promise<void> {
+  const { s, member } = await memberOf(db, source, seriesId, bookId);
+  const f = getSeriesFollow(db, s.id);
+  if (!f) throw new CompareError("Only a followed series can remember a dismissal.", false);
+  const changed = db.update(release).set({ state: "seen", updatedAt: new Date().toISOString() })
+    .where(and(eq(release.followId, f.id), eq(release.matchKey, memberKey(member)), eq(release.state, "dismissed"))).run();
+  if (changed.changes === 0) throw new CompareError("That book is not dismissed.", false);
 }

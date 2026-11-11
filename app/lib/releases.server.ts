@@ -14,6 +14,7 @@ import type { FollowFailure, ReleaseCheckState } from "./release-check";
 import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
 import { numberLinePosition } from "./series-groups";
+import { shownBookIds } from "./series-shown.server";
 
 export type ReleaseCheckStats = {
   checked: number; found: number; failures: number; degraded: number;
@@ -111,7 +112,7 @@ async function checkViaSeriesSource(
   const s = read();
   if ((s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
 
-  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode });
+  const members: SeriesMember[] | null | undefined = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
   if (members == null) {
     // Hardcover no longer has this series (deleted or merged): drop the match so this follow
     // uses author search now, and re-resolves after the unmatched retry window.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { collectionContent, externalId, release, series, seriesWork } from "../app/db/schema";
+import { collectionContent, externalId, release, series, seriesMemberShown, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { unlinkSeries } from "../app/lib/hardcover-link.server";
@@ -307,4 +307,25 @@ test("the check asks the source for the series' track mode; Issues on Locke & Ke
     expect(modes).toEqual(["issues", "volumes"]);
     expect(spy).not.toHaveBeenCalled();
   } finally { spy.mockRestore(); }
+});
+
+test("a put-back few-readers member is offered by the release check", async () => {
+  const entry = (id: number, title: string, position: number, readers: number) => ({
+    position, book: { id, title, releaseYear: 2001, releaseDate: null, compilation: false, usersCount: readers,
+      authors: ["Canon Author"], memberships: [] },
+  });
+  const entries = [entry(1, "Canon One", 1, 50), entry(2, "Canon Two", 2, 50), entry(5, "Canon Early Story", 1.5, 3)];
+  const run = async (putBack: boolean) => {
+    const db = createTestDb();
+    const id = seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+    db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId: 77, hardcoverName: "Canon Saga", hardcoverSlug: "canon-saga" })
+      .where(eq(series.id, id)).run();
+    if (putBack) db.insert(seriesMemberShown).values({ seriesId: id, hardcoverBookId: "5", createdAt: "2026-01-01" }).run();
+    const { s } = source([]);
+    const src: SeriesSource = { ...s, async listMembers(sid, o = {}) { return visibleMembers(groupSeries(sid, entries, o.mode ?? "volumes", o.shown)); } };
+    await runReleaseCheck(db, [authorSearch([])], { seriesSource: src });
+    return titles(db);
+  };
+  expect(await run(true)).toEqual(["Canon Early Story", "Canon Two"]);
+  expect(await run(false)).toEqual(["Canon Two"]);
 });

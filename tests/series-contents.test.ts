@@ -141,3 +141,59 @@ test("contentsWork: owned compilation outside main yes; main-group, missing, dup
   expect(dup.kind).toBe("duplicate");
   expect(contentsWork(dup)).toBeNull();
 });
+
+test("an existing tag survives the also-in tag", () => {
+  const c = w("C", "read");
+  const s1 = w("S1", "read");
+  const g = grouping();
+  const stories = g.groups[1].members;
+  stories.find((m) => m.title === "S1")!.tags = ["x"];
+  stories.find((m) => m.title === "S2")!.tags = ["y"];
+  const gc = compare([c, s1], { [c.workId]: ["B-S1"] }, [], g);
+  expect(tagsOf(rowOf(gc, "S1"))).toEqual(["x", "also in C"]);
+  // A missing member that becomes contained and is ticked in two collections.
+  const d = w("D", "read");
+  const gc2 = compare([c, d], { [c.workId]: ["B-S2"], [d.workId]: ["B-S2"] }, [], g);
+  expect(rowOf(gc2, "S2").kind).toBe("contained");
+  expect(tagsOf(rowOf(gc2, "S2"))).toEqual(["y", "also in D"]);
+});
+
+test("contentsWork: an anthology-only owned row outside main gets a button", () => {
+  const g = grouping();
+  g.groups[1].members.find((m) => m.title === "S1")!.anthology = true;
+  const s1 = w("S1", "read");
+  const row = rowOf(compare([s1], {}, [], g), "S1");
+  expect(row.kind).toBe("owned");
+  expect(contentsWork(row)?.workId).toBe(s1.workId);
+  // Positive control: without the anthology flag the same row has none.
+  expect(contentsWork(rowOf(compare([w("S1", "read")]), "S1"))).toBeNull();
+});
+
+test("contentsWork: an assumed compilation outside main gets a button", () => {
+  const c = w("C", "read", { linkedBookId: null });
+  const row = rowOf(compare([c]), "C");
+  expect(row.kind).toBe("assumed");
+  expect(contentsWork(row)?.workId).toBe(c.workId);
+});
+
+test("a duplicate collection row: the story ticked on its second work nests directly under it", () => {
+  const first = w("C", "read", { linkedBookId: null });
+  const second = w("C", "read", { linkedBookId: null });
+  const gc = compare([first, second], { [second.workId]: ["B-S2"] });
+  expect(rowOf(gc, "C").kind).toBe("duplicate");
+  const s2 = rowOf(gc, "S2");
+  expect(s2.kind).toBe("contained");
+  expect(s2.kind === "contained" && s2.collection.workId).toBe(second.workId);
+  expect(nestedOf(s2)).toBe(true);
+  const t = titles(gc, "stories");
+  expect(t[t.indexOf("C") + 1]).toBe("S2");
+});
+
+test("an assumed collection: its ticked story nests directly under it", () => {
+  const c = w("C", "read", { linkedBookId: null });
+  const gc = compare([c], { [c.workId]: ["B-S2"] });
+  expect(rowOf(gc, "C").kind).toBe("assumed");
+  expect(nestedOf(rowOf(gc, "S2"))).toBe(true);
+  const t = titles(gc, "stories");
+  expect(t[t.indexOf("C") + 1]).toBe("S2");
+});

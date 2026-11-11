@@ -303,3 +303,68 @@ test("forged saves are rejected and store nothing", async () => {
   await saveCollectionContents(db, source, id, one, ["HB2"]);
   expect(stored(db)).toEqual(["HB2"]);
 });
+
+test("saving one collection's ticks leaves another collection's ticks of the same book", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Act One", pos: 1 }, { title: "Act Omnibus", pos: 9 }]);
+  const one = workIdOf(db, "Act One");
+  const two = workIdOf(db, "Act Omnibus");
+  const pairs = () => db.select().from(collectionContent).all().map((r) => [r.collectionWorkId, r.hardcoverBookId]).sort();
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  await saveCollectionContents(db, source, id, two, ["HB2"]);
+  expect(pairs()).toEqual([[one, "HB2"], [two, "HB2"]].sort());
+  await saveCollectionContents(db, source, id, two, []);
+  expect(pairs()).toEqual([[one, "HB2"]]);
+});
+
+test("re-saving unchanged ticks does not re-add a reset release", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  setSeriesFollowStatus(db, id, "active");
+  const f = getSeriesFollow(db, id)!;
+  for (const t of ["Act Two", "Act Three"]) {
+    db.insert(release).values({ followId: f.id, title: t, provider: "hardcover", providerRef: t,
+      matchKey: matchKey(t, "Act Author"), state: "new" }).run();
+  }
+  const states = () => Object.fromEntries(db.select().from(release).all().map((r) => [r.title, r.state]));
+  const one = workIdOf(db, "Act One");
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  expect(states()["Act Two"]).toBe("added");
+  db.update(release).set({ state: "new" }).where(eq(release.title, "Act Two")).run();
+  await saveCollectionContents(db, source, id, one, ["HB2"]);
+  expect(states()["Act Two"]).toBe("new");
+  // positive control: a newly ticked member does flip, and the reset one still does not
+  await saveCollectionContents(db, source, id, one, ["HB2", "HB3"]);
+  expect(states()).toEqual({ "Act Two": "new", "Act Three": "added" });
+});
+
+test("saving a repeated id succeeds and stores one row", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  await saveCollectionContents(db, source, id, workIdOf(db, "Act One"), ["HB2", "HB2"]);
+  expect(stored(db)).toEqual(["HB2"]);
+});
+
+test("saving a hidden member's id is rejected and stores nothing", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const one = workIdOf(db, "Act One");
+  const gm = (m: SeriesMember) => ({ ...m, group: "main" as const, groupName: null, groupPosition: m.position, tags: [],
+    compilation: false, anthology: false });
+  const withHidden: SeriesSource = {
+    ...source,
+    async listGrouping() {
+      return {
+        groups: [{ kind: "main" as const, name: null, members: MEMBERS.map(gm) }],
+        hidden: [{ member: gm(member(9, "Act Hidden")), reason: "box set" as const }], tagged: [],
+      };
+    },
+  };
+  const p = saveCollectionContents(db, withHidden, id, one, ["HB9"]);
+  await expect(p).rejects.toBeInstanceOf(CompareError);
+  await expect(p).rejects.toMatchObject({ userFacing: false });
+  expect(stored(db)).toEqual([]);
+  // positive control: a visible id saves
+  await saveCollectionContents(db, withHidden, id, one, ["HB2"]);
+  expect(stored(db)).toEqual(["HB2"]);
+});

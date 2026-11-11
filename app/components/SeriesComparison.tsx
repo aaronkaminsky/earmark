@@ -100,12 +100,14 @@ function Candidate({ member, checked }: { member: SeriesMember; checked: boolean
 /** Which of the series' books a collection holds; saving with none ticked clears it. */
 function ContentsForm({ work, compare }: { work: LibraryWork; compare: GroupedComparison }) {
   const ticked = compare.contents[work.workId] ?? [];
-  const list = (rows: CompareRow[]) => rows
-    .filter((r) => !isRescued(r) && contentsWork(r)?.workId !== work.workId)
+  const candidates = (rows: CompareRow[]) => rows.filter((r) => !isRescued(r) && contentsWork(r)?.workId !== work.workId);
+  const candidateIds = new Set(compare.groups.flatMap((g) => candidates(g.rows).map((r) => r.member.externalId)));
+  const count = ticked.filter((id) => candidateIds.has(id)).length;
+  const list = (rows: CompareRow[]) => candidates(rows)
     .map((r) => <Candidate key={r.member.externalId} member={r.member} checked={ticked.includes(r.member.externalId)} />);
   return (
     <details className="mt-1 text-sm">
-      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Contents… ({ticked.length})</summary>
+      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Contents… ({count})</summary>
       <Form method="post" preventScrollReset className="mt-2 space-y-2">
         <input type="hidden" name="intent" value="compare_contents" />
         <input type="hidden" name="workId" value={work.workId} />

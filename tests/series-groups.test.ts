@@ -424,3 +424,17 @@ test("only a leading Untitled word is a placeholder", () => {
   expect(reason(g, "Untitledness")).toBeUndefined();
   expect(reason(g, "untitled")).toBe("placeholder");
 });
+
+test("an Untitled box set is a placeholder, not a box set", () => {
+  const g = groupSeries("1", [
+    e(1, "Alpha", 1, { readers: 100 }),
+    e(2, "Beta", 2, { readers: 90 }),
+    e(3, "Untitled Box Set 1-3", null, { readers: 40 }),
+  ], "volumes");
+  expect(reason(g, "Untitled Box Set 1-3")).toBe("placeholder");
+  // Positive control: the same title without the Untitled lead is a box set.
+  const h = groupSeries("1", [
+    e(1, "Alpha", 1, { readers: 100 }), e(2, "Beta", 2, { readers: 90 }), e(3, "Hill Box Set 1-3", null, { readers: 40 }),
+  ], "volumes");
+  expect(reason(h, "Hill Box Set 1-3")).toBe("box set");
+});

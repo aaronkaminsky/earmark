@@ -6,6 +6,7 @@ import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
+import { containedBookIds } from "./collection-contents.server";
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
 import { resolveCandidateLanguage } from "./language";
@@ -120,9 +121,11 @@ async function checkViaSeriesSource(
     return null;
   }
   const linkedBooks = hardcoverBookIdsInLibrary(db);
+  const containedBooks = containedBookIds(db);
   const claimedPositions = unlinkedPositions(db, seriesId);
   let found = 0;
   for (const m of members) {
+    if (containedBooks.has(m.externalId)) continue;
     // Owned, in order: identity, title, position (unlinked works only); an existing release row
     // for this follow (including a dismissed one) is the onConflictDoNothing below.
     if (linkedBooks.has(m.externalId)) continue;

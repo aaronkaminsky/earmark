@@ -1,5 +1,6 @@
 import { Form, Link } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
+import { contentsWork } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import type { SeriesMember } from "../providers/types";
@@ -86,7 +87,51 @@ function isRescued(row: CompareRow): boolean {
   return isGrouped(m) && m.rescued === true;
 }
 
-function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
+function Candidate({ member, checked }: { member: SeriesMember; checked: boolean }) {
+  const g = isGrouped(member) ? member : null;
+  return (
+    <label className="flex items-center gap-2 py-0.5">
+      <input type="checkbox" name="bookId" value={member.externalId} defaultChecked={checked} />
+      <span><span className="tabular-nums text-gray-500 dark:text-gray-400">{g?.groupPosition ?? member.position ?? "—"}</span> {member.title}</span>
+    </label>
+  );
+}
+
+/** Which of the series' books a collection holds; saving with none ticked clears it. */
+function ContentsForm({ work, compare }: { work: LibraryWork; compare: GroupedComparison }) {
+  const ticked = compare.contents[work.workId] ?? [];
+  const candidates = (rows: CompareRow[]) => rows.filter((r) => !isRescued(r) && contentsWork(r)?.workId !== work.workId);
+  const candidateIds = new Set(compare.groups.flatMap((g) => candidates(g.rows).map((r) => r.member.externalId)));
+  const count = ticked.filter((id) => candidateIds.has(id)).length;
+  const list = (rows: CompareRow[]) => candidates(rows)
+    .map((r) => <Candidate key={r.member.externalId} member={r.member} checked={ticked.includes(r.member.externalId)} />);
+  return (
+    <details className="mt-1 text-sm">
+      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Contents… ({count})</summary>
+      <Form method="post" preventScrollReset className="mt-2 space-y-2">
+        <input type="hidden" name="intent" value="compare_contents" />
+        <input type="hidden" name="workId" value={work.workId} />
+        <p className="text-xs text-gray-600 dark:text-gray-300">Which of this series' books does {work.title} contain?</p>
+        {compare.groups.filter((g) => g.kind !== "main").map((g) => (
+          <fieldset key={`${g.kind}:${g.name ?? ""}`}>
+            <legend className="text-xs font-semibold text-gray-900 dark:text-gray-100">{groupLabel(g)}</legend>
+            {list(g.rows)}
+          </fieldset>
+        ))}
+        {compare.groups.filter((g) => g.kind === "main").map((g) => (
+          <details key="main">
+            <summary className="cursor-pointer text-xs font-semibold text-gray-900 dark:text-gray-100">{groupLabel(g)}</summary>
+            {list(g.rows)}
+          </details>
+        ))}
+        <Button type="submit" size="sm">Save contents</Button>
+      </Form>
+    </details>
+  );
+}
+
+function RowCells({ row, followed, compare }: { row: CompareRow; followed: boolean; compare: GroupedComparison }) {
+  const collection = contentsWork(row);
   const rescued = isRescued(row);
   switch (row.kind) {
     case "owned": {
@@ -109,10 +154,18 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
               ) : null}
               <WorkControls work={row.work} />
             </div>
+            {collection ? <ContentsForm work={collection} compare={compare} /> : null}
           </td>
         </>
       );
     }
+    case "contained":
+      return (
+        <>
+          <td className="py-2">✓ in <WorkLabel work={row.collection} /></td>
+          <td className="py-2" />
+        </>
+      );
     case "assumed":
       return (
         <>
@@ -129,6 +182,7 @@ function RowCells({ row, followed }: { row: CompareRow; followed: boolean }) {
               )}
               <WorkControls work={row.work} />
             </div>
+            {collection ? <ContentsForm work={collection} compare={compare} /> : null}
           </td>
         </>
       );
@@ -220,7 +274,7 @@ function Tag({ children }: { children: string }) {
   );
 }
 
-function GroupTable({ group, followed }: { group: GroupedRows; followed: boolean }) {
+function GroupTable({ group, followed, compare }: { group: GroupedRows; followed: boolean; compare: GroupedComparison }) {
   const heading = groupLabel(group);
   return (
     <div className="mb-4">
@@ -244,8 +298,8 @@ function GroupTable({ group, followed }: { group: GroupedRows; followed: boolean
               return (
                 <tr key={row.member.externalId} className="border-t border-gray-100 align-top dark:border-gray-800">
                   <td className="py-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
-                  <td className="py-2">{row.member.title}{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}</td>
-                  <RowCells row={row} followed={followed} />
+                  <td className={row.kind === "contained" && row.nested ? "py-2 pl-6" : "py-2"}>{row.member.title}{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}</td>
+                  <RowCells row={row} followed={followed} compare={compare} />
                 </tr>
               );
             })}
@@ -261,7 +315,7 @@ export function SeriesComparison({ compare, followed }: { compare: GroupedCompar
     .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
   return (
     <section className="mb-6" aria-label="Compared with Hardcover">
-      {compare.groups.map((g) => <GroupTable key={`${g.kind}:${g.name ?? ""}`} group={g} followed={followed} />)}
+      {compare.groups.map((g) => <GroupTable key={`${g.kind}:${g.name ?? ""}`} group={g} followed={followed} compare={compare} />)}
       <WorkList title="Not in Hardcover's list" works={compare.extras} pairable={pairable} inList={false} />
       <WorkList title="In Hardcover's list, not a numbered entry" works={compare.inList} pairable={pairable} inList />
       {compare.hidden.length ? (

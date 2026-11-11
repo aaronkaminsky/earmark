@@ -9,7 +9,7 @@ import type { GroupedComparison } from "../app/lib/series-standing";
 
 const member = (id: string, title: string, over: Partial<GroupedMember>): GroupedMember => ({
   externalId: id, title, authors: ["A"], position: null, releaseDate: null, releaseYear: null,
-  group: "other", groupName: null, groupPosition: null, tags: [], ...over,
+  group: "other", groupName: null, groupPosition: null, tags: [], compilation: false, anthology: false, ...over,
 });
 const work = (workId: number, title: string, position: number | null): LibraryWork => ({
   workId, title, author: "A", position, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false,
@@ -20,7 +20,7 @@ function render(compare: GroupedComparison): string {
   return renderToStaticMarkup(createElement(Stub));
 }
 
-const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const };
+const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const, contents: {} };
 
 test("a row rescued from hidden into Other gets no Link and no Use, while a visible Other row keeps its Link", () => {
   const html = render({

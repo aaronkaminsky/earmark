@@ -1,8 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { externalId, libraryEntry, release, series, seriesWork, work } from "../db/schema";
+import { collectionContent, externalId, libraryEntry, release, series, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
+import { collectionContents } from "./collection-contents.server";
 import { getSeriesFollow } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
 import { matchKey } from "./normalize";
@@ -10,6 +11,7 @@ import { compareSeries, inListLink, type LibraryWork, type ReleaseRef } from "./
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
+import { applyContents } from "./series-contents";
 import { groupComparison, type GroupedComparison } from "./series-standing";
 
 function matchedSeries(db: Db, seriesId: number) {
@@ -73,14 +75,15 @@ export async function loadComparison(
     ? db.select({ id: release.id, matchKey: release.matchKey, state: release.state }).from(release)
       .where(eq(release.followId, f.id)).all()
     : [];
-  return groupComparison(grouping, compareSeries(members, works, releases, fallback), s.trackMode);
+  const grouped = groupComparison(grouping, compareSeries(members, works, releases, fallback), s.trackMode);
+  return applyContents(grouped, collectionContents(db, works.map((w) => w.workId)));
 }
 
 /** A grouping for a source with no listGrouping: the positioned members as the main series, the rest as other. */
 function ungrouped(members: SeriesMember[] | null | undefined): SeriesGrouping | null | undefined {
   if (!members) return members;
   const as = (group: GroupKind) => (m: SeriesMember): GroupedMember =>
-    ({ ...m, group, groupName: null, groupPosition: m.position, tags: [] });
+    ({ ...m, group, groupName: null, groupPosition: m.position, tags: [], compilation: false, anthology: false });
   const main = members.filter((m) => m.position != null).map(as("main"))
     .sort((a, b) => a.position! - b.position! || a.title.localeCompare(b.title));
   const other = members.filter((m) => m.position == null).map(as("other"))
@@ -202,4 +205,43 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
   if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
   db.update(seriesWork).set({ position: member.position })
     .where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, workId))).run();
+}
+
+/**
+ * Stores which of the series' visible members the collection work contains, replacing this series'
+ * earlier ticks (ticks for books outside the list stay). Newly ticked members' pending releases on a
+ * followed series become added.
+ */
+export async function saveCollectionContents(
+  db: Db, source: SeriesSource, seriesId: number, workId: number, bookIds: readonly string[],
+): Promise<void> {
+  const s = matchedSeries(db, seriesId);
+  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+  if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
+  const hcId = String(s.hardcoverSeriesId);
+  const opts = { mode: s.trackMode };
+  const grouping = source.listGrouping ? await source.listGrouping(hcId, opts) : ungrouped(await source.listMembers(hcId, opts));
+  const visible = grouping ? visibleMembers(grouping) : [];
+  const byId = new Map(visible.map((m) => [m.externalId, m]));
+  const ticked = [...new Set(bookIds)];
+  if (ticked.some((id) => !byId.has(id))) throw new CompareError("That book is not in this series' Hardcover list.", false);
+  const own = db.select({ value: externalId.value }).from(externalId).where(and(eq(externalId.provider, "hardcover"),
+    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).all().map((r) => r.value);
+  if (ticked.some((id) => own.includes(id))) throw new CompareError("A collection cannot contain itself.", false);
+  db.transaction(() => {
+    const before = new Set(db.select({ id: collectionContent.hardcoverBookId }).from(collectionContent)
+      .where(eq(collectionContent.collectionWorkId, workId)).all().map((r) => r.id));
+    if (visible.length) {
+      db.delete(collectionContent).where(and(eq(collectionContent.collectionWorkId, workId),
+        inArray(collectionContent.hardcoverBookId, visible.map((m) => m.externalId)))).run();
+    }
+    const now = new Date().toISOString();
+    for (const id of ticked) db.insert(collectionContent).values({ collectionWorkId: workId, hardcoverBookId: id, createdAt: now }).run();
+    const f = getSeriesFollow(db, s.id);
+    if (!f) return;
+    const keys = ticked.filter((id) => !before.has(id)).map((id) => memberKey(byId.get(id)!));
+    if (!keys.length) return;
+    db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
+      .where(and(eq(release.followId, f.id), inArray(release.matchKey, keys), inArray(release.state, ["new", "seen"]))).run();
+  });
 }

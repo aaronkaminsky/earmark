@@ -395,3 +395,46 @@ test("box set: a 2-in-1 edition and a title ending in collection are box sets; C
   expect(titles(g, "other")).toEqual(["A Collection of Tales", "Collected Stories"]);
   expect(titles(g, "main")).toEqual(["Book One", "Book Two"]);
 });
+
+test("an Untitled placeholder is hidden as placeholder, before any other rule", () => {
+  const g = groupSeries("1", [
+    e(3, "Untitled", 3, { readers: 14 }),
+    e(1, "Alpha", 1, { readers: 100 }),
+    e(4, "Untitled Hill 3 Of 3", null, { readers: 40 }),
+    e(2, "Beta", 2, { readers: 90 }),
+  ], "volumes");
+  expect(reason(g, "Untitled")).toBe("placeholder");
+  expect(reason(g, "Untitled Hill 3 Of 3")).toBe("placeholder");
+  expect(titles(g, "main")).toEqual(["Alpha", "Beta"]);
+  // Positive control: the visible titles are there, and no Untitled title is visible.
+  expect(visibleMembers(g).map((m) => m.title)).toEqual(expect.arrayContaining(["Alpha", "Beta"]));
+  expect(visibleMembers(g).map((m) => m.title).filter((t) => t.startsWith("Untitled"))).toEqual([]);
+});
+
+test("only a leading Untitled word is a placeholder", () => {
+  const g = groupSeries("1", [
+    e(1, "Book One", 1), e(2, "Book Two", 2),
+    e(4, "Untitledness", 2.6, { readers: 60 }),
+    e(5, "untitled", 4, { readers: 20 }),
+    e(3, "The Untitled Project", 2.5, { readers: 60 }),
+  ], "volumes");
+  // Positive control: the mid-title and non-word matches stay visible in the stories group.
+  expect(titles(g, "stories")).toEqual(["The Untitled Project", "Untitledness"]);
+  expect(reason(g, "The Untitled Project")).toBeUndefined();
+  expect(reason(g, "Untitledness")).toBeUndefined();
+  expect(reason(g, "untitled")).toBe("placeholder");
+});
+
+test("an Untitled box set is a placeholder, not a box set", () => {
+  const g = groupSeries("1", [
+    e(1, "Alpha", 1, { readers: 100 }),
+    e(2, "Beta", 2, { readers: 90 }),
+    e(3, "Untitled Box Set 1-3", null, { readers: 40 }),
+  ], "volumes");
+  expect(reason(g, "Untitled Box Set 1-3")).toBe("placeholder");
+  // Positive control: the same title without the Untitled lead is a box set.
+  const h = groupSeries("1", [
+    e(1, "Alpha", 1, { readers: 100 }), e(2, "Beta", 2, { readers: 90 }), e(3, "Hill Box Set 1-3", null, { readers: 40 }),
+  ], "volumes");
+  expect(reason(h, "Hill Box Set 1-3")).toBe("box set");
+});

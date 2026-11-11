@@ -18,7 +18,8 @@ export type CompareRow =
   | { kind: "assumed"; member: SeriesMember; work: LibraryWork; via: "isbn" | "title" | "position" }
   | { kind: "duplicate"; member: SeriesMember; works: LibraryWork[] }
   | { kind: "missing"; member: SeriesMember; release: ReleaseRef | null }
-  | { kind: "dismissed"; member: SeriesMember; release: ReleaseRef };
+  | { kind: "dismissed"; member: SeriesMember; release: ReleaseRef }
+  | { kind: "contained"; member: SeriesMember; collection: LibraryWork; nested: boolean };
 
 /** extras: not in Hardcover's list at all. inList: in its list, but not one of the numbered entries. */
 export type Comparison = { rows: CompareRow[]; extras: LibraryWork[]; inList: LibraryWork[] };

@@ -44,7 +44,7 @@ test("nextUpWidget returns next unread per active follow only", async () => {
 const hcMember = (id: string, title: string, position: number | null): SeriesMember =>
   ({ externalId: id, title, authors: ["Dash Author"], position, releaseDate: null, releaseYear: 2001 });
 const grouped = (m: SeriesMember, group: "main" | "stories"): GroupedMember =>
-  ({ ...m, group, groupName: null, groupPosition: null, tags: [] });
+  ({ ...m, group, groupName: null, groupPosition: null, tags: [], compilation: false, anthology: false });
 
 function groupingSource(byId: Record<string, SeriesGrouping>, seen: unknown[] = []): SeriesSource {
   return {

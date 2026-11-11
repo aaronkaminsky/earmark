@@ -1,6 +1,6 @@
-import { groupSeries, visibleMembers, type TrackMode } from "../lib/series-groups";
+import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
-import type { CacheOpts, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
+import type { CacheOpts, ListOpts, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -185,11 +185,11 @@ export function fixtureProvider(): MetadataProvider {
 const listedSeries = new Set<string>();
 
 export function fixtureSeriesSource(): SeriesSource {
-  async function listGrouping(seriesId: string, opts: CacheOpts & { mode?: TrackMode } = {}) {
+  async function listGrouping(seriesId: string, opts: ListOpts = {}) {
     if (opts.cacheOnly && !listedSeries.has(seriesId)) return undefined;
     listedSeries.add(seriesId);
     const entries = seriesEntries.get(seriesId);
-    return entries ? groupSeries(seriesId, entries, opts.mode ?? "volumes") : null;
+    return entries ? groupSeries(seriesId, entries, opts.mode ?? "volumes", opts.shown) : null;
   }
 
   return {

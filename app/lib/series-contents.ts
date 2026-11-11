@@ -102,3 +102,18 @@ export function contentsWork(row: CompareRow): LibraryWork | null {
   if (m.group === "main" || !(m.compilation || m.anthology)) return null;
   return row.work;
 }
+
+/** The other claimed collections whose contents include this owned or assumed row's member, in page order. */
+export function holdingCollections(gc: GroupedComparison, row: CompareRow): LibraryWork[] {
+  if (row.kind !== "owned" && row.kind !== "assumed") return [];
+  const found: LibraryWork[] = [];
+  for (const g of gc.groups) {
+    for (const r of g.rows) {
+      if (r.kind !== "owned" && r.kind !== "assumed" && r.kind !== "duplicate") continue;
+      for (const work of r.kind === "duplicate" ? r.works : [r.work]) {
+        if (work.workId !== row.work.workId && gc.contents[work.workId]?.includes(row.member.externalId)) found.push(work);
+      }
+    }
+  }
+  return found;
+}

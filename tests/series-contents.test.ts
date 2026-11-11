@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { matchKey } from "../app/lib/normalize";
 import { compareSeries, type CompareRow, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
 import { visibleMembers, type GroupedMember, type GroupKind, type SeriesGrouping } from "../app/lib/series-groups";
-import { applyContents, contentsWork } from "../app/lib/series-contents";
+import { applyContents, contentsWork, holdingCollections } from "../app/lib/series-contents";
 import { groupComparison, type GroupedComparison } from "../app/lib/series-standing";
 
 let nextId = 100;
@@ -248,4 +248,23 @@ test("a typed story of an unread collection is not done", () => {
   const r = w("C", "read");
   const done = stories(withStories([r], {}, { [r.workId]: [typed(1, "Typed", 1)] }));
   expect([done.read, done.total]).toEqual([2, 6]);
+});
+
+test("holdingCollections names the other collections that hold the row's member, in page order", () => {
+  const d = w("D", "read");
+  const c = w("C", "read");
+  const m1 = w("M1", "read");
+  const s1 = w("S1", "read");
+  expect(d.workId).toBeLessThan(c.workId);
+  const gc = compare([d, c, m1, s1], { [d.workId]: ["B-S1"], [c.workId]: ["B-S1"], [m1.workId]: ["B-M2"] });
+  expect(holdingCollections(gc, rowOf(gc, "S1")).map((x) => x.title)).toEqual(["C", "D"]);
+  expect(holdingCollections(gc, rowOf(gc, "S2"))).toEqual([]);
+});
+
+test("holdingCollections excludes the row's own work", () => {
+  const c = w("C", "read");
+  const s1 = w("S1", "read");
+  const gc = compare([c, s1], { [c.workId]: ["B-S1", "B-C"] });
+  expect(holdingCollections(gc, rowOf(gc, "S1")).map((x) => x.title)).toEqual(["C"]);
+  expect(holdingCollections(gc, rowOf(gc, "C"))).toEqual([]);
 });

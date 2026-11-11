@@ -7,7 +7,7 @@ import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.serve
 import { matchKey } from "../app/lib/normalize";
 import {
   addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember, loadComparison,
-  saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
+  keepOnlyInCollection, saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../app/lib/series-compare.server";
 import { visibleMembers, groupSeries } from "../app/lib/series-groups";
 import { allRows } from "../app/lib/series-standing";
@@ -436,4 +436,53 @@ test("undismiss refuses a member that is not dismissed", async () => {
   expect(db.select().from(release).all().map((r) => r.state)).toEqual(["new"]);
   await dismissSeriesMember(db, source, id, "HB2");
   await undismissSeriesMember(db, source, id, "HB2");
+});
+
+async function keepOnlySetup(db: Db, status: "want_to_read" | "read" = "want_to_read") {
+  const id = seed(db, [{ title: "Act One", pos: 1 }, { title: "Act Two", pos: 2 }]);
+  const coll = workIdOf(db, "Act One");
+  const story = workIdOf(db, "Act Two");
+  await linkWorkToMember(db, source, id, story, "HB2");
+  upsertLibraryEntry(db, coll, { status: "read" });
+  upsertLibraryEntry(db, story, { status });
+  return { id, coll, story };
+}
+const rowFor = async (db: Db, id: number, bookId: string) =>
+  allRows((await loadComparison(db, source, id, { cacheOnly: false }))!).find((r) => r.member.externalId === bookId)!;
+
+test("keep only deletes the separate work and the story becomes contained", async () => {
+  const db = createTestDb();
+  const { id, coll, story } = await keepOnlySetup(db);
+  await saveCollectionContents(db, source, id, coll, ["HB2"]);
+  expect((await rowFor(db, id, "HB2")).kind).toBe("owned");
+  await keepOnlyInCollection(db, source, id, story, false);
+  expect(db.select().from(work).where(eq(work.id, story)).get()).toBeUndefined();
+  const row = await rowFor(db, id, "HB2");
+  expect(row.kind).toBe("contained");
+  expect(row.kind === "contained" && row.collection.workId).toBe(coll);
+  expect(db.select().from(work).where(eq(work.id, coll)).get()).toBeDefined();
+});
+
+test("keep only refuses without confirmation when the work has read events", async () => {
+  const db = createTestDb();
+  const { id, coll, story } = await keepOnlySetup(db, "read");
+  await saveCollectionContents(db, source, id, coll, ["HB2"]);
+  db.insert(consumptionEvent).values({ workId: story, source: "manual", occurredAt: "2026-01-01" }).run();
+  const p = keepOnlyInCollection(db, source, id, story, false);
+  await expect(p).rejects.toBeInstanceOf(CompareError);
+  await expect(p).rejects.toMatchObject({ message: "Tick the confirmation to delete read history", userFacing: true });
+  expect(db.select().from(work).where(eq(work.id, story)).get()).toBeDefined();
+  await keepOnlyInCollection(db, source, id, story, true);
+  expect(db.select().from(work).where(eq(work.id, story)).get()).toBeUndefined();
+});
+
+test("keep only refuses when no other collection holds it", async () => {
+  const db = createTestDb();
+  const { id, coll, story } = await keepOnlySetup(db);
+  const p = keepOnlyInCollection(db, source, id, story, false);
+  await expect(p).rejects.toMatchObject({ message: "That book is not in a collection here.", userFacing: false });
+  expect(db.select().from(work).where(eq(work.id, story)).get()).toBeDefined();
+  await saveCollectionContents(db, source, id, coll, ["HB2"]);
+  await keepOnlyInCollection(db, source, id, story, false);
+  expect(db.select().from(work).where(eq(work.id, story)).get()).toBeUndefined();
 });

@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { collectionContent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
-import { ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
+import { deleteWork, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { collectionStories } from "./collection-stories.server";
 import { collectionContents } from "./collection-contents.server";
 import { getSeriesFollow } from "./follows.server";
@@ -13,8 +13,9 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
 import { shownBookIds } from "./series-shown.server";
-import { applyContents } from "./series-contents";
-import { groupComparison, type GroupedComparison } from "./series-standing";
+import { applyContents, holdingCollections } from "./series-contents";
+import { allRows, groupComparison, type GroupedComparison } from "./series-standing";
+import { workSnapshot } from "./work-maintenance.server";
 
 function matchedSeries(db: Db, seriesId: number) {
   const s = db.select().from(series).where(eq(series.id, seriesId)).get();
@@ -247,6 +248,20 @@ export async function saveCollectionContents(
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(and(eq(release.followId, f.id), inArray(release.matchKey, keys), inArray(release.state, ["new", "seen"]))).run();
   });
+}
+
+/** Deletes a separate owned work whose story another claimed collection already contains. */
+export async function keepOnlyInCollection(
+  db: Db, source: SeriesSource, seriesId: number, workId: number, confirmHistory: boolean,
+): Promise<void> {
+  const gc = await loadComparison(db, source, seriesId, { cacheOnly: false });
+  const row = gc && allRows(gc).find((r) => (r.kind === "owned" || r.kind === "assumed") && r.work.workId === workId);
+  if (!gc || !row || !holdingCollections(gc, row).length) throw new CompareError("That book is not in a collection here.", false);
+  const snap = workSnapshot(db, workId);
+  if (snap && snap.eventCount > 0 && !confirmHistory) {
+    throw new CompareError("Tick the confirmation to delete read history", true);
+  }
+  deleteWork(db, workId);
 }
 
 export async function showSeriesMember(db: Db, source: SeriesSource, seriesId: number, bookId: string): Promise<void> {

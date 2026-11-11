@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import { Form, Link } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
 import { contentsWork } from "../lib/series-contents";
@@ -7,6 +8,7 @@ import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Input } from "./Input";
+import { RowMenu } from "./RowMenu";
 import { Select } from "./Select";
 
 function StatusSelect({ label }: { label: string }) {
@@ -97,136 +99,230 @@ function Candidate({ member, checked }: { member: SeriesMember; checked: boolean
   );
 }
 
+function contentCandidates(rows: CompareRow[], work: LibraryWork): CompareRow[] {
+  return rows.filter((r) => !isRescued(r) && contentsWork(r)?.workId !== work.workId);
+}
+
+function contentsCount(work: LibraryWork, compare: GroupedComparison): number {
+  const ticked = compare.contents[work.workId] ?? [];
+  const ids = new Set(compare.groups.flatMap((g) => contentCandidates(g.rows, work).map((r) => r.member.externalId)));
+  return ticked.filter((id) => ids.has(id)).length;
+}
+
 /** Which of the series' books a collection holds; saving with none ticked clears it. */
 function ContentsForm({ work, compare }: { work: LibraryWork; compare: GroupedComparison }) {
   const ticked = compare.contents[work.workId] ?? [];
-  const candidates = (rows: CompareRow[]) => rows.filter((r) => !isRescued(r) && contentsWork(r)?.workId !== work.workId);
-  const candidateIds = new Set(compare.groups.flatMap((g) => candidates(g.rows).map((r) => r.member.externalId)));
-  const count = ticked.filter((id) => candidateIds.has(id)).length;
-  const list = (rows: CompareRow[]) => candidates(rows)
+  const list = (rows: CompareRow[]) => contentCandidates(rows, work)
     .map((r) => <Candidate key={r.member.externalId} member={r.member} checked={ticked.includes(r.member.externalId)} />);
   return (
-    <details className="mt-1 text-sm">
-      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Contents… ({count})</summary>
-      <Form method="post" preventScrollReset className="mt-2 space-y-2">
-        <input type="hidden" name="intent" value="compare_contents" />
-        <input type="hidden" name="workId" value={work.workId} />
-        <p className="text-xs text-gray-600 dark:text-gray-300">Which of this series' books does {work.title} contain?</p>
-        {compare.groups.filter((g) => g.kind !== "main").map((g) => (
-          <fieldset key={`${g.kind}:${g.name ?? ""}`}>
-            <legend className="text-xs font-semibold text-gray-900 dark:text-gray-100">{groupLabel(g)}</legend>
-            {list(g.rows)}
-          </fieldset>
-        ))}
-        {compare.groups.filter((g) => g.kind === "main").map((g) => (
-          <details key="main">
-            <summary className="cursor-pointer text-xs font-semibold text-gray-900 dark:text-gray-100">{groupLabel(g)}</summary>
-            {list(g.rows)}
-          </details>
-        ))}
-        <Button type="submit" size="sm">Save contents</Button>
-      </Form>
+    <Form method="post" preventScrollReset className="space-y-2 py-2 text-sm">
+      <input type="hidden" name="intent" value="compare_contents" />
+      <input type="hidden" name="workId" value={work.workId} />
+      <p className="text-xs text-gray-600 dark:text-gray-300">Which of this series' books does {work.title} contain?</p>
+      {compare.groups.filter((g) => g.kind !== "main").map((g) => (
+        <fieldset key={`${g.kind}:${g.name ?? ""}`}>
+          <legend className="text-xs font-semibold text-gray-900 dark:text-gray-100">{groupLabel(g)}</legend>
+          {list(g.rows)}
+        </fieldset>
+      ))}
+      {compare.groups.filter((g) => g.kind === "main").map((g) => (
+        <details key="main">
+          <summary className="cursor-pointer text-xs font-semibold text-gray-900 dark:text-gray-100">{groupLabel(g)}</summary>
+          {list(g.rows)}
+        </details>
+      ))}
+      <Button type="submit" size="sm">Save contents</Button>
+    </Form>
+  );
+}
+
+type Contents = { count: number; open: boolean; setOpen: (open: boolean) => void };
+
+/** The switch for the checklist, which renders as its own row under this one (see MemberRow). */
+function ContentsToggle({ contents }: { contents: Contents }) {
+  return (
+    <details open={contents.open} onToggle={(e) => contents.setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Contents… ({contents.count})</summary>
     </details>
   );
 }
 
-function RowCells({ row, followed, compare }: { row: CompareRow; followed: boolean; compare: GroupedComparison }) {
-  const collection = contentsWork(row);
-  const rescued = isRescued(row);
+function sameTitle(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function Grey({ children }: { children: ReactNode }) {
+  return <span className="text-xs text-gray-500 dark:text-gray-400">{children}</span>;
+}
+
+function TitleLink({ row, work }: { row: CompareRow; work: LibraryWork }) {
+  return (
+    <>
+      <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{row.member.title}</Link>
+      {sameTitle(row.member.title, work.title) ? null : <> <Grey>· {work.title}</Grey></>}
+    </>
+  );
+}
+
+function StatusBadge({ work }: { work: LibraryWork }) {
+  return work.status ? <Badge tone={work.status}>{work.status}</Badge> : null;
+}
+
+function TitleCell({ row }: { row: CompareRow }) {
   switch (row.kind) {
     case "owned": {
-      const differs = row.positionDiffers && !rescued;
+      const differs = row.positionDiffers && !isRescued(row);
       return (
         <>
-          <td className="py-2">✓ <WorkLabel work={row.work} />
-            {differs ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">position {row.work.position ?? "—"} → {row.member.position}</span> : null}
-          </td>
-          <td className="py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {differs ? (
-                <Form method="post" preventScrollReset>
-                  <input type="hidden" name="intent" value="compare_position" />
-                  <input type="hidden" name="workId" value={row.work.workId} />
-                  <Button type="submit" variant="secondary" size="sm" aria-label={`Use ${row.member.position} for ${row.work.title}`}>
-                    Use {row.member.position}
-                  </Button>
-                </Form>
-              ) : null}
-              <WorkControls work={row.work} />
-            </div>
-            {collection ? <ContentsForm work={collection} compare={compare} /> : null}
-          </td>
+          <TitleLink row={row} work={row.work} />
+          {differs ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">position {row.work.position ?? "—"} → {row.member.position}</span> : null}
         </>
       );
     }
+    case "assumed":
+      return <>⚠ <TitleLink row={row} work={row.work} /> <Grey>(matched by {row.via})</Grey></>;
+    case "duplicate":
+      return <TitleLink row={row} work={row.works[0]} />;
+    case "typed":
+      return <>{row.member.title} <Grey>· not in Hardcover's list</Grey></>;
+    default:
+      return <>{row.member.title}</>;
+  }
+}
+
+function StatusCell({ row }: { row: CompareRow }) {
+  switch (row.kind) {
+    case "owned":
+      return <>✓ <StatusBadge work={row.work} /></>;
+    case "assumed":
+      return <StatusBadge work={row.work} />;
+    case "duplicate":
+      return <>⧉ {row.works.length} copies</>;
     case "contained":
     case "typed":
       return (
         <>
-          <td className="py-2">✓ in <WorkLabel work={row.collection} /></td>
-          <td className="py-2" />
+          ✓ in{" "}
+          {row.kind === "contained" && row.nested ? row.collection.title : (
+            <Link to={`/works/${row.collection.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{row.collection.title}</Link>
+          )}{" "}
+          <StatusBadge work={row.collection} />
+        </>
+      );
+    case "missing":
+      return <span className="text-gray-500 dark:text-gray-400">— missing</span>;
+    case "dismissed":
+      return <span className="text-gray-400 dark:text-gray-500">dismissed</span>;
+  }
+}
+
+function MenuItems({ row, followed, contents }: { row: CompareRow; followed: boolean; contents: Contents | null }) {
+  switch (row.kind) {
+    case "owned":
+      return (
+        <>
+          {row.positionDiffers && !isRescued(row) ? (
+            <Form method="post" preventScrollReset>
+              <input type="hidden" name="intent" value="compare_position" />
+              <input type="hidden" name="workId" value={row.work.workId} />
+              <Button type="submit" variant="secondary" size="sm" aria-label={`Use ${row.member.position} for ${row.work.title}`}>
+                Use {row.member.position}
+              </Button>
+            </Form>
+          ) : null}
+          <WorkControls work={row.work} />
+          {contents ? <ContentsToggle contents={contents} /> : null}
         </>
       );
     case "assumed":
       return (
         <>
-          <td className="py-2">⚠ <WorkLabel work={row.work} /> <span className="text-xs text-gray-500 dark:text-gray-400">(matched by {row.via})</span></td>
-          <td className="py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {rescued ? null : (
-                <Form method="post" preventScrollReset>
-                  <input type="hidden" name="intent" value="compare_link" />
-                  <input type="hidden" name="workId" value={row.work.workId} />
-                  <input type="hidden" name="bookId" value={row.member.externalId} />
-                  <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
-                </Form>
-              )}
-              <WorkControls work={row.work} />
-            </div>
-            {collection ? <ContentsForm work={collection} compare={compare} /> : null}
-          </td>
+          {isRescued(row) ? null : (
+            <Form method="post" preventScrollReset>
+              <input type="hidden" name="intent" value="compare_link" />
+              <input type="hidden" name="workId" value={row.work.workId} />
+              <input type="hidden" name="bookId" value={row.member.externalId} />
+              <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
+            </Form>
+          )}
+          <WorkControls work={row.work} />
+          {contents ? <ContentsToggle contents={contents} /> : null}
         </>
       );
     case "duplicate":
       return (
         <>
-          <td className="py-2">⧉ {row.works.length} copies: {row.works.map((w, i) => <span key={w.workId}>{i ? " · " : ""}<WorkLabel work={w} /></span>)}</td>
-          <td className="py-2">
-            <div className="space-y-1">
-              {row.works.map((w) => (
-                <div key={w.workId} className="flex flex-wrap items-center gap-2"><WorkControls work={w} /></div>
-              ))}
-              <p className="text-xs text-gray-500 dark:text-gray-400">merging comes in the next update</p>
+          {row.works.map((w) => (
+            <div key={w.workId} className="space-y-1">
+              <Link to={`/works/${w.workId}`} className="block hover:text-orange-600 dark:hover:text-orange-400">Open {w.title}</Link>
+              <WorkControls work={w} />
             </div>
-          </td>
+          ))}
+          <p className="text-xs text-gray-500 dark:text-gray-400">merging comes in the next update</p>
         </>
       );
     case "missing":
       return (
         <>
-          <td className="py-2 text-gray-500 dark:text-gray-400">— missing</td>
-          <td className="py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <AddForm row={row} />
-              {followed ? (
-                <Form method="post" preventScrollReset>
-                  <input type="hidden" name="intent" value="compare_dismiss" />
-                  <input type="hidden" name="bookId" value={row.member.externalId} />
-                  <Button type="submit" variant="secondary" size="sm" aria-label={`Dismiss ${row.member.title}`}>Dismiss</Button>
-                </Form>
-              ) : null}
-            </div>
-          </td>
+          <AddForm row={row} />
+          {followed ? (
+            <Form method="post" preventScrollReset>
+              <input type="hidden" name="intent" value="compare_dismiss" />
+              <input type="hidden" name="bookId" value={row.member.externalId} />
+              <Button type="submit" variant="secondary" size="sm" aria-label={`Dismiss ${row.member.title}`}>Dismiss</Button>
+            </Form>
+          ) : null}
         </>
       );
     case "dismissed":
-      return (
-        <>
-          <td className="py-2 text-gray-400 dark:text-gray-500">dismissed</td>
-          <td className="py-2"><AddForm row={row} /></td>
-        </>
-      );
+      return <AddForm row={row} />;
+    default:
+      return null;
   }
+}
+
+function isNested(row: CompareRow): boolean {
+  return row.kind === "typed" || (row.kind === "contained" && row.nested);
+}
+
+function Tag({ children }: { children: string }) {
+  return (
+    <span className="ml-2 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+      {children}
+    </span>
+  );
+}
+
+/** A row plus, while its Contents checklist is open, a full-width row under it. */
+function MemberRow({ row, followed, compare }: { row: CompareRow; followed: boolean; compare: GroupedComparison }) {
+  const [open, setOpen] = useState(false);
+  const m = isGrouped(row.member) ? row.member : null;
+  const collection = contentsWork(row);
+  const contents: Contents | null = collection ? { count: contentsCount(collection, compare), open, setOpen } : null;
+  const nested = isNested(row);
+  return (
+    <>
+      <tr className="border-t border-gray-100 align-top dark:border-gray-800">
+        <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
+        <td className={nested ? "py-1 border-l-2 border-orange-300 pl-2" : "py-1"}>
+          <TitleCell row={row} />{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}
+        </td>
+        <td className="py-1"><StatusCell row={row} /></td>
+        <td className="py-1 text-right">
+          {nested ? null : (
+            <RowMenu label={`Actions for ${row.member.title}`}>
+              <MenuItems row={row} followed={followed} contents={contents} />
+            </RowMenu>
+          )}
+        </td>
+      </tr>
+      {collection && open ? (
+        <tr key={`${row.member.externalId}:contents`}>
+          <td colSpan={4}><ContentsForm work={collection} compare={compare} /></td>
+        </tr>
+      ) : null}
+    </>
+  );
 }
 
 function PairForm({ work, pairable }: { work: LibraryWork; pairable: SeriesMember[] }) {
@@ -252,26 +348,18 @@ function WorkList({ title, works, pairable, inList }: {
   return (
     <div className="mt-4">
       <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h3>
-      <ul className="space-y-2 text-sm">
+      <ul className="space-y-1 text-sm">
         {works.map((w) => (
           <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
             <span><WorkLabel work={w} />{w.position != null ? <span className="text-xs text-gray-500 dark:text-gray-400"> · #{w.position}</span> : null}</span>
-            <span className="flex flex-wrap items-center gap-2">
+            <RowMenu label={`Actions for ${w.title}`}>
               {pairable.length ? <PairForm work={w} pairable={pairable} /> : null}
               {inList ? <PositionForm work={w} /> : <RemoveForm work={w} />}
-            </span>
+            </RowMenu>
           </li>
         ))}
       </ul>
     </div>
-  );
-}
-
-function Tag({ children }: { children: string }) {
-  return (
-    <span className="ml-2 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-      {children}
-    </span>
   );
 }
 
@@ -288,22 +376,13 @@ function GroupTable({ group, followed, compare }: { group: GroupedRows; followed
           <thead>
             <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
               <th className="w-12 py-1">#</th>
-              <th className="py-1">Hardcover</th>
-              <th className="py-1">Your library</th>
+              <th className="py-1"><span className="sr-only">Title</span></th>
+              <th className="py-1"><span className="sr-only">Status</span></th>
               <th className="py-1"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            {group.rows.map((row) => {
-              const m = isGrouped(row.member) ? row.member : null;
-              return (
-                <tr key={row.member.externalId} className="border-t border-gray-100 align-top dark:border-gray-800">
-                  <td className="py-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
-                  <td className={row.kind === "contained" && row.nested ? "py-2 pl-6" : "py-2"}>{row.member.title}{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}</td>
-                  <RowCells row={row} followed={followed} compare={compare} />
-                </tr>
-              );
-            })}
+            {group.rows.map((row) => <MemberRow key={row.member.externalId} row={row} followed={followed} compare={compare} />)}
           </tbody>
         </table>
       </div>

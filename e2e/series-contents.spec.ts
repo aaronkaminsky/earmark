@@ -36,14 +36,18 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   const row = (title: string) => stories.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
   await expect(row("Tale Gamma")).toContainText("missing");
   const collected = row("Tales Collected");
-  await expect(collected.locator("summary").first()).toHaveText("Contents… (0)");
+  await collected.getByLabel("Actions for Tales Collected").click();
+  const toggle = collected.locator("details:not([data-row-menu]) > summary");
+  await expect(toggle).toHaveText("Contents… (0)");
 
-  await collected.locator("summary").first().click();
-  await collected.getByLabel(/Tale Gamma/).check();
-  await collected.getByLabel(/Tale Alpha/).check();
-  await collected.getByRole("button", { name: "Save contents" }).click();
+  // The checklist opens as a full-width row under the collection's row.
+  await toggle.click();
+  const checklist = stories.locator("tr", { has: page.getByRole("button", { name: "Save contents" }) });
+  await checklist.getByLabel(/Tale Gamma/).check();
+  await checklist.getByLabel(/Tale Alpha/).check();
+  await checklist.getByRole("button", { name: "Save contents" }).click();
 
-  await expect(collected.locator("summary").first()).toHaveText("Contents… (2)");
+  await expect(toggle).toHaveText("Contents… (2)");
   await expect(stories.locator("tbody > tr").locator("td:nth-child(2)")).toHaveText([/^Tale Beta/, /^Tales Collected/, /^Tale Alpha/, /^Tale Gamma/]);
   await expect(row("Tale Alpha")).toContainText("in Tales Collected");
   await expect(row("Tale Gamma")).toContainText("in Tales Collected");

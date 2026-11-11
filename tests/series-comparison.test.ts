@@ -81,7 +81,7 @@ test("the number column shows a story's group position", () => {
       ],
     }],
   });
-  expect(html).toContain('<td class="py-2 text-gray-500 dark:text-gray-400">10.3</td>');
+  expect(html).toContain('<td class="py-1 pr-2 text-gray-500 dark:text-gray-400">10.3</td>');
   expect(html).toContain("Short stories &amp; novellas");
 });
 
@@ -112,5 +112,84 @@ test("the hidden list renders only when something is hidden", () => {
   expect(shown).toContain("Translated One — other edition");
   const none = render({ ...base, groups });
   expect(none).toContain("Main One");
-  expect(none).not.toContain("<details");
+  expect(none).not.toContain("Show ");
+});
+
+const menuSlices = (html: string) => html.match(/<details data-row-menu[\s\S]*?<\/details>/g) ?? [];
+
+test("an owned row shows one title, linked to its work, with no second title when they match", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 2, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Same Title", { group: "main", position: 1, groupPosition: 1 }),
+          work: work(11, "  same title ", 1) },
+        { kind: "owned", via: "link", positionDiffers: false, member: member("B", "Small Favor", { group: "main", position: 2, groupPosition: 2 }),
+          work: work(12, "Small Favor (Dresden Files, #10)", 2) },
+      ],
+    }],
+  });
+  expect(html.match(/href="\/works\/11"/g)).toHaveLength(1);
+  expect(html).toContain(">Same Title</a>");
+  expect(html).not.toContain("· same title");
+  expect(html).not.toContain("· <!-- -->same title");
+  expect(html).toMatch(/· (<!-- -->)?Small Favor \(Dresden Files, #10\)/);
+  expect(html).toContain(">Small Favor</a>");
+});
+
+test("row actions live in the row menu, once each", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 1, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: true, member: member("M", "Main Two", { group: "main", position: 2, groupPosition: 2 }),
+          work: work(4, "Main Two", 9) },
+        { kind: "missing", release: null, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(2);
+  const labels = ["Use 2 for Main Two", "Position of Main Two", "Set position of Main Two", "Remove Main Two from series", "Add Main Three", "Status for Main Three"];
+  for (const l of labels) {
+    expect(html.split(`aria-label="${l}"`)).toHaveLength(2);
+    expect(slices.filter((s) => s.includes(`aria-label="${l}"`))).toHaveLength(1);
+  }
+  expect(slices[0]).toContain('aria-label="Actions for Main Two"');
+  expect(slices[1]).toContain('aria-label="Actions for Main Three"');
+  expect(slices[1]).not.toContain("Remove Main Two");
+});
+
+test("a missing row has no link, an owned row in the same render has one", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 1, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(21, "Owned One", 1) },
+        { kind: "missing", release: null, member: member("B", "Missing Two", { group: "main", position: 2, groupPosition: 2 }) },
+      ],
+    }],
+  });
+  expect(html.match(/<a /g)).toHaveLength(1);
+  expect(html).toContain('href="/works/21"');
+  expect(html).toContain("Missing Two");
+  expect(html).toContain("— missing");
+});
+
+test("a nested contained row has no menu, an owned row in the same group does", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "stories", name: null, read: 2, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: work(30, "Tales Collected", null) },
+        { kind: "contained", nested: true, member: member("D", "Tale Alpha", { group: "stories" }), collection: work(30, "Tales Collected", null) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(1);
+  expect(slices[0]).toContain('aria-label="Actions for Tales Collected"');
+  expect(html).not.toContain("Actions for Tale Alpha");
+  expect(html).toContain("border-l-2 border-orange-300 pl-2");
+  expect(html).toContain("Tale Alpha");
 });

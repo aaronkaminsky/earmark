@@ -252,14 +252,15 @@ test("a contained main member that's next unread names its collection in main", 
   expect(next.also).toBeNull();
 });
 
-test("next up never names a typed story", () => {
+test("next up names the collection of a typed story, not the story", () => {
   const g = built(["Built One"], ["Built Side"]);
-  const box = w("Built Side", "want_to_read");
+  const done = w("Built Side", "read");
+  const unread = w("Built Side", "want_to_read");
   const gc = applyContents(
-    compare(g, [w("Built One", "read"), box]), {}, { [box.workId]: [{ id: 1, title: "Typed Tale", position: 0.5 }] },
+    compare(g, [w("Built One", "read"), done, unread]), {}, { [unread.workId]: [{ id: 1, title: "Typed Tale", position: 0.5 }] },
   );
-  expect(gc.groups.find((x) => x.kind === "spinoff")!.rows.map((r) => r.kind)).toEqual(["assumed", "typed"]);
-  const next = seriesStanding(gc);
-  expect(next.also?.title).toBe("Built Side");
-  expect(next.also?.workId).toBe(box.workId);
+  expect(gc.groups.find((x) => x.kind === "spinoff")!.rows.map((r) => r.kind)).toEqual(["duplicate", "typed"]);
+  expect(seriesStanding(gc).also).toEqual({
+    title: "Built Side", workId: unread.workId, groupName: "Spinoff: Built Spin",
+  });
 });

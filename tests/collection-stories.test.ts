@@ -71,3 +71,15 @@ test("collectionStories returns only the requested series' stories", () => {
   expect(collectionStories(db, s1, [c])[c].map((x) => x.title)).toEqual(["In One"]);
   expect(collectionStories(db, s2, [c])[c].map((x) => x.title)).toEqual(["In Two"]);
 });
+
+test("a removal id from the same collection's story in another series is refused and kept", () => {
+  const db = createTestDb();
+  const a = addSeries(db, "Story Series A");
+  const b = addSeries(db, "Story Series B");
+  const c = addWork(db, "Story Box");
+  saveCollectionStories(db, a, c, add("In A"));
+  saveCollectionStories(db, b, c, add("In B"));
+  const inB = collectionStories(db, b, [c])[c][0].id;
+  expect(() => saveCollectionStories(db, a, c, { remove: [inB], add: null })).toThrow(CompareError);
+  expect(collectionStories(db, b, [c])[c].map((x) => x.title)).toEqual(["In B"]);
+});

@@ -48,4 +48,38 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   await expect(page.getByRole("button", { name: "Volumes" })).toHaveAttribute("aria-pressed", "false");
   // Issues excludes compilation-flagged Group Rising, so the translation takes #2.
   await expect(page.getByText("Next up: Grupo Ascenso", { exact: true })).toBeVisible();
+
+  // Row menus: one open at a time, Escape and an outside pointerdown close, and the panel is never clipped.
+  const menus = table.locator("details[data-row-menu]");
+  const isOpen = (i: number) => menus.nth(i).evaluate((d: HTMLDetailsElement) => d.open);
+  await menus.nth(0).locator("summary").click();
+  await expect.poll(() => isOpen(0)).toBe(true);
+  // The first panel covers the next row's button, so open the second menu by keyboard.
+  await menus.nth(1).locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => isOpen(1)).toBe(true);
+  await expect.poll(() => isOpen(0)).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => isOpen(1)).toBe(false);
+  await menus.nth(1).locator("summary").click();
+  await expect.poll(() => isOpen(1)).toBe(true);
+  await table.getByRole("heading", { name: "Main series" }).click();
+  await expect.poll(() => isOpen(1)).toBe(false);
+
+  const mainGroup = table.locator("div.mb-4", { has: page.getByRole("heading", { name: "Main series" }) });
+  const lastMenu = mainGroup.locator("details[data-row-menu]").last();
+  await lastMenu.locator("summary").click();
+  await expect.poll(() => lastMenu.evaluate((d: HTMLDetailsElement) => d.open)).toBe(true);
+  const panel = lastMenu.locator("div").first();
+  await expect(panel).toBeVisible();
+  await page.screenshot({ path: "/tmp/t7-menu-last-row.png", fullPage: true });
+  const box = await panel.boundingBox();
+  const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(pageHeight);
+  // The wrapper must not clip or scroll: with overflow visible the panel may exceed it freely.
+  const overflow = await mainGroup.locator("table").locator("xpath=..").evaluate((e) => {
+    const c = getComputedStyle(e);
+    return [c.overflowX, c.overflowY];
+  });
+  expect(overflow).toEqual(["visible", "visible"]);
 });

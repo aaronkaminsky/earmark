@@ -193,3 +193,20 @@ test("a nested contained row has no menu, an owned row in the same group does", 
   expect(html).toContain("border-l-2 border-orange-300 pl-2");
   expect(html).toContain("Tale Alpha");
 });
+
+test("a non-nested contained row in the main group has no menu, an owned row in the same render does", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 2, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(40, "Owned One", 1) },
+        { kind: "contained", nested: false, member: member("B", "Held Two", { group: "main", position: 2, groupPosition: 2 }), collection: work(41, "Big Box", null) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(1);
+  expect(slices[0]).toContain('aria-label="Actions for Owned One"');
+  expect(html.match(/data-row-menu/g)).toHaveLength(1);
+  expect(html).toContain("Held Two");
+});

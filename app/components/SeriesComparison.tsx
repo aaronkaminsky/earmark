@@ -281,6 +281,10 @@ function MenuItems({ row, followed, contents }: { row: CompareRow; followed: boo
   }
 }
 
+function hasMenu(row: CompareRow): boolean {
+  return row.kind !== "contained" && row.kind !== "typed";
+}
+
 function isNested(row: CompareRow): boolean {
   return row.kind === "typed" || (row.kind === "contained" && row.nested);
 }
@@ -309,11 +313,11 @@ function MemberRow({ row, followed, compare }: { row: CompareRow; followed: bool
         </td>
         <td className="py-1"><StatusCell row={row} /></td>
         <td className="py-1 text-right">
-          {nested ? null : (
+          {hasMenu(row) ? (
             <RowMenu label={`Actions for ${row.member.title}`}>
               <MenuItems row={row} followed={followed} contents={contents} />
             </RowMenu>
-          )}
+          ) : null}
         </td>
       </tr>
       {collection && open ? (
@@ -371,7 +375,7 @@ function GroupTable({ group, followed, compare }: { group: GroupedRows; followed
         {heading}{" "}
         <span className="text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400">{group.read}/{group.total}</span>
       </h3>
-      <div className="overflow-x-auto">
+      <div>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500 dark:text-gray-400">

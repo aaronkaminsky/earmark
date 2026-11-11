@@ -123,11 +123,12 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
 
   // Rule 2: placeholders, box sets, and adaptations outside the whole main numbers (at one, rule 4 decides).
   const live: Entry[] = [];
+  const wouldHide = new Set<Entry>();
   for (const e of all) {
-    if (isShown(e)) live.push(e);
-    else if (PLACEHOLDER.test(e.title)) hide(e, "placeholder");
-    else if (BOX_SET.test(e.title)) hide(e, "box set");
-    else if (!isMainNumber(e.mainNo) && !e.anthology && !e.bySeriesAuthors && !e.compilation) hide(e, "adaptation");
+    const noise = PLACEHOLDER.test(e.title) ? "placeholder" : BOX_SET.test(e.title) ? "box set"
+      : !isMainNumber(e.mainNo) && !e.anthology && !e.bySeriesAuthors && !e.compilation ? "adaptation" : null;
+    if (noise && isShown(e)) { live.push(e); wouldHide.add(e); }
+    else if (noise) hide(e, noise);
     else live.push(e);
   }
 
@@ -145,7 +146,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const shownLosers: Row[] = [];
   for (const [n, list] of byNumber) {
     for (const e of list) placed.add(e);
-    const eligible = list.filter((e) => mode === "volumes" || !e.compilation);
+    const eligible = list.filter((e) => !wouldHide.has(e) && (mode === "volumes" || !e.compilation));
     const wellRead = eligible.filter((e) => e.readers >= MIN_READERS);
     const tiers = [wellRead.filter((e) => !e.compilation), wellRead, eligible];
     const rep = mostRead(tiers.find((t) => t.length > 0) ?? []);
@@ -193,7 +194,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const sharesNumber = (a: Entry, b: Entry) => a !== b && a.mainNo != null && a.mainNo === b.mainNo;
   const storyRows: Row[] = [];
   for (const e of stories) {
-    if (e.anthology && stories.some((s) => !s.anthology && sharesNumber(e, s))) {
+    if (!isShown(e) && e.anthology && stories.some((s) => !s.anthology && sharesNumber(e, s))) {
       tagged.push(toMember(e, null));
       continue;
     }

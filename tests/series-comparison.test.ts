@@ -315,7 +315,9 @@ test("keep only warns when the story is read and the collection is not", () => {
   expect(warned).toContain("Keep only in Big Box…");
   expect(warned).toContain('value="compare_keep_in_collection"');
   expect(warned).toContain("Remove Held Story as a separate book? It will stay listed under Big Box.");
-  expect(warned).toMatch(/Held Story<!-- --> will show as <!-- -->want_to_read|Held Story will show as want_to_read, like Big Box\./);
+  expect(warned).toContain("Held Story will show as want to read, like Big Box.");
+  expect(warned).not.toContain("show as want_to_read");
+  expect(warned).toContain("Also delete its read history, if any");
   expect(warned).toContain('name="confirmHistory"');
   expect(warned).not.toMatch(/confirmHistory[^>]*required/);
   expect(warned).toContain("Keep only in Big Box</button>");
@@ -325,6 +327,24 @@ test("keep only warns when the story is read and the collection is not", () => {
   const noHistory = keepOnlyHtml(null, "read");
   expect(noHistory).toContain("Keep only in Big Box…");
   expect(noHistory).not.toContain("confirmHistory");
+});
+
+test("a duplicate row's menu opens each copy and sets position or removes it per copy", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 0, total: 1, rows: [
+        { kind: "duplicate", member: member("D", "Twin Book", { group: "main", position: 1, groupPosition: 1 }), works: [workWith(70, "Twin Book", "read"), workWith(71, "Twin Book Deluxe", null)] },
+      ],
+    }],
+  });
+  expect(html).toContain("Open Twin Book<");
+  expect(html).toContain("Open Twin Book Deluxe<");
+  expect(html).toContain('aria-label="Set position of Twin Book"');
+  expect(html).toContain('aria-label="Set position of Twin Book Deluxe"');
+  expect(html).toContain('aria-label="Remove Twin Book from series"');
+  expect(html).toContain('aria-label="Remove Twin Book Deluxe from series"');
+  expect(html).toContain("merging comes in the next update");
 });
 
 test("a collection with nested rows has a stories toggle; one without does not", () => {

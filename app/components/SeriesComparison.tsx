@@ -11,6 +11,15 @@ import { Input } from "./Input";
 import { RowMenu } from "./RowMenu";
 import { Select } from "./Select";
 
+const STATUS_LABELS: Record<string, string> = {
+  want_to_read: "want to read",
+  in_progress: "in progress",
+  read: "read",
+  abandoned: "abandoned",
+  excluded: "excluded",
+};
+const statusLabel = (status: string | null) => (status == null ? "not read" : STATUS_LABELS[status] ?? status);
+
 function StatusSelect({ label }: { label: string }) {
   return (
     <Select name="status" defaultValue="want_to_read" aria-label={label}>
@@ -25,7 +34,7 @@ function WorkLabel({ work }: { work: LibraryWork }) {
   return (
     <>
       <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{work.title}</Link>
-      {work.status ? <> <Badge tone={work.status}>{work.status}</Badge></> : null}
+      {work.status ? <> <Badge tone={work.status}>{statusLabel(work.status)}</Badge></> : null}
     </>
   );
 }
@@ -179,7 +188,7 @@ function TitleLink({ row, work }: { row: CompareRow; work: LibraryWork }) {
 }
 
 function StatusBadge({ work }: { work: LibraryWork }) {
-  return work.status ? <Badge tone={work.status}>{work.status}</Badge> : null;
+  return work.status ? <Badge tone={work.status}>{statusLabel(work.status)}</Badge> : null;
 }
 
 function TitleCell({ row }: { row: CompareRow }) {
@@ -242,11 +251,11 @@ function KeepOnly({ work, collection }: { work: LibraryWork; collection: Library
         <input type="hidden" name="intent" value="compare_keep_in_collection" />
         <input type="hidden" name="workId" value={work.workId} />
         <p>Remove {work.title} as a separate book? It will stay listed under {collection.title}.</p>
-        {warns ? <p className="text-amber-700 dark:text-amber-400">{work.title} will show as {collection.status ?? "not read"}, like {collection.title}.</p> : null}
+        {warns ? <p className="text-amber-700 dark:text-amber-400">{work.title} will show as {statusLabel(collection.status)}, like {collection.title}.</p> : null}
         {work.status != null ? (
           <label className="flex items-center gap-2">
             <input type="checkbox" name="confirmHistory" value="1" />
-            <span>This book has read history; delete it</span>
+            <span>Also delete its read history, if any</span>
           </label>
         ) : null}
         <Button type="submit" variant="secondary" size="sm">Keep only in {collection.title}</Button>
@@ -502,7 +511,7 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
             <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
               <th className="w-12 py-1">#</th>
               <th className="py-1"><span className="sr-only">Title</span></th>
-              <th className="w-56 py-1"><span className="sr-only">Status</span></th>
+              <th className="w-24 py-1 sm:w-56"><span className="sr-only">Status</span></th>
               <th className="w-10 py-1"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>

@@ -35,7 +35,10 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
       >
         ⋯
       </summary>
-      <div className="absolute right-0 z-10 mt-1 w-max max-w-xs space-y-2 rounded-md border border-gray-200 bg-white p-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900">
+      <div
+        onSubmit={(e) => { e.currentTarget.closest("details")!.open = false; }}
+        className="absolute right-0 z-10 mt-1 w-max max-w-xs space-y-2 rounded-md border border-gray-200 bg-white p-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900"
+      >
         {children}
       </div>
     </details>

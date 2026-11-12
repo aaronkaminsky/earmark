@@ -41,7 +41,6 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   const menu = async (title: string, within = row(title)) => {
     const details = within.locator("details[data-row-menu]").first();
     if (await details.evaluate((d: HTMLDetailsElement) => d.open)) return;
-    await page.keyboard.press("Escape");
     await details.locator("summary").click();
   };
   await menu("Compare Fall");
@@ -59,6 +58,7 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await row("Compare Rising").getByRole("button", { name: "Use 2" }).click();
   await menu("Compare Rising");
   await expect(row("Compare Rising").getByRole("button", { name: "Use 2" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
   // Dismiss needs a follow; adding a dismissed book is the restore.
   await menu("Compare End");

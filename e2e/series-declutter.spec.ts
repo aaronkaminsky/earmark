@@ -40,9 +40,7 @@ test("declutter: manage panel, row menus, folding, dismissed and hidden lists, k
   const row = (scope: typeof table, title: string) =>
     scope.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
   const menu = (scope: typeof table, title: string) => scope.getByLabel(`Actions for ${title}`);
-  // A stale open menu can cover the next row's button; Escape closes whichever is open.
   const openMenu = async (scope: typeof table, title: string) => {
-    await page.keyboard.press("Escape");
     await menu(scope, title).click();
   };
 
@@ -53,6 +51,7 @@ test("declutter: manage panel, row menus, folding, dismissed and hidden lists, k
   await alpha.getByLabel("Status for Fold Alpha").selectOption("read");
   await alpha.getByRole("button", { name: "Add Fold Alpha" }).click();
   await expect(alpha).toContainText("read");
+  await expect(alpha.locator("details[data-row-menu]")).not.toHaveAttribute("open", /.*/);
   await expect(alpha.locator('a[href^="/works/"]').first()).toHaveText("Fold Alpha");
 
   // 3. Contents: Fold Alpha, Fold Beta and a typed story.
@@ -131,4 +130,18 @@ test("declutter: manage panel, row menus, folding, dismissed and hidden lists, k
   await page.getByLabel("Search works by author or title").fill("Fold");
   await page.getByRole("button", { name: "Find books" }).click();
   await expect(page.locator("details#manage-series")).toHaveAttribute("open", /.*/);
+
+  // 9. A 375px phone keeps titles readable, no horizontal scroll, and menus inside the viewport.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const phoneRow = row(main, "Fold One");
+  await expect(phoneRow).toHaveCount(1);
+  const titleBox = await phoneRow.locator("td:nth-child(2)").boundingBox();
+  expect(titleBox!.width).toBeGreaterThanOrEqual(150);
+  await menu(main, "Fold One").scrollIntoViewIfNeeded();
+  await menu(main, "Fold One").click();
+  const panelBox = await phoneRow.locator("details[data-row-menu] > div").boundingBox();
+  expect(panelBox!.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(375);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });

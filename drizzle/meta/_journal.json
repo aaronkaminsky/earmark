@@ -106,6 +106,13 @@
       "when": 1794438407858,
       "tag": "0014_collection_story_member_shown",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1794449071128,
+      "tag": "0015_treat_as_collection",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { collectionContent } from "../db/schema";
+import { collectionContent, work } from "../db/schema";
 import type { CollectionContents } from "./series-contents";
 
 /** The ticked Hardcover book ids per requested collection work, sorted; works with none are absent. */
@@ -14,7 +14,8 @@ export function collectionContents(db: Db, workIds: readonly number[]): Collecti
   return out;
 }
 
-/** Every Hardcover book id ticked in any collection. */
+/** Every Hardcover book id ticked in a work currently flagged as a collection. */
 export function containedBookIds(db: Db): Set<string> {
-  return new Set(db.select({ id: collectionContent.hardcoverBookId }).from(collectionContent).all().map((r) => r.id));
+  return new Set(db.select({ id: collectionContent.hardcoverBookId }).from(collectionContent)
+    .innerJoin(work, eq(work.id, collectionContent.collectionWorkId)).where(eq(work.treatAsCollection, true)).all().map((r) => r.id));
 }

@@ -355,3 +355,53 @@ test("deleteWork removes the work's typed stories through the cascade", () => {
   deleteWork(db, a);
   expect(db.select().from(collectionStory).all().map((r) => r.title)).toEqual(["Kept"]);
 });
+
+test("mergeWorks flags the target when either work is flagged; deleteWork removes the flag with the work", () => {
+  const db = createTestDb();
+  const flag = (id: number) => db.update(work).set({ treatAsCollection: true }).where(eq(work.id, id)).run();
+  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.treatAsCollection;
+  const a = mkWork(db, "A");
+  const b = mkWork(db, "B");
+  flag(b);
+  mergeWorks(db, a, b);
+  expect(read(a)).toBe(true);
+  const c = mkWork(db, "C");
+  const d = mkWork(db, "D");
+  flag(c);
+  mergeWorks(db, c, d);
+  expect(read(c)).toBe(true);
+  const e = mkWork(db, "E");
+  const f = mkWork(db, "F");
+  mergeWorks(db, e, f);
+  expect(read(e)).toBe(false);
+  const g = mkWork(db, "G");
+  flag(g);
+  deleteWork(db, g);
+  expect(read(g)).toBeUndefined();
+  expect(read(a)).toBe(true);
+});
+
+test("mergeWorks flags the target when either work is flagged; deleteWork removes the flag with the work", () => {
+  const db = createTestDb();
+  const flag = (id: number) => db.update(work).set({ treatAsCollection: true }).where(eq(work.id, id)).run();
+  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.treatAsCollection;
+  const a = mkWork(db, "A");
+  const b = mkWork(db, "B");
+  flag(b);
+  mergeWorks(db, a, b);
+  expect(read(a)).toBe(true);
+  const c = mkWork(db, "C");
+  const d = mkWork(db, "D");
+  flag(c);
+  mergeWorks(db, c, d);
+  expect(read(c)).toBe(true);
+  const e = mkWork(db, "E");
+  const f = mkWork(db, "F");
+  mergeWorks(db, e, f);
+  expect(read(e)).toBe(false);
+  const g = mkWork(db, "G");
+  flag(g);
+  deleteWork(db, g);
+  expect(read(g)).toBeUndefined();
+  expect(read(a)).toBe(true);
+});

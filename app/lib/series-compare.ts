@@ -11,6 +11,8 @@ export type LibraryWork = {
   isbnBookId: string | null;
   /** The cached ISBN lookup lists this series among the book's series, even if not as a numbered entry. */
   inHardcoverList: boolean;
+  /** The user set "treat as a collection" on this work, whatever Hardcover flags. */
+  collection: boolean;
 };
 export type ReleaseRef = { id: number; matchKey: string; state: "new" | "seen" | "added" | "dismissed" };
 

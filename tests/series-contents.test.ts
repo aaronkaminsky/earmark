@@ -8,7 +8,7 @@ import { groupComparison, type GroupedComparison } from "../app/lib/series-stand
 let nextId = 100;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, ...o,
+  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: false, ...o,
 });
 const dismissedRelease = (title: string): ReleaseRef => ({ id: 1, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 
@@ -267,4 +267,47 @@ test("holdingCollections excludes the row's own work", () => {
   const gc = compare([c, s1], { [c.workId]: ["B-S1", "B-C"] });
   expect(holdingCollections(gc, rowOf(gc, "S1")).map((x) => x.title)).toEqual(["C"]);
   expect(holdingCollections(gc, rowOf(gc, "C"))).toEqual([]);
+});
+
+const withPlainBook = (): SeriesGrouping => {
+  const g = grouping();
+  g.groups[1].members.push(gm("K", "stories", 3.0));
+  return g;
+};
+const plain = (o: Partial<LibraryWork> = {}) => w("K", "read", o);
+
+test("contentsWork offers Contents for an owned non-main row whose work the user flagged, and not for an unflagged plain one", () => {
+  const flagged = plain({ collection: true });
+  expect(contentsWork(rowOf(compare([flagged], {}, [], withPlainBook()), "K"))?.workId).toBe(flagged.workId);
+  expect(contentsWork(rowOf(compare([plain()], {}, [], withPlainBook()), "K"))).toBeNull();
+  expect(contentsWork(rowOf(compare([w("C", "read")]), "C"))).not.toBeNull();
+});
+
+test("a flagged plain book tags its row 'collection' once; an unflagged one has no such tag", () => {
+  expect(tagsOf(rowOf(compare([plain({ collection: true })], {}, [], withPlainBook()), "K"))).toEqual(["collection"]);
+  expect(tagsOf(rowOf(compare([plain()], {}, [], withPlainBook()), "K"))).toEqual([]);
+  const g = grouping();
+  g.groups[1].members.push(gm("K", "stories", 3.0, { tags: ["collection"], compilation: true }));
+  expect(tagsOf(rowOf(compare([plain({ collection: true })], {}, [], g), "K"))).toEqual(["collection"]);
+});
+
+test("ticks of a book that is not a collection by either flag are ignored; flagging it nests the story", () => {
+  const off = plain();
+  const ignored = compare([off], { [off.workId]: ["B-S2"] }, [], withPlainBook());
+  expect(rowOf(ignored, "S2").kind).toBe("missing");
+  const on = plain({ collection: true });
+  const nested = compare([on], { [on.workId]: ["B-S2"] }, [], withPlainBook());
+  expect(rowOf(nested, "S2").kind).toBe("contained");
+  expect(nestedOf(rowOf(nested, "S2"))).toBe(true);
+});
+
+test("typed stories of an unflagged book do not appear; flagged they do", () => {
+  const story = { id: 1, title: "Typed One", position: 3.1 };
+  const build = (wk: LibraryWork) => {
+    const g = withPlainBook();
+    return applyContents(groupComparison(g, compareSeries(visibleMembers(g), [wk], [], []), "volumes"), {}, { [wk.workId]: [story] });
+  };
+  const hasTyped = (gc: GroupedComparison) => gc.groups.flatMap((g) => g.rows).some((r) => r.kind === "typed");
+  expect(hasTyped(build(plain()))).toBe(false);
+  expect(hasTyped(build(plain({ collection: true })))).toBe(true);
 });

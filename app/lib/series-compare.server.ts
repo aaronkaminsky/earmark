@@ -45,13 +45,14 @@ export async function loadComparison(
     `SELECT w.id workId, w.title, sw.position, le.status,
             (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
              WHERE wc.work_id = w.id ORDER BY wc.rowid LIMIT 1) author,
+            w.treat_as_collection collection,
             (SELECT COALESCE(e.isbn_13, e.isbn_10) FROM edition e
              WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL ORDER BY e.id LIMIT 1) isbn
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
-  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList"> & { isbn: string | null })[];
+  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection"> & { isbn: string | null; collection: number })[];
   // A work can hold Hardcover links for other series' lists, or for a hidden edition, too: prefer a
   // visible member of this list, then a hidden or tag-only one.
   const memberIds = new Set(members.map((m) => m.externalId));
@@ -69,7 +70,7 @@ export async function loadComparison(
   const works: LibraryWork[] = rows.map(({ isbn, ...r }) => {
     const book = isbn ? books.get(isbn) : undefined;
     return {
-      ...r, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
+      ...r, collection: !!r.collection, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
       inHardcoverList: !!book?.series.some((x) => x.externalId === hardcoverId),
     };
   });
@@ -243,6 +244,7 @@ export async function saveCollectionContents(
     }
     const now = new Date().toISOString();
     for (const id of ticked) db.insert(collectionContent).values({ collectionWorkId: workId, hardcoverBookId: id, createdAt: now }).run();
+    if (ticked.length) db.update(work).set({ treatAsCollection: true }).where(eq(work.id, workId)).run();
     const f = getSeriesFollow(db, s.id);
     if (!f) return;
     const keys = ticked.filter((id) => !before.has(id)).map((id) => memberKey(byId.get(id)!));
@@ -250,6 +252,12 @@ export async function saveCollectionContents(
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(and(eq(release.followId, f.id), inArray(release.matchKey, keys), inArray(release.state, ["new", "seen"]))).run();
   });
+}
+
+/** Sets or clears the user's "treat as a collection" flag; ticks and typed stories stay either way. */
+export function setTreatAsCollection(db: Db, seriesId: number, workId: number, on: boolean): void {
+  if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
+  db.update(work).set({ treatAsCollection: on }).where(eq(work.id, workId)).run();
 }
 
 /** Deletes a separate owned work whose story another claimed collection already contains. */

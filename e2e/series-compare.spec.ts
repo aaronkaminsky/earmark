@@ -65,7 +65,10 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await page.click("button:has-text('Follow')");
   await menu("Compare End");
   await row("Compare End").getByRole("button", { name: "Dismiss" }).click();
-  await expect(row("Compare End")).toContainText("dismissed");
+  await expect(row("Compare End")).toHaveCount(0);
+  await page.getByText("Show 1 dismissed").click();
+  await page.getByRole("button", { name: "Put back Compare End" }).click();
+  await expect(row("Compare End")).toContainText("missing");
   await menu("Compare End");
   await row("Compare End").getByRole("button", { name: "Add" }).click();
   await expect(row("Compare End")).toContainText("✓");

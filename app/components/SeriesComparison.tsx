@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Form, Link } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
-import { contentsWork } from "../lib/series-contents";
+import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import type { SeriesMember } from "../providers/types";
@@ -100,7 +100,7 @@ function Candidate({ member, checked }: { member: SeriesMember; checked: boolean
 }
 
 function contentCandidates(rows: CompareRow[], work: LibraryWork): CompareRow[] {
-  return rows.filter((r) => !isRescued(r) && contentsWork(r)?.workId !== work.workId);
+  return rows.filter((r) => r.kind !== "typed" && !isRescued(r) && contentsWork(r)?.workId !== work.workId);
 }
 
 function contentsCount(work: LibraryWork, compare: GroupedComparison): number {
@@ -110,8 +110,9 @@ function contentsCount(work: LibraryWork, compare: GroupedComparison): number {
 }
 
 /** Which of the series' books a collection holds; saving with none ticked clears it. */
-function ContentsForm({ work, compare }: { work: LibraryWork; compare: GroupedComparison }) {
+export function ContentsForm({ work, compare }: { work: LibraryWork; compare: GroupedComparison }) {
   const ticked = compare.contents[work.workId] ?? [];
+  const stories = compare.stories[work.workId] ?? [];
   const list = (rows: CompareRow[]) => contentCandidates(rows, work)
     .map((r) => <Candidate key={r.member.externalId} member={r.member} checked={ticked.includes(r.member.externalId)} />);
   return (
@@ -131,6 +132,19 @@ function ContentsForm({ work, compare }: { work: LibraryWork; compare: GroupedCo
           {list(g.rows)}
         </details>
       ))}
+      <fieldset>
+        <legend className="text-xs font-semibold text-gray-900 dark:text-gray-100">Stories not in Hardcover's list</legend>
+        {stories.map((st) => (
+          <label key={st.id} className="flex items-center gap-2 py-0.5">
+            <input type="checkbox" name="storyRemove" value={st.id} />
+            <span>Remove {st.title}</span>
+          </label>
+        ))}
+        <div className="flex items-center gap-1 py-0.5">
+          <Input name="storyPosition" type="number" step="any" placeholder="#" className="w-16" aria-label="New story number" />
+          <Input name="storyTitle" placeholder="Story title" aria-label="New story title" />
+        </div>
+      </fieldset>
       <Button type="submit" size="sm">Save contents</Button>
     </Form>
   );
@@ -216,7 +230,34 @@ function StatusCell({ row }: { row: CompareRow }) {
   }
 }
 
-function MenuItems({ row, followed, contents }: { row: CompareRow; followed: boolean; contents: Contents | null }) {
+const DONE_STATUSES = new Set(["read", "abandoned", "excluded"]);
+const isDoneStatus = (status: string | null) => status != null && DONE_STATUSES.has(status);
+
+function KeepOnly({ work, collection }: { work: LibraryWork; collection: LibraryWork }) {
+  const warns = isDoneStatus(work.status) && !isDoneStatus(collection.status);
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Keep only in {collection.title}…</summary>
+      <Form method="post" preventScrollReset className="mt-1 max-w-xs space-y-1 text-xs">
+        <input type="hidden" name="intent" value="compare_keep_in_collection" />
+        <input type="hidden" name="workId" value={work.workId} />
+        <p>Remove {work.title} as a separate book? It will stay listed under {collection.title}.</p>
+        {warns ? <p className="text-amber-700 dark:text-amber-400">{work.title} will show as {collection.status ?? "not read"}, like {collection.title}.</p> : null}
+        {work.status != null ? (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="confirmHistory" value="1" />
+            <span>This book has read history; delete it</span>
+          </label>
+        ) : null}
+        <Button type="submit" variant="secondary" size="sm">Keep only in {collection.title}</Button>
+      </Form>
+    </details>
+  );
+}
+
+function MenuItems({ row, followed, contents, keepIn }: {
+  row: CompareRow; followed: boolean; contents: Contents | null; keepIn: LibraryWork[];
+}) {
   switch (row.kind) {
     case "owned":
       return (
@@ -231,6 +272,7 @@ function MenuItems({ row, followed, contents }: { row: CompareRow; followed: boo
             </Form>
           ) : null}
           <WorkControls work={row.work} />
+          {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsToggle contents={contents} /> : null}
         </>
       );
@@ -246,6 +288,7 @@ function MenuItems({ row, followed, contents }: { row: CompareRow; followed: boo
             </Form>
           )}
           <WorkControls work={row.work} />
+          {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsToggle contents={contents} /> : null}
         </>
       );
@@ -276,17 +319,61 @@ function MenuItems({ row, followed, contents }: { row: CompareRow; followed: boo
       );
     case "dismissed":
       return <AddForm row={row} />;
+    case "typed":
+      return (
+        <Form method="post" preventScrollReset>
+          <input type="hidden" name="intent" value="compare_story_remove" />
+          <input type="hidden" name="storyId" value={row.story.id} />
+          <Button type="submit" variant="secondary" size="sm" aria-label={`Remove ${row.member.title} from ${row.collection.title}`}>
+            Remove from {row.collection.title}
+          </Button>
+        </Form>
+      );
     default:
       return null;
   }
 }
 
+function isShown(row: CompareRow): boolean {
+  return isGrouped(row.member) && row.member.shown === true;
+}
+
 function hasMenu(row: CompareRow): boolean {
-  return row.kind !== "contained" && row.kind !== "typed";
+  return row.kind !== "contained" || isShown(row);
 }
 
 function isNested(row: CompareRow): boolean {
-  return row.kind === "typed" || (row.kind === "contained" && row.nested);
+  if (row.kind === "typed") return isGrouped(row.member) && row.member.group !== "main";
+  return row.kind === "contained" && row.nested;
+}
+
+/** The collection a row's nested rows belong to. */
+function foldKey(row: CompareRow): number | null {
+  if (row.kind === "owned" || row.kind === "assumed") return row.work.workId;
+  return row.kind === "duplicate" ? row.works[0].workId : null;
+}
+
+type Fold = { count: number; folded: boolean; controls: string; onToggle: () => void };
+
+function FoldToggle({ fold }: { fold: Fold }) {
+  return (
+    <button
+      type="button" aria-expanded={!fold.folded} aria-controls={fold.controls} onClick={fold.onToggle}
+      className="block text-xs text-gray-600 hover:text-orange-600 dark:text-gray-300 dark:hover:text-orange-400"
+    >
+      {fold.folded ? "▸" : "▾"} {fold.count} {fold.count === 1 ? "story" : "stories"}
+    </button>
+  );
+}
+
+function HideAgain({ row }: { row: CompareRow }) {
+  return (
+    <Form method="post" preventScrollReset>
+      <input type="hidden" name="intent" value="compare_unshow" />
+      <input type="hidden" name="bookId" value={row.member.externalId} />
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Hide ${row.member.title} again`}>Hide again</Button>
+    </Form>
+  );
 }
 
 function Tag({ children }: { children: string }) {
@@ -297,8 +384,12 @@ function Tag({ children }: { children: string }) {
   );
 }
 
+const nestedRowId = (row: CompareRow) => `nested-${row.member.externalId}`;
+
 /** A row plus, while its Contents checklist is open, a full-width row under it. */
-function MemberRow({ row, followed, compare }: { row: CompareRow; followed: boolean; compare: GroupedComparison }) {
+function MemberRow({ row, followed, compare, fold }: {
+  row: CompareRow; followed: boolean; compare: GroupedComparison; fold: Fold | null;
+}) {
   const [open, setOpen] = useState(false);
   const m = isGrouped(row.member) ? row.member : null;
   const collection = contentsWork(row);
@@ -306,16 +397,18 @@ function MemberRow({ row, followed, compare }: { row: CompareRow; followed: bool
   const nested = isNested(row);
   return (
     <>
-      <tr className="border-t border-gray-100 align-top dark:border-gray-800">
+      <tr id={nested ? nestedRowId(row) : undefined} className="border-t border-gray-100 align-top dark:border-gray-800">
         <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
         <td className={nested ? "py-1 border-l-2 border-orange-300 pl-2" : "py-1"}>
           <TitleCell row={row} />{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}
+          {fold ? <FoldToggle fold={fold} /> : null}
         </td>
         <td className="py-1"><StatusCell row={row} /></td>
         <td className="py-1 text-right">
           {hasMenu(row) ? (
             <RowMenu label={`Actions for ${row.member.title}`}>
-              <MenuItems row={row} followed={followed} contents={contents} />
+              <MenuItems row={row} followed={followed} contents={contents} keepIn={holdingCollections(compare, row)} />
+              {isShown(row) ? <HideAgain row={row} /> : null}
             </RowMenu>
           ) : null}
         </td>
@@ -367,8 +460,24 @@ function WorkList({ title, works, pairable, inList }: {
   );
 }
 
-function GroupTable({ group, followed, compare }: { group: GroupedRows; followed: boolean; compare: GroupedComparison }) {
+function GroupTable({ group, followed, compare, folded, onToggle }: {
+  group: GroupedRows; followed: boolean; compare: GroupedComparison;
+  folded: ReadonlySet<number>; onToggle: (workId: number) => void;
+}) {
   const heading = groupLabel(group);
+  const rows = group.rows.filter((r) => r.kind !== "dismissed");
+  let hiddenUnder = false;
+  const body = rows.map((row, i) => {
+    if (isNested(row)) return hiddenUnder ? null : <MemberRow key={row.member.externalId} row={row} followed={followed} compare={compare} fold={null} />;
+    const nested: CompareRow[] = [];
+    while (rows[i + 1 + nested.length] && isNested(rows[i + 1 + nested.length])) nested.push(rows[i + 1 + nested.length]);
+    const key = nested.length ? foldKey(row) : null;
+    hiddenUnder = key != null && folded.has(key);
+    const fold = key == null ? null : {
+      count: nested.length, folded: hiddenUnder, controls: nested.map(nestedRowId).join(" "), onToggle: () => onToggle(key),
+    };
+    return <MemberRow key={row.member.externalId} row={row} followed={followed} compare={compare} fold={fold} />;
+  });
   return (
     <div className="mb-4">
       <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -376,37 +485,73 @@ function GroupTable({ group, followed, compare }: { group: GroupedRows; followed
         <span className="text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400">{group.read}/{group.total}</span>
       </h3>
       <div>
-        <table className="w-full text-sm">
+        <table className="w-full table-fixed text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
               <th className="w-12 py-1">#</th>
               <th className="py-1"><span className="sr-only">Title</span></th>
-              <th className="py-1"><span className="sr-only">Status</span></th>
-              <th className="py-1"><span className="sr-only">Actions</span></th>
+              <th className="w-56 py-1"><span className="sr-only">Status</span></th>
+              <th className="w-10 py-1"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody>
-            {group.rows.map((row) => <MemberRow key={row.member.externalId} row={row} followed={followed} compare={compare} />)}
-          </tbody>
+          <tbody>{body}</tbody>
         </table>
       </div>
     </div>
   );
 }
 
+function PutBack({ intent, bookId, title }: { intent: string; bookId: string; title: string }) {
+  return (
+    <Form method="post" preventScrollReset>
+      <input type="hidden" name="intent" value={intent} />
+      <input type="hidden" name="bookId" value={bookId} />
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Put back ${title}`}>Put back</Button>
+    </Form>
+  );
+}
+
 export function SeriesComparison({ compare, followed }: { compare: GroupedComparison; followed: boolean }) {
+  const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (workId: number) => setFolded((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(workId)) next.add(workId);
+    return next;
+  });
+  const dismissed = compare.groups.flatMap((g) => g.rows.filter((r) => r.kind === "dismissed").map((row) => ({ row, group: g })));
   const pairable = compare.groups.flatMap((g) => g.rows)
     .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
   return (
     <section className="mb-6" aria-label="Compared with Hardcover">
-      {compare.groups.map((g) => <GroupTable key={`${g.kind}:${g.name ?? ""}`} group={g} followed={followed} compare={compare} />)}
+      {compare.groups.map((g) => <GroupTable key={`${g.kind}:${g.name ?? ""}`} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} />)}
+      {dismissed.length ? (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {dismissed.length} dismissed</summary>
+          <ul className="mt-2 space-y-1 text-gray-600 dark:text-gray-300">
+            {dismissed.map(({ row, group }) => (
+              <li key={row.member.externalId} className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {isGrouped(row.member) && row.member.groupPosition != null ? <span className="tabular-nums text-gray-500 dark:text-gray-400">{row.member.groupPosition} </span> : null}
+                  {row.member.title} <Grey>· {groupLabel(group)}</Grey>
+                </span>
+                <PutBack intent="compare_undismiss" bookId={row.member.externalId} title={row.member.title} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <WorkList title="Not in Hardcover's list" works={compare.extras} pairable={pairable} inList={false} />
       <WorkList title="In Hardcover's list, not a numbered entry" works={compare.inList} pairable={pairable} inList />
       {compare.hidden.length ? (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {compare.hidden.length} hidden</summary>
           <ul className="mt-2 space-y-1 text-gray-600 dark:text-gray-300">
-            {compare.hidden.map((h, i) => <li key={i}>{h.title} — {h.reason}</li>)}
+            {compare.hidden.map((h) => (
+              <li key={h.bookId} className="flex flex-wrap items-center justify-between gap-2">
+                <span>{h.title} — {h.reason}</span>
+                <PutBack intent="compare_show" bookId={h.bookId} title={h.title} />
+              </li>
+            ))}
           </ul>
         </details>
       ) : null}

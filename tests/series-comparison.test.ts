@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
-import { SeriesComparison } from "../app/components/SeriesComparison";
+import { ContentsForm, SeriesComparison } from "../app/components/SeriesComparison";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
@@ -209,4 +209,133 @@ test("a non-nested contained row in the main group has no menu, an owned row in 
   expect(slices[0]).toContain('aria-label="Actions for Owned One"');
   expect(html.match(/data-row-menu/g)).toHaveLength(1);
   expect(html).toContain("Held Two");
+});
+
+const workWith = (workId: number, title: string, status: string | null): LibraryWork => ({ ...work(workId, title, null), status });
+
+test("dismissed rows are listed under Show N dismissed, not in the group", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 0, total: 1, rows: [
+        { kind: "missing", release: null, member: member("M1", "Kept Missing", { group: "main", position: 1, groupPosition: 1 }) },
+        { kind: "dismissed", release: { id: 1, matchKey: "k", state: "dismissed" }, member: member("D1", "Gone Away", { group: "main", position: 2, groupPosition: 2 }) },
+      ],
+    }],
+  });
+  expect(html).toContain("Show 1 dismissed");
+  expect(html).toContain('aria-label="Put back Gone Away"');
+  expect(html).toContain('value="compare_undismiss"');
+  const table = html.match(/<table[\s\S]*<\/table>/)![0];
+  expect(table).toContain("Kept Missing");
+  expect(table).not.toContain("Gone Away");
+});
+
+test("a hidden entry has Put back", () => {
+  const html = render({ ...base, groups: [], hidden: [{ bookId: "9", title: "Translated One", reason: "other edition" }] });
+  expect(html).toContain("Show 1 hidden");
+  expect(html).toContain('aria-label="Put back Translated One"');
+  expect(html).toContain('value="compare_show"');
+  expect(html).toContain('name="bookId" value="9"');
+});
+
+test("a shown member has Hide again; a normal row does not", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "other", name: null, read: 0, total: 2, rows: [
+        { kind: "missing", release: null, member: member("S1", "Shown One", { shown: true }) },
+        { kind: "missing", release: null, member: member("N1", "Normal One", {}) },
+      ],
+    }],
+  });
+  expect(html).toContain('aria-label="Hide Shown One again"');
+  expect(html).toContain('value="compare_unshow"');
+  expect(html).toContain("Normal One");
+  expect(html).not.toContain("Hide Normal One again");
+});
+
+const coll = work(50, "Tales Collected", null);
+const typedStories = { 50: [{ id: 7, title: "Typed Tale", position: 3 }] };
+const collectionGroups = (withNested: boolean): GroupedComparison["groups"] => [{
+  kind: "stories", name: null, read: 0, total: 4, rows: [
+    { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
+    ...(withNested ? [
+      { kind: "contained", nested: true, member: member("D", "Tale Alpha", { group: "stories" }), collection: coll },
+      { kind: "typed", member: member("typed:7", "Typed Tale", { group: "stories", groupPosition: 3 }), collection: coll, story: typedStories[50][0] },
+    ] as GroupedComparison["groups"][number]["rows"] : []),
+    { kind: "missing", release: null, member: member("E", "Candidate Tale", { group: "stories" }) },
+  ],
+}];
+
+test("a typed story row shows not in Hardcover's list and a remove action", () => {
+  const html = render({ ...base, groups: collectionGroups(true), stories: typedStories });
+  expect(html).toContain("Typed Tale");
+  expect(html).toContain("not in Hardcover&#x27;s list");
+  const slices = menuSlices(html);
+  const typed = slices.filter((s) => s.includes('aria-label="Remove Typed Tale from Tales Collected"'));
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toContain('name="storyId" value="7"');
+  expect(typed[0]).toContain('value="compare_story_remove"');
+  expect(slices.some((s) => s.includes('aria-label="Actions for Tale Alpha"'))).toBe(false);
+});
+
+test("the checklist lists typed stories with remove boxes and a new-story row, and no typed row as a candidate", () => {
+  const compare: GroupedComparison = { ...base, groups: collectionGroups(true), stories: typedStories };
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(ContentsForm, { work: coll, compare }) }]);
+  const html = renderToStaticMarkup(createElement(Stub));
+  expect(html).toContain("Stories not in Hardcover&#x27;s list");
+  expect(html).toMatch(/<input type="checkbox" name="storyRemove" value="7"\/?>/);
+  expect(html).toContain("Remove Typed Tale");
+  expect(html).toContain('aria-label="New story title"');
+  expect(html).toContain('aria-label="New story number"');
+  expect(html).toContain('name="storyTitle"');
+  expect(html).toContain('name="storyPosition"');
+  // Positive control: a real candidate is still a tick box; the typed row is not one.
+  expect(html).toContain('name="bookId" value="E"');
+  expect(html).not.toContain('value="typed:7"');
+});
+
+const keepOnlyHtml = (workStatus: string | null, collectionStatus: string | null) => {
+  const held = workWith(60, "Held Story", workStatus);
+  const box = workWith(61, "Big Box", collectionStatus);
+  return render({
+    ...base, contents: { 61: ["H"] },
+    groups: [{
+      kind: "main", name: null, read: 0, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("H", "Held Story", { group: "main", position: 1, groupPosition: 1 }), work: held },
+        { kind: "owned", via: "link", positionDiffers: false, member: member("B", "Big Box", { group: "main", position: 2, groupPosition: 2 }), work: box },
+      ],
+    }],
+  });
+};
+
+test("keep only warns when the story is read and the collection is not", () => {
+  const warned = keepOnlyHtml("read", "want_to_read");
+  expect(warned).toContain("Keep only in Big Box…");
+  expect(warned).toContain('value="compare_keep_in_collection"');
+  expect(warned).toContain("Remove Held Story as a separate book? It will stay listed under Big Box.");
+  expect(warned).toMatch(/Held Story<!-- --> will show as <!-- -->want_to_read|Held Story will show as want_to_read, like Big Box\./);
+  expect(warned).toContain('name="confirmHistory"');
+  expect(warned).not.toMatch(/confirmHistory[^>]*required/);
+  expect(warned).toContain("Keep only in Big Box</button>");
+  const calm = keepOnlyHtml("read", "read");
+  expect(calm).toContain("Keep only in Big Box…");
+  expect(calm).not.toContain("will show as");
+  const noHistory = keepOnlyHtml(null, "read");
+  expect(noHistory).toContain("Keep only in Big Box…");
+  expect(noHistory).not.toContain("confirmHistory");
+});
+
+test("a collection with nested rows has a stories toggle; one without does not", () => {
+  const withRows = render({ ...base, groups: collectionGroups(true), stories: typedStories });
+  expect(withRows).toContain("▾");
+  expect(withRows).toContain("2 stories");
+  expect(withRows).toContain('aria-expanded="true"');
+  expect(withRows).toContain('aria-controls="nested-D nested-typed:7"');
+  expect(withRows).toContain('id="nested-D"');
+  const without = render({ ...base, groups: collectionGroups(false) });
+  expect(without).toContain("Tales Collected");
+  expect(without).not.toContain("aria-expanded");
+  expect(without).not.toContain("stories</button>");
 });

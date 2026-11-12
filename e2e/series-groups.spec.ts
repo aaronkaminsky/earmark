@@ -72,7 +72,6 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   await expect.poll(() => lastMenu.evaluate((d: HTMLDetailsElement) => d.open)).toBe(true);
   const panel = lastMenu.locator("div").first();
   await expect(panel).toBeVisible();
-  await page.screenshot({ path: "/tmp/t7-menu-last-row.png", fullPage: true });
   const box = await panel.boundingBox();
   const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
   expect(box!.y + box!.height).toBeLessThanOrEqual(pageHeight);

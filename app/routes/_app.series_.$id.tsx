@@ -277,15 +277,17 @@ export async function action({ request, params }: Route.ActionArgs) {
         await linkWorkToMember(db, source, seriesId, workId, bookId);
       } else if (intent === "compare_contents") {
         needWork();
-        const rawPosition = String(form.get("storyPosition") ?? "").trim();
-        const storyPosition = rawPosition === "" ? null : Number(rawPosition);
-        if (storyPosition !== null && !Number.isFinite(storyPosition)) throw new Response("bad position", { status: 400 });
+        const titles = form.getAll("storyTitle").map(String);
+        const positions = form.getAll("storyPosition").map((v) => String(v).trim());
+        const add = titles.map((title, i) => {
+          const position = (positions[i] ?? "") === "" ? null : Number(positions[i]);
+          if (position !== null && !Number.isFinite(position)) throw new Response("bad position", { status: 400 });
+          return { title, position };
+        });
         const storyRemove = form.getAll("storyRemove").map((v) => Number(v));
         if (storyRemove.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad story", { status: 400 });
-        await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String));
-        saveCollectionStories(db, seriesId, workId, {
-          remove: storyRemove, add: { title: String(form.get("storyTitle") ?? ""), position: storyPosition },
-        });
+        await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String),
+          () => saveCollectionStories(db, seriesId, workId, { remove: storyRemove, add }));
       } else if (intent === "compare_show") {
         await showSeriesMember(db, source, seriesId, bookId);
       } else if (intent === "compare_unshow") {

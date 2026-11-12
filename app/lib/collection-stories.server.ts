@@ -16,7 +16,7 @@ export function collectionStories(db: Db, seriesId: number, workIds: readonly nu
 
 export function saveCollectionStories(
   db: Db, seriesId: number, workId: number,
-  change: { remove: number[]; add: { title: string; position: number | null } | null },
+  change: { remove: number[]; add: { title: string; position: number | null }[] },
 ): void {
   const mine = and(eq(collectionStory.seriesId, seriesId), eq(collectionStory.collectionWorkId, workId));
   db.transaction(() => {
@@ -24,13 +24,15 @@ export function saveCollectionStories(
     const ids = new Set(existing.map((r) => r.id));
     if (change.remove.some((id) => !ids.has(id))) throw new CompareError("That story is not typed in for this book.", false);
     if (change.remove.length) db.delete(collectionStory).where(and(mine, inArray(collectionStory.id, change.remove))).run();
-    const title = change.add?.title.trim();
-    if (!change.add || !title) return;
-    const kept = existing.filter((r) => !change.remove.includes(r.id));
-    if (kept.some((r) => r.title.toLowerCase() === title.toLowerCase())) return;
-    db.insert(collectionStory).values({
-      collectionWorkId: workId, seriesId, title, position: change.add.position, createdAt: new Date().toISOString(),
-    }).run();
+    const taken = new Set(existing.filter((r) => !change.remove.includes(r.id)).map((r) => r.title.toLowerCase()));
+    for (const story of change.add) {
+      const title = story.title.trim();
+      if (!title || taken.has(title.toLowerCase())) continue;
+      taken.add(title.toLowerCase());
+      db.insert(collectionStory).values({
+        collectionWorkId: workId, seriesId, title, position: story.position, createdAt: new Date().toISOString(),
+      }).run();
+    }
   });
 }
 

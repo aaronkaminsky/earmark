@@ -214,10 +214,11 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
 /**
  * Stores which of the series' visible members the collection work contains, replacing this series'
  * earlier ticks (ticks for books outside the list stay). Newly ticked members' pending releases on a
- * followed series become added.
+ * followed series become added. `alongside` runs in the same transaction, so a failure there saves nothing.
  */
 export async function saveCollectionContents(
   db: Db, source: SeriesSource, seriesId: number, workId: number, bookIds: readonly string[],
+  alongside?: () => void,
 ): Promise<void> {
   const s = matchedSeries(db, seriesId);
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
@@ -233,6 +234,7 @@ export async function saveCollectionContents(
     eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).all().map((r) => r.value);
   if (ticked.some((id) => own.includes(id))) throw new CompareError("A collection cannot contain itself.", false);
   db.transaction(() => {
+    alongside?.();
     const before = new Set(db.select({ id: collectionContent.hardcoverBookId }).from(collectionContent)
       .where(eq(collectionContent.collectionWorkId, workId)).all().map((r) => r.id));
     if (visible.length) {

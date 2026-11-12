@@ -57,13 +57,16 @@ test("declutter: manage panel, row menus, folding, dismissed and hidden lists, k
   // 3. Contents: Fold Alpha, Fold Beta and a typed story.
   const collected = row(stories, "Fold Collected");
   await openMenu(stories, "Fold Collected");
-  await collected.locator("details:not([data-row-menu]) > summary").click();
-  const checklist = stories.locator("tr", { has: page.getByRole("button", { name: "Save contents" }) });
+  await collected.getByRole("button", { name: /^Contents…/ }).click();
+  const checklist = page.getByRole("dialog", { name: "What's in Fold Collected?" });
   await checklist.getByLabel(/Fold Alpha/).check();
   await checklist.getByLabel(/Fold Beta/).check();
   await checklist.getByLabel("New story title").fill("Fold Typed");
   await checklist.getByLabel("New story number").fill("1.6");
-  await checklist.getByRole("button", { name: "Save contents" }).click();
+  await checklist.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(checklist.locator("label", { hasText: "Fold Typed" }).getByRole("checkbox")).toBeChecked();
+  await checklist.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(checklist).toBeHidden();
 
   await expect(stories.getByRole("heading")).toContainText("/4");
   await expect(row(stories, "Fold Typed")).toContainText("not in Hardcover's list");

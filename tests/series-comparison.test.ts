@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
-import { ContentsForm, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
+import { ContentsDialog, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
@@ -280,20 +280,60 @@ test("a typed story row shows not in Hardcover's list and a remove action", () =
   expect(slices.some((s) => s.includes('aria-label="Actions for Tale Alpha"'))).toBe(false);
 });
 
-test("the checklist lists typed stories with remove boxes and a new-story row, and no typed row as a candidate", () => {
-  const compare: GroupedComparison = { ...base, groups: collectionGroups(true), stories: typedStories };
-  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(ContentsForm, { work: coll, compare }) }]);
-  const html = renderToStaticMarkup(createElement(Stub));
-  expect(html).toContain("Stories not in Hardcover&#x27;s list");
-  expect(html).toMatch(/<input type="checkbox" name="storyRemove" value="7"\/?>/);
-  expect(html).toContain("Remove Typed Tale");
-  expect(html).toContain('aria-label="New story title"');
-  expect(html).toContain('aria-label="New story number"');
-  expect(html).toContain('name="storyTitle"');
-  expect(html).toContain('name="storyPosition"');
-  // Positive control: a real candidate is still a tick box; the typed row is not one.
+const dialogHtml = (compare: GroupedComparison) => {
+  const Stub = createRoutesStub([{
+    path: "/", Component: () => createElement(ContentsDialog, { work: coll, compare, open: false, onClose: () => {} }),
+  }]);
+  return renderToStaticMarkup(createElement(Stub));
+};
+
+test("the Contents menu item is a button counting ticked Hardcover books and typed stories, not a details toggle", () => {
+  const compare = { ...base, groups: collectionGroups(true), stories: typedStories, contents: { 50: ["D"] } };
+  const slice = menuSlices(render(compare)).find((s) => s.includes('aria-label="Actions for Tales Collected"'))!;
+  expect(slice).toMatch(/<button[^>]*type="button"[^>]*>Contents… \(2\)<\/button>/);
+  expect(slice).not.toMatch(/<summary[^>]*>\s*Contents/);
+  expect(slice.match(/<details/g)).toHaveLength(1);
+  // Positive control: the count moves with the typed stories.
+  const none = menuSlices(render({ ...compare, stories: {}, contents: {} })).find((s) => s.includes("Tales Collected"))!;
+  expect(none).toContain("Contents… (0)");
+});
+
+test("the dialog is titled for its collection and lists a typed story ticked, at its number, with the note", () => {
+  const html = dialogHtml({ ...base, groups: collectionGroups(true), stories: typedStories, contents: { 50: ["D"] } });
+  expect(html).toContain("What&#x27;s in Tales Collected?");
+  expect(html).toMatch(/<dialog/);
+  const labels = html.match(/<label[\s\S]*?<\/label>/g)!;
+  const typed = labels.find((l) => l.includes("Typed Tale"))!;
+  expect(typed).toMatch(/<input type="checkbox"[^>]*checked=""/);
+  expect(typed).toContain("not in Hardcover&#x27;s list");
+  expect(typed).toContain(">3<");
+  expect(html).not.toContain("Remove Typed Tale");
+  expect(html).not.toContain('name="storyRemove"');
+  // Positive controls: a Hardcover book is listed; the ticked one is checked, the other is not.
+  expect(labels.find((l) => l.includes("Tale Alpha"))).toMatch(/checked=""/);
+  expect(labels.find((l) => l.includes("Candidate Tale"))).not.toMatch(/checked/);
   expect(html).toContain('name="bookId" value="E"');
   expect(html).not.toContain('value="typed:7"');
+  expect(html).toContain('aria-label="New story title"');
+  expect(html).toContain('aria-label="New story number"');
+  expect(html).toContain(">Add<");
+});
+
+test("typed stories sit among the Hardcover items by number then title, unnumbered last", () => {
+  const stories = { 50: [
+    { id: 1, title: "Zed Unnumbered", position: null }, { id: 2, title: "Mid Tale", position: 2 },
+    { id: 3, title: "Alpha Unnumbered", position: null }, { id: 4, title: "Early Tale", position: 1 },
+  ] };
+  const groups: GroupedComparison["groups"] = [{
+    kind: "stories", name: null, read: 0, total: 4, rows: [
+      { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
+      { kind: "missing", release: null, member: member("H3", "Hc Three", { group: "stories", groupPosition: 3 }) },
+      { kind: "missing", release: null, member: member("H15", "Hc One Half", { group: "stories", groupPosition: 1.5 }) },
+    ],
+  }];
+  const html = dialogHtml({ ...base, groups, stories });
+  const titles = (html.match(/<label[\s\S]*?<\/label>/g) ?? []).map((l) => ["Early Tale", "Hc One Half", "Mid Tale", "Hc Three", "Alpha Unnumbered", "Zed Unnumbered"].find((t) => l.includes(t)));
+  expect(titles).toEqual(["Early Tale", "Hc One Half", "Mid Tale", "Hc Three", "Alpha Unnumbered", "Zed Unnumbered"]);
 });
 
 const keepOnlyHtml = (workStatus: string | null, collectionStatus: string | null) => {

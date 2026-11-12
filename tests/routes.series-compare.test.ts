@@ -260,6 +260,29 @@ test("compare_contents adds a typed story, ignores a blank title, and compare_st
   expect(storyRows(wid)).toEqual([]);
 });
 
+test("compare_contents saves several new stories in one submit, and removals with additions together", async () => {
+  const id = seedCompare("Compare Many Stories");
+  const wid = deluxeId(id);
+  const send = async (pairs: [string, string][]) => {
+    const body = new URLSearchParams({ intent: "compare_contents", workId: String(wid) });
+    for (const [k, v] of pairs) body.append(k, v);
+    const { action } = await import("../app/routes/_app.series_.$id");
+    return (action as any)({ request: await authedRequest(`http://x/series/${id}`, { method: "POST", body }), params: { id: String(id) } });
+  };
+  expect((await send([["storyTitle", "One"], ["storyPosition", "1"], ["storyTitle", "Two"], ["storyPosition", ""], ["storyTitle", "three"], ["storyPosition", "3.5"]])).status).toBe(302);
+  expect(storyRows(wid).map((r) => [r.title, r.position])).toEqual([["One", 1], ["Two", null], ["three", 3.5]]);
+  const [one, two] = storyRows(wid);
+  expect((await send([["storyRemove", String(one.id)], ["storyRemove", String(two.id)], ["storyTitle", "Four"], ["storyPosition", "4"], ["storyTitle", "THREE"], ["storyPosition", ""]])).status).toBe(302);
+  expect(storyRows(wid).map((r) => r.title)).toEqual(["three", "Four"]);
+  // A bad position anywhere, or a bad id, is a 400 and nothing is written.
+  expect((await thrown(send([["storyTitle", "Five"], ["storyPosition", "5"], ["storyTitle", "Six"], ["storyPosition", "x"]]))).status).toBe(400);
+  expect((await thrown(send([["storyRemove", "abc"], ["storyTitle", "Five"], ["storyPosition", "5"]]))).status).toBe(400);
+  expect(storyRows(wid).map((r) => r.title)).toEqual(["three", "Four"]);
+  // A refused contents save (a book outside the list) writes no stories either.
+  expect((await thrown(send([["bookId", "HC-NOPE"], ["storyTitle", "Seven"], ["storyPosition", "7"]]))).status).toBe(400);
+  expect(storyRows(wid).map((r) => r.title)).toEqual(["three", "Four"]);
+});
+
 test("compare_add refuses a typed-story ref", async () => {
   const id = seedCompare("Compare Typed Add");
   const before = getDb().select().from(seriesWork).where(eq(seriesWork.seriesId, id)).all().length;

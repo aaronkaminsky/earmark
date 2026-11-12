@@ -9,7 +9,7 @@ type Db = ReturnType<typeof createTestDb>;
 const addWork = (db: Db, title: string) =>
   ingestCandidate(db, { provider: "t", externalId: title, title, authors: ["Story Author"], isbns: [] }).workId;
 const addSeries = (db: Db, name: string) => db.insert(series).values({ name, mediaType: "book" }).returning().get().id;
-const add = (title: string, position: number | null = null) => ({ remove: [], add: { title, position } });
+const add = (title: string, position: number | null = null) => ({ remove: [], add: [{ title, position }] });
 
 test("save adds one story, trims it, and skips blanks", () => {
   const db = createTestDb();
@@ -17,7 +17,7 @@ test("save adds one story, trims it, and skips blanks", () => {
   const c = addWork(db, "Story Box");
   saveCollectionStories(db, s, c, add("  Something Borrowed  ", 1.1));
   saveCollectionStories(db, s, c, add("   "));
-  saveCollectionStories(db, s, c, { remove: [], add: null });
+  saveCollectionStories(db, s, c, { remove: [], add: [] });
   expect(collectionStories(db, s, [c])).toEqual({ [c]: [{ id: expect.any(Number), title: "Something Borrowed", position: 1.1 }] });
 });
 
@@ -42,9 +42,9 @@ test("save removes this collection's story, and throws for another collection's"
   saveCollectionStories(db, s, c2, add("Two"));
   const other = collectionStories(db, s, [c2])[c2][0].id;
   const mine = collectionStories(db, s, [c1])[c1][0].id;
-  expect(() => saveCollectionStories(db, s, c1, { remove: [other], add: null })).toThrow(CompareError);
+  expect(() => saveCollectionStories(db, s, c1, { remove: [other], add: [] })).toThrow(CompareError);
   expect(collectionStories(db, s, [c2])[c2]).toHaveLength(1);
-  saveCollectionStories(db, s, c1, { remove: [mine], add: null });
+  saveCollectionStories(db, s, c1, { remove: [mine], add: [] });
   expect(collectionStories(db, s, [c1])).toEqual({});
 });
 
@@ -80,6 +80,19 @@ test("a removal id from the same collection's story in another series is refused
   saveCollectionStories(db, a, c, add("In A"));
   saveCollectionStories(db, b, c, add("In B"));
   const inB = collectionStories(db, b, [c])[c][0].id;
-  expect(() => saveCollectionStories(db, a, c, { remove: [inB], add: null })).toThrow(CompareError);
+  expect(() => saveCollectionStories(db, a, c, { remove: [inB], add: [] })).toThrow(CompareError);
   expect(collectionStories(db, b, [c])[c].map((x) => x.title)).toEqual(["In B"]);
+});
+
+test("save adds several stories at once, skipping blanks and case-insensitive repeats, and removes in the same call", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "Story Series");
+  const c = addWork(db, "Story Box");
+  saveCollectionStories(db, s, c, add("Old", 1));
+  const old = collectionStories(db, s, [c])[c][0].id;
+  saveCollectionStories(db, s, c, {
+    remove: [old],
+    add: [{ title: "New A", position: 2 }, { title: " ", position: 3 }, { title: "new a", position: 4 }, { title: "Old", position: 1 }, { title: "New B", position: null }],
+  });
+  expect(collectionStories(db, s, [c])[c].map((x) => [x.title, x.position])).toEqual([["New A", 2], ["Old", 1], ["New B", null]]);
 });

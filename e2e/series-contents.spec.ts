@@ -53,4 +53,14 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await expect(row("Tale Gamma")).toContainText("in Tales Collected");
   await expect(row("Tale Beta")).toContainText("missing");
   await expect(stories.getByRole("heading")).toContainText("3/4");
+
+  const foldToggle = collected.getByRole("button", { name: /stories$/ });
+  await expect(foldToggle).toHaveText("▾ 2 stories");
+  await foldToggle.click();
+  await expect(foldToggle).toHaveText("▸ 2 stories");
+  await expect(row("Tale Alpha")).toHaveCount(0);
+  await expect(row("Tale Beta")).toHaveCount(1);
+  await foldToggle.click();
+  await expect(foldToggle).toHaveText("▾ 2 stories");
+  await expect(row("Tale Alpha")).toHaveCount(1);
 });

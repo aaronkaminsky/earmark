@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
-import { ContentsForm, SeriesComparison } from "../app/components/SeriesComparison";
+import { ContentsForm, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
@@ -338,4 +338,35 @@ test("a collection with nested rows has a stories toggle; one without does not",
   expect(without).toContain("Tales Collected");
   expect(without).not.toContain("aria-expanded");
   expect(without).not.toContain("stories</button>");
+});
+
+test("folding a collection drops its nested rows and nothing else", () => {
+  const other = work(70, "Other Box", null);
+  const rows: GroupedComparison["groups"][number]["rows"] = [
+    ...collectionGroups(true)[0].rows.slice(0, 3),
+    { kind: "owned", via: "link", positionDiffers: false, member: member("O", "Other Box", { group: "stories", compilation: true }), work: other },
+    { kind: "contained", nested: true, member: member("P", "Other Tale", { group: "stories" }), collection: other },
+  ];
+  const titles = (folded: number[]) => foldRows(rows, new Set(folded)).map((r) => r.row.member.title);
+  expect(titles([])).toEqual(["Tales Collected", "Tale Alpha", "Typed Tale", "Other Box", "Other Tale"]);
+  expect(titles([50])).toEqual(["Tales Collected", "Other Box", "Other Tale"]);
+  expect(foldRows(rows, new Set([50]))[0].fold).toMatchObject({ key: 50, count: 2, folded: true });
+  expect(foldRows(rows, new Set([50]))[1].fold).toMatchObject({ key: 70, count: 1, folded: false });
+});
+
+test("a shown contained row has a menu with Hide again; an ordinary contained row has none", () => {
+  const html = render({
+    ...base, groups: [{
+      kind: "stories", name: null, read: 0, total: 3, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
+        { kind: "contained", nested: true, member: member("D", "Shown Tale", { group: "stories", shown: true }), collection: coll },
+        { kind: "contained", nested: true, member: member("F", "Plain Tale", { group: "stories" }), collection: coll },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices.filter((s) => s.includes('aria-label="Hide Shown Tale again"'))).toHaveLength(1);
+  expect(html).toContain("Plain Tale");
+  expect(html).not.toContain("Actions for Plain Tale");
+  expect(html).not.toContain("Hide Plain Tale again");
 });

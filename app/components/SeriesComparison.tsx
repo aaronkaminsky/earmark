@@ -460,24 +460,36 @@ function WorkList({ title, works, pairable, inList }: {
   );
 }
 
+/** The rows to render: nested rows of a folded collection are dropped; a collection with nested rows carries its fold. */
+export function foldRows(rows: CompareRow[], folded: ReadonlySet<number>): { row: CompareRow; fold: Omit<Fold, "onToggle"> & { key: number } | null }[] {
+  const out: ReturnType<typeof foldRows> = [];
+  let hiddenUnder = false;
+  rows.forEach((row, i) => {
+    if (isNested(row)) {
+      if (!hiddenUnder) out.push({ row, fold: null });
+      return;
+    }
+    const nested: CompareRow[] = [];
+    while (rows[i + 1 + nested.length] && isNested(rows[i + 1 + nested.length])) nested.push(rows[i + 1 + nested.length]);
+    const key = nested.length ? foldKey(row) : null;
+    hiddenUnder = key != null && folded.has(key);
+    out.push({ row, fold: key == null ? null : { key, count: nested.length, folded: hiddenUnder, controls: nested.map(nestedRowId).join(" ") } });
+  });
+  return out;
+}
+
 function GroupTable({ group, followed, compare, folded, onToggle }: {
   group: GroupedRows; followed: boolean; compare: GroupedComparison;
   folded: ReadonlySet<number>; onToggle: (workId: number) => void;
 }) {
   const heading = groupLabel(group);
   const rows = group.rows.filter((r) => r.kind !== "dismissed");
-  let hiddenUnder = false;
-  const body = rows.map((row, i) => {
-    if (isNested(row)) return hiddenUnder ? null : <MemberRow key={row.member.externalId} row={row} followed={followed} compare={compare} fold={null} />;
-    const nested: CompareRow[] = [];
-    while (rows[i + 1 + nested.length] && isNested(rows[i + 1 + nested.length])) nested.push(rows[i + 1 + nested.length]);
-    const key = nested.length ? foldKey(row) : null;
-    hiddenUnder = key != null && folded.has(key);
-    const fold = key == null ? null : {
-      count: nested.length, folded: hiddenUnder, controls: nested.map(nestedRowId).join(" "), onToggle: () => onToggle(key),
-    };
-    return <MemberRow key={row.member.externalId} row={row} followed={followed} compare={compare} fold={fold} />;
-  });
+  const body = foldRows(rows, folded).map(({ row, fold }) => (
+    <MemberRow
+      key={row.member.externalId} row={row} followed={followed} compare={compare}
+      fold={fold && { ...fold, onToggle: () => onToggle(fold.key) }}
+    />
+  ));
   return (
     <div className="mb-4">
       <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">

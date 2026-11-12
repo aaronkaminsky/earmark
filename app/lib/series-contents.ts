@@ -5,7 +5,11 @@ import { tally, type GroupedComparison } from "./series-standing";
 /** Collection workId to the Hardcover book ids (series members) it contains. */
 export type CollectionContents = Readonly<Record<number, readonly string[]>>;
 
-type Collection = { work: LibraryWork; rowId: string; group: GroupKind };
+/** Collection workId to the stories typed in for it. */
+export type CollectionStory = { id: number; title: string; position: number | null };
+export type CollectionStories = Readonly<Record<number, readonly CollectionStory[]>>;
+
+type Collection = { work: LibraryWork; rowId: string; group: GroupKind; groupName: string | null };
 
 const asGrouped = (row: CompareRow) => row.member as GroupedMember;
 const withTags = (row: CompareRow, titles: string[]): CompareRow => {
@@ -24,18 +28,22 @@ const byGroupPosition = (a: CompareRow, b: CompareRow) =>
  * "also in" tags); an owned or assumed one keeps its row and gets the tags. Outside the main group,
  * a contained row moves to sit directly under its collection. Groups are re-tallied.
  */
-export function applyContents(gc: GroupedComparison, contents: CollectionContents): GroupedComparison {
+export function applyContents(
+  gc: GroupedComparison, contents: CollectionContents, stories: CollectionStories = {},
+): GroupedComparison {
   const collections: Collection[] = [];
   for (const g of gc.groups) {
     for (const row of g.rows) {
       if (row.kind !== "owned" && row.kind !== "assumed" && row.kind !== "duplicate") continue;
       const works = row.kind === "duplicate" ? row.works : [row.work];
       for (const work of works) {
-        if (contents[work.workId]) collections.push({ work, rowId: row.member.externalId, group: g.kind });
+        if (contents[work.workId] || stories[work.workId]?.length) {
+          collections.push({ work, rowId: row.member.externalId, group: g.kind, groupName: asGrouped(row).groupName });
+        }
       }
     }
   }
-  const holding = (memberId: string) => collections.filter((c) => contents[c.work.workId].includes(memberId));
+  const holding = (memberId: string) => collections.filter((c) => contents[c.work.workId]?.includes(memberId));
 
   const nestedUnder = new Map<string, CompareRow[]>();
   const rewritten = gc.groups.map((g) => ({
@@ -63,12 +71,25 @@ export function applyContents(gc: GroupedComparison, contents: CollectionContent
     }),
   }));
 
+  for (const c of collections) {
+    if (c.group === "main") continue;
+    for (const story of stories[c.work.workId] ?? []) {
+      const member: GroupedMember = {
+        externalId: `typed:${story.id}`, title: story.title, position: null, authors: [], releaseDate: null, releaseYear: null,
+        group: c.group, groupName: c.groupName, groupPosition: story.position, tags: [], compilation: false, anthology: false,
+      };
+      const list = nestedUnder.get(c.rowId) ?? [];
+      list.push({ kind: "typed", member, collection: c.work, story });
+      nestedUnder.set(c.rowId, list);
+    }
+  }
+
   const groups = rewritten.map((g) => tally(g.kind, g.name, g.rows.flatMap((row) => {
     const under = nestedUnder.get(row.member.externalId);
     const isCollection = row.kind === "owned" || row.kind === "assumed" || row.kind === "duplicate";
     return isCollection && under ? [row, ...under.sort(byGroupPosition)] : [row];
   }))).filter((g) => g.rows.length > 0);
-  return { ...gc, groups, contents };
+  return { ...gc, groups, contents, stories };
 }
 
 /**
@@ -80,4 +101,19 @@ export function contentsWork(row: CompareRow): LibraryWork | null {
   const m = asGrouped(row);
   if (m.group === "main" || !(m.compilation || m.anthology)) return null;
   return row.work;
+}
+
+/** The other claimed collections whose contents include this owned or assumed row's member, in page order. */
+export function holdingCollections(gc: GroupedComparison, row: CompareRow): LibraryWork[] {
+  if (row.kind !== "owned" && row.kind !== "assumed") return [];
+  const found: LibraryWork[] = [];
+  for (const g of gc.groups) {
+    for (const r of g.rows) {
+      if (r.kind !== "owned" && r.kind !== "assumed" && r.kind !== "duplicate") continue;
+      for (const work of r.kind === "duplicate" ? r.works : [r.work]) {
+        if (work.workId !== row.work.workId && gc.contents[work.workId]?.includes(row.member.externalId)) found.push(work);
+      }
+    }
+  }
+  return found;
 }

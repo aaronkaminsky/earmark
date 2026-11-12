@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
-import { SeriesComparison } from "../app/components/SeriesComparison";
+import { ContentsForm, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
@@ -20,7 +20,7 @@ function render(compare: GroupedComparison): string {
   return renderToStaticMarkup(createElement(Stub));
 }
 
-const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const, contents: {} };
+const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const, contents: {}, stories: {} };
 
 test("a row rescued from hidden into Other gets no Link and no Use, while a visible Other row keeps its Link", () => {
   const html = render({
@@ -81,7 +81,7 @@ test("the number column shows a story's group position", () => {
       ],
     }],
   });
-  expect(html).toContain('<td class="py-2 text-gray-500 dark:text-gray-400">10.3</td>');
+  expect(html).toContain('<td class="py-1 pr-2 text-gray-500 dark:text-gray-400">10.3</td>');
   expect(html).toContain("Short stories &amp; novellas");
 });
 
@@ -107,10 +107,286 @@ test("the hidden list renders only when something is hidden", () => {
       { kind: "missing", release: null, member: member("M1", "Main One", { group: "main", position: 1, groupPosition: 1 }) },
     ],
   }];
-  const shown = render({ ...base, groups, hidden: [{ title: "Translated One", reason: "other edition" }] });
+  const shown = render({ ...base, groups, hidden: [{ bookId: "9", title: "Translated One", reason: "other edition" }] });
   expect(shown).toContain("Show 1 hidden");
   expect(shown).toContain("Translated One — other edition");
   const none = render({ ...base, groups });
   expect(none).toContain("Main One");
-  expect(none).not.toContain("<details");
+  expect(none).not.toContain("Show ");
+});
+
+const menuSlices = (html: string) => html.match(/<details data-row-menu[\s\S]*?<\/details>/g) ?? [];
+
+test("an owned row shows one title, linked to its work, with no second title when they match", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 2, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Same Title", { group: "main", position: 1, groupPosition: 1 }),
+          work: work(11, "  same title ", 1) },
+        { kind: "owned", via: "link", positionDiffers: false, member: member("B", "Small Favor", { group: "main", position: 2, groupPosition: 2 }),
+          work: work(12, "Small Favor (Dresden Files, #10)", 2) },
+      ],
+    }],
+  });
+  expect(html.match(/href="\/works\/11"/g)).toHaveLength(1);
+  expect(html).toContain(">Same Title</a>");
+  expect(html).not.toContain("· same title");
+  expect(html).not.toContain("· <!-- -->same title");
+  expect(html).toMatch(/· (<!-- -->)?Small Favor \(Dresden Files, #10\)/);
+  expect(html).toContain(">Small Favor</a>");
+});
+
+test("row actions live in the row menu, once each", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 1, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: true, member: member("M", "Main Two", { group: "main", position: 2, groupPosition: 2 }),
+          work: work(4, "Main Two", 9) },
+        { kind: "missing", release: null, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(2);
+  const labels = ["Use 2 for Main Two", "Position of Main Two", "Set position of Main Two", "Remove Main Two from series", "Add Main Three", "Status for Main Three"];
+  for (const l of labels) {
+    expect(html.split(`aria-label="${l}"`)).toHaveLength(2);
+    expect(slices.filter((s) => s.includes(`aria-label="${l}"`))).toHaveLength(1);
+  }
+  expect(slices[0]).toContain('aria-label="Actions for Main Two"');
+  expect(slices[1]).toContain('aria-label="Actions for Main Three"');
+  expect(slices[1]).not.toContain("Remove Main Two");
+});
+
+test("a missing row has no link, an owned row in the same render has one", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 1, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(21, "Owned One", 1) },
+        { kind: "missing", release: null, member: member("B", "Missing Two", { group: "main", position: 2, groupPosition: 2 }) },
+      ],
+    }],
+  });
+  expect(html.match(/<a /g)).toHaveLength(1);
+  expect(html).toContain('href="/works/21"');
+  expect(html).toContain("Missing Two");
+  expect(html).toContain("— missing");
+});
+
+test("a nested contained row has no menu, an owned row in the same group does", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "stories", name: null, read: 2, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: work(30, "Tales Collected", null) },
+        { kind: "contained", nested: true, member: member("D", "Tale Alpha", { group: "stories" }), collection: work(30, "Tales Collected", null) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(1);
+  expect(slices[0]).toContain('aria-label="Actions for Tales Collected"');
+  expect(html).not.toContain("Actions for Tale Alpha");
+  expect(html).toContain("border-l-2 border-orange-300 pl-2");
+  expect(html).toContain("Tale Alpha");
+});
+
+test("a non-nested contained row in the main group has no menu, an owned row in the same render does", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 2, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(40, "Owned One", 1) },
+        { kind: "contained", nested: false, member: member("B", "Held Two", { group: "main", position: 2, groupPosition: 2 }), collection: work(41, "Big Box", null) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(1);
+  expect(slices[0]).toContain('aria-label="Actions for Owned One"');
+  expect(html.match(/data-row-menu/g)).toHaveLength(1);
+  expect(html).toContain("Held Two");
+});
+
+const workWith = (workId: number, title: string, status: string | null): LibraryWork => ({ ...work(workId, title, null), status });
+
+test("dismissed rows are listed under Show N dismissed, not in the group", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 0, total: 1, rows: [
+        { kind: "missing", release: null, member: member("M1", "Kept Missing", { group: "main", position: 1, groupPosition: 1 }) },
+        { kind: "dismissed", release: { id: 1, matchKey: "k", state: "dismissed" }, member: member("D1", "Gone Away", { group: "main", position: 2, groupPosition: 2 }) },
+      ],
+    }],
+  });
+  expect(html).toContain("Show 1 dismissed");
+  expect(html).toContain('aria-label="Put back Gone Away"');
+  expect(html).toContain('value="compare_undismiss"');
+  const table = html.match(/<table[\s\S]*<\/table>/)![0];
+  expect(table).toContain("Kept Missing");
+  expect(table).not.toContain("Gone Away");
+});
+
+test("a hidden entry has Put back", () => {
+  const html = render({ ...base, groups: [], hidden: [{ bookId: "9", title: "Translated One", reason: "other edition" }] });
+  expect(html).toContain("Show 1 hidden");
+  expect(html).toContain('aria-label="Put back Translated One"');
+  expect(html).toContain('value="compare_show"');
+  expect(html).toContain('name="bookId" value="9"');
+});
+
+test("a shown member has Hide again; a normal row does not", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "other", name: null, read: 0, total: 2, rows: [
+        { kind: "missing", release: null, member: member("S1", "Shown One", { shown: true }) },
+        { kind: "missing", release: null, member: member("N1", "Normal One", {}) },
+      ],
+    }],
+  });
+  expect(html).toContain('aria-label="Hide Shown One again"');
+  expect(html).toContain('value="compare_unshow"');
+  expect(html).toContain("Normal One");
+  expect(html).not.toContain("Hide Normal One again");
+});
+
+const coll = work(50, "Tales Collected", null);
+const typedStories = { 50: [{ id: 7, title: "Typed Tale", position: 3 }] };
+const collectionGroups = (withNested: boolean): GroupedComparison["groups"] => [{
+  kind: "stories", name: null, read: 0, total: 4, rows: [
+    { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
+    ...(withNested ? [
+      { kind: "contained", nested: true, member: member("D", "Tale Alpha", { group: "stories" }), collection: coll },
+      { kind: "typed", member: member("typed:7", "Typed Tale", { group: "stories", groupPosition: 3 }), collection: coll, story: typedStories[50][0] },
+    ] as GroupedComparison["groups"][number]["rows"] : []),
+    { kind: "missing", release: null, member: member("E", "Candidate Tale", { group: "stories" }) },
+  ],
+}];
+
+test("a typed story row shows not in Hardcover's list and a remove action", () => {
+  const html = render({ ...base, groups: collectionGroups(true), stories: typedStories });
+  expect(html).toContain("Typed Tale");
+  expect(html).toContain("not in Hardcover&#x27;s list");
+  const slices = menuSlices(html);
+  const typed = slices.filter((s) => s.includes('aria-label="Remove Typed Tale from Tales Collected"'));
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toContain('name="storyId" value="7"');
+  expect(typed[0]).toContain('value="compare_story_remove"');
+  expect(slices.some((s) => s.includes('aria-label="Actions for Tale Alpha"'))).toBe(false);
+});
+
+test("the checklist lists typed stories with remove boxes and a new-story row, and no typed row as a candidate", () => {
+  const compare: GroupedComparison = { ...base, groups: collectionGroups(true), stories: typedStories };
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(ContentsForm, { work: coll, compare }) }]);
+  const html = renderToStaticMarkup(createElement(Stub));
+  expect(html).toContain("Stories not in Hardcover&#x27;s list");
+  expect(html).toMatch(/<input type="checkbox" name="storyRemove" value="7"\/?>/);
+  expect(html).toContain("Remove Typed Tale");
+  expect(html).toContain('aria-label="New story title"');
+  expect(html).toContain('aria-label="New story number"');
+  expect(html).toContain('name="storyTitle"');
+  expect(html).toContain('name="storyPosition"');
+  // Positive control: a real candidate is still a tick box; the typed row is not one.
+  expect(html).toContain('name="bookId" value="E"');
+  expect(html).not.toContain('value="typed:7"');
+});
+
+const keepOnlyHtml = (workStatus: string | null, collectionStatus: string | null) => {
+  const held = workWith(60, "Held Story", workStatus);
+  const box = workWith(61, "Big Box", collectionStatus);
+  return render({
+    ...base, contents: { 61: ["H"] },
+    groups: [{
+      kind: "main", name: null, read: 0, total: 2, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("H", "Held Story", { group: "main", position: 1, groupPosition: 1 }), work: held },
+        { kind: "owned", via: "link", positionDiffers: false, member: member("B", "Big Box", { group: "main", position: 2, groupPosition: 2 }), work: box },
+      ],
+    }],
+  });
+};
+
+test("keep only warns when the story is read and the collection is not", () => {
+  const warned = keepOnlyHtml("read", "want_to_read");
+  expect(warned).toContain("Keep only in Big Box…");
+  expect(warned).toContain('value="compare_keep_in_collection"');
+  expect(warned).toContain("Remove Held Story as a separate book? It will stay listed under Big Box.");
+  expect(warned).toContain("Held Story will show as want to read, like Big Box.");
+  expect(warned).not.toContain("show as want_to_read");
+  expect(warned).toContain("Also delete its read history, if any");
+  expect(warned).toContain('name="confirmHistory"');
+  expect(warned).not.toMatch(/confirmHistory[^>]*required/);
+  expect(warned).toContain("Keep only in Big Box</button>");
+  const calm = keepOnlyHtml("read", "read");
+  expect(calm).toContain("Keep only in Big Box…");
+  expect(calm).not.toContain("will show as");
+  const noHistory = keepOnlyHtml(null, "read");
+  expect(noHistory).toContain("Keep only in Big Box…");
+  expect(noHistory).not.toContain("confirmHistory");
+});
+
+test("a duplicate row's menu opens each copy and sets position or removes it per copy", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 0, total: 1, rows: [
+        { kind: "duplicate", member: member("D", "Twin Book", { group: "main", position: 1, groupPosition: 1 }), works: [workWith(70, "Twin Book", "read"), workWith(71, "Twin Book Deluxe", null)] },
+      ],
+    }],
+  });
+  expect(html).toContain("Open Twin Book<");
+  expect(html).toContain("Open Twin Book Deluxe<");
+  expect(html).toContain('aria-label="Set position of Twin Book"');
+  expect(html).toContain('aria-label="Set position of Twin Book Deluxe"');
+  expect(html).toContain('aria-label="Remove Twin Book from series"');
+  expect(html).toContain('aria-label="Remove Twin Book Deluxe from series"');
+  expect(html).toContain("merging comes in the next update");
+});
+
+test("a collection with nested rows has a stories toggle; one without does not", () => {
+  const withRows = render({ ...base, groups: collectionGroups(true), stories: typedStories });
+  expect(withRows).toContain("▾");
+  expect(withRows).toContain("2 stories");
+  expect(withRows).toContain('aria-expanded="true"');
+  expect(withRows).toContain('aria-controls="nested-D nested-typed:7"');
+  expect(withRows).toContain('id="nested-D"');
+  const without = render({ ...base, groups: collectionGroups(false) });
+  expect(without).toContain("Tales Collected");
+  expect(without).not.toContain("aria-expanded");
+  expect(without).not.toContain("stories</button>");
+});
+
+test("folding a collection drops its nested rows and nothing else", () => {
+  const other = work(70, "Other Box", null);
+  const rows: GroupedComparison["groups"][number]["rows"] = [
+    ...collectionGroups(true)[0].rows.slice(0, 3),
+    { kind: "owned", via: "link", positionDiffers: false, member: member("O", "Other Box", { group: "stories", compilation: true }), work: other },
+    { kind: "contained", nested: true, member: member("P", "Other Tale", { group: "stories" }), collection: other },
+  ];
+  const titles = (folded: number[]) => foldRows(rows, new Set(folded)).map((r) => r.row.member.title);
+  expect(titles([])).toEqual(["Tales Collected", "Tale Alpha", "Typed Tale", "Other Box", "Other Tale"]);
+  expect(titles([50])).toEqual(["Tales Collected", "Other Box", "Other Tale"]);
+  expect(foldRows(rows, new Set([50]))[0].fold).toMatchObject({ key: 50, count: 2, folded: true });
+  expect(foldRows(rows, new Set([50]))[1].fold).toMatchObject({ key: 70, count: 1, folded: false });
+});
+
+test("a shown contained row has a menu with Hide again; an ordinary contained row has none", () => {
+  const html = render({
+    ...base, groups: [{
+      kind: "stories", name: null, read: 0, total: 3, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
+        { kind: "contained", nested: true, member: member("D", "Shown Tale", { group: "stories", shown: true }), collection: coll },
+        { kind: "contained", nested: true, member: member("F", "Plain Tale", { group: "stories" }), collection: coll },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  expect(slices.filter((s) => s.includes('aria-label="Hide Shown Tale again"'))).toHaveLength(1);
+  expect(html).toContain("Plain Tale");
+  expect(html).not.toContain("Actions for Plain Tale");
+  expect(html).not.toContain("Hide Plain Tale again");
 });

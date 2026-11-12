@@ -202,6 +202,8 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     db.run(sql`INSERT OR IGNORE INTO collection_content (collection_work_id, hardcover_book_id, created_at)
       SELECT ${targetId}, hardcover_book_id, created_at FROM collection_content WHERE collection_work_id = ${sourceId}`);
     db.delete(collectionContent).where(eq(collectionContent.collectionWorkId, sourceId)).run();
+    // Undoing a merge does not move typed stories back.
+    db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
 
     db.delete(work).where(eq(work.id, sourceId)).run();
   });

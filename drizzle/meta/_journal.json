@@ -99,6 +99,13 @@
       "when": 1794320933912,
       "tag": "0013_collection_content",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1794438407858,
+      "tag": "0014_collection_story_member_shown",
+      "breakpoints": true
     }
   ]
 }

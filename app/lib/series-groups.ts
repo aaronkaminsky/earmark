@@ -17,7 +17,7 @@ export const PLACEHOLDER = /^untitled\b/i;
  */
 export type GroupedMember = SeriesMember & {
   group: GroupKind; groupName: string | null; groupPosition: number | null; tags: string[]; rescued?: boolean;
-  compilation: boolean; anthology: boolean;
+  compilation: boolean; anthology: boolean; shown?: boolean;
 };
 export type SeriesGroup = { kind: GroupKind; name: string | null; members: GroupedMember[] };
 /** tagged: entries shown only as a tag on another row (an anthology holding that row's story). */
@@ -97,7 +97,8 @@ function byGroupPosition(a: GroupedMember, b: GroupedMember): number {
  * Sorts a Hardcover series' entries into a main series, spinoffs, short stories and other books,
  * and hides the noise (other editions, translations, box sets, adaptations) with a reason.
  */
-export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: TrackMode): SeriesGrouping {
+export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: TrackMode,
+  shown: ReadonlySet<string> = new Set()): SeriesGrouping {
   const ownNumbering = entries.filter((e) => isMainNumber(e.position)).length >= 2;
   const mainSub = ownNumbering ? null : mainSubSeries(entries);
   const mainNumber = (e: RawSeriesEntry): number | null => {
@@ -114,6 +115,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     bySeriesAuthors: raw.book.authors.some((a) => seriesAuthors.has(a)),
   }));
 
+  const isShown = (e: Entry) => shown.has(String(e.raw.book.id));
   const hidden: SeriesGrouping["hidden"] = [];
   const hide = (e: Entry, reason: HiddenReason) => hidden.push({ member: toMember(e, null), reason });
   const tagged: SeriesMember[] = [];
@@ -121,10 +123,12 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
 
   // Rule 2: placeholders, box sets, and adaptations outside the whole main numbers (at one, rule 4 decides).
   const live: Entry[] = [];
+  const wouldHide = new Set<Entry>();
   for (const e of all) {
-    if (PLACEHOLDER.test(e.title)) hide(e, "placeholder");
-    else if (BOX_SET.test(e.title)) hide(e, "box set");
-    else if (!isMainNumber(e.mainNo) && !e.anthology && !e.bySeriesAuthors && !e.compilation) hide(e, "adaptation");
+    const noise = PLACEHOLDER.test(e.title) ? "placeholder" : BOX_SET.test(e.title) ? "box set"
+      : !isMainNumber(e.mainNo) && !e.anthology && !e.bySeriesAuthors && !e.compilation ? "adaptation" : null;
+    if (noise && isShown(e)) { live.push(e); wouldHide.add(e); }
+    else if (noise) hide(e, noise);
     else live.push(e);
   }
 
@@ -139,20 +143,25 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     byNumber.set(e.mainNo, list);
   }
   const mainRows: Row[] = [];
+  const shownLosers: Row[] = [];
   for (const [n, list] of byNumber) {
     for (const e of list) placed.add(e);
-    const eligible = list.filter((e) => mode === "volumes" || !e.compilation);
+    const eligible = list.filter((e) => !wouldHide.has(e) && (mode === "volumes" || !e.compilation));
     const wellRead = eligible.filter((e) => e.readers >= MIN_READERS);
     const tiers = [wellRead.filter((e) => !e.compilation), wellRead, eligible];
     const rep = mostRead(tiers.find((t) => t.length > 0) ?? []);
     if (!rep) {
-      for (const e of list) hide(e, "other edition");
+      for (const e of list) {
+        if (isShown(e)) shownLosers.push({ entry: e, groupPosition: null, tags: [`#${n}`] });
+        else hide(e, "other edition");
+      }
       continue;
     }
     const tags: string[] = [];
     for (const e of list) {
       if (e === rep) continue;
-      if (e.raw.book.authors.length >= 3 && e.readers >= MIN_READERS) {
+      if (isShown(e)) shownLosers.push({ entry: e, groupPosition: null, tags: [`#${n}`] });
+      else if (e.raw.book.authors.length >= 3 && e.readers >= MIN_READERS) {
         tags.push(`in the anthology ${e.title}`);
         tagged.push(toMember(e, null));
       }
@@ -171,12 +180,12 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     if (placed.has(e)) continue;
     if (!(e.anthology || (e.mainNo != null && !isMainNumber(e.mainNo)))) continue;
     placed.add(e);
-    if (e.readers < MIN_READERS) hide(e, "few readers");
+    if (e.readers < MIN_READERS && !isShown(e)) hide(e, "few readers");
     else storyCandidates.push(e);
   }
   const stories: Entry[] = [];
   for (const e of byReaders(storyCandidates)) {
-    if (isDuplicate(e)) hide(e, "duplicate");
+    if (!isShown(e) && isDuplicate(e)) hide(e, "duplicate");
     else {
       stories.push(e);
       kept.push(titleKey(e.title));
@@ -185,7 +194,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const sharesNumber = (a: Entry, b: Entry) => a !== b && a.mainNo != null && a.mainNo === b.mainNo;
   const storyRows: Row[] = [];
   for (const e of stories) {
-    if (e.anthology && stories.some((s) => !s.anthology && sharesNumber(e, s))) {
+    if (!isShown(e) && e.anthology && stories.some((s) => !s.anthology && sharesNumber(e, s))) {
       tagged.push(toMember(e, null));
       continue;
     }
@@ -201,6 +210,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   // Rule 6: everything left; the most-read of equal titles stays.
   const left = live.filter((e) => {
     if (placed.has(e)) return false;
+    if (isShown(e)) return true;
     if (e.readers < MIN_READERS) hide(e, "few readers");
     else if (e.compilation && (mode === "issues" || mainSub != null)) hide(e, "other edition");
     else return true;
@@ -208,7 +218,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   });
   const survivors: Entry[] = [];
   for (const e of byReaders(left)) {
-    if (isDuplicate(e)) hide(e, "duplicate");
+    if (!isShown(e) && isDuplicate(e)) hide(e, "duplicate");
     else {
       survivors.push(e);
       kept.push(titleKey(e.title));
@@ -221,7 +231,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
     for (const m of e.raw.book.memberships) if (m.seriesId !== mainSub) sharedBy.set(m.seriesId, (sharedBy.get(m.seriesId) ?? 0) + 1);
   }
   const spinoffs = new Map<string, { name: string; rows: Row[] }>();
-  const otherRows: Row[] = [];
+  const otherRows: Row[] = [...shownLosers];
   for (const e of survivors) {
     const candidates = e.raw.book.memberships
       .filter((m) => m.seriesId !== mainSub && (sharedBy.get(m.seriesId) ?? 0) >= 2)
@@ -242,6 +252,7 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
       ...toMember(r.entry, kind === "main" ? r.groupPosition : null),
       group: kind, groupName: name, groupPosition: r.groupPosition, tags: [...new Set(r.tags)],
       compilation: r.entry.compilation, anthology: r.entry.anthology,
+      ...(isShown(r.entry) ? { shown: true } : {}),
     })).sort(byGroupPosition),
   });
   const groups = [

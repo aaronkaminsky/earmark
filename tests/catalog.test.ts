@@ -2,10 +2,10 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import {
-  addConsumptionEvent, findDuplicateWorkGroups, ingestCandidate, mergeWorks, upsertLibraryEntry,
+  addConsumptionEvent, deleteWork, findDuplicateWorkGroups, ingestCandidate, mergeWorks, upsertLibraryEntry,
 } from "../app/lib/catalog.server";
 import {
-  consumptionEvent, creator, edition, externalId, importBatch, importItem,
+  collectionStory, consumptionEvent, creator, edition, externalId, importBatch, importItem,
   libraryEntry, series, seriesWork, work, workCreator,
 } from "../app/db/schema";
 import type { WorkCandidate } from "../app/providers/types";
@@ -326,4 +326,32 @@ test("mergeWorks combines both library entries: furthest status, kept rating els
   expect(entries[0]).toMatchObject({
     workId: targetId, status: "read", rating: 4, notes: "from target\n\nfrom source", statusOverridden: true,
   });
+});
+
+const mkWork = (db: ReturnType<typeof createTestDb>, title: string) =>
+  ingestCandidate(db, { provider: "t", externalId: title, title, authors: ["Story Author"], isbns: [] }).workId;
+const mkSeries = (db: ReturnType<typeof createTestDb>, name: string) =>
+  db.insert(series).values({ name, mediaType: "book" }).returning().get().id;
+
+test("mergeWorks moves the source's typed stories to the target", () => {
+  const db = createTestDb();
+  const a = mkWork(db, "A");
+  const b = mkWork(db, "B");
+  const s = mkSeries(db, "S");
+  db.insert(collectionStory).values({ collectionWorkId: b, seriesId: s, title: "Side Story", position: 2.5, createdAt: "2026-01-01" }).run();
+  mergeWorks(db, a, b);
+  const rows = db.select().from(collectionStory).all();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ collectionWorkId: a, seriesId: s, title: "Side Story", position: 2.5 });
+});
+
+test("deleteWork removes the work's typed stories through the cascade", () => {
+  const db = createTestDb();
+  const a = mkWork(db, "A");
+  const c = mkWork(db, "C");
+  const s = mkSeries(db, "S");
+  db.insert(collectionStory).values({ collectionWorkId: a, seriesId: s, title: "Gone", position: null, createdAt: "2026-01-01" }).run();
+  db.insert(collectionStory).values({ collectionWorkId: c, seriesId: s, title: "Kept", position: null, createdAt: "2026-01-01" }).run();
+  deleteWork(db, a);
+  expect(db.select().from(collectionStory).all().map((r) => r.title)).toEqual(["Kept"]);
 });

@@ -438,3 +438,106 @@ test("an Untitled box set is a placeholder, not a box set", () => {
   ], "volumes");
   expect(reason(h, "Hill Box Set 1-3")).toBe("box set");
 });
+
+test("a few-readers story put back joins the stories group", () => {
+  const input = [
+    e(1, "Alpha", 1), e(2, "Beta", 2),
+    e(7, "Late Story", 1.7, { readers: 40 }),
+    e(5, "Early Story", 1.5, { readers: 3 }),
+  ];
+  const before = groupSeries("1", input, "volumes");
+  expect(reason(before, "Early Story")).toBe("few readers");
+  expect(titles(before, "stories")).toEqual(["Late Story"]);
+  const g = groupSeries("1", input, "volumes", new Set(["5"]));
+  expect(titles(g, "stories")).toEqual(["Early Story", "Late Story"]);
+  expect(member(g, "Early Story").shown).toBe(true);
+  expect(member(g, "Late Story").shown).toBeUndefined();
+  expect(g.hidden).toEqual([]);
+});
+
+test("a placeholder, a box set and an adaptation put back are not hidden", () => {
+  const input = [
+    e(1, "Alpha", 1, { readers: 100 }), e(2, "Beta", 2, { readers: 90 }),
+    e(3, "Untitled Hill 3 Of 3", null),
+    e(4, "Hill Box Set 1-3", null),
+    e(5, "Fan Retelling", null, { authors: ["Someone Else"] }),
+  ];
+  const before = groupSeries("1", input, "volumes");
+  expect(before.hidden.map((h) => h.reason).sort()).toEqual(["adaptation", "box set", "placeholder"]);
+  const g = groupSeries("1", input, "volumes", new Set(["3", "4", "5"]));
+  expect(g.hidden).toEqual([]);
+  expect(titles(g, "other")).toEqual(["Fan Retelling", "Hill Box Set 1-3", "Untitled Hill 3 Of 3"]);
+  expect(titles(g, "main")).toEqual(["Alpha", "Beta"]);
+});
+
+test("a put-back duplicate stays", () => {
+  const input = [
+    e(1, "Alpha", 1), e(2, "Beta", 2),
+    e(4, "Twin Tale", null, { readers: 10 }),
+    e(3, "Twin Tale", null, { readers: 30 }),
+  ];
+  const before = groupSeries("1", input, "volumes");
+  expect(reason(before, "Twin Tale")).toBe("duplicate");
+  expect(before.hidden[0].member.externalId).toBe("4");
+  const g = groupSeries("1", input, "volumes", new Set(["4"]));
+  expect(g.hidden).toEqual([]);
+  expect(g.groups.find((x) => x.kind === "other")!.members.map((m) => m.externalId).sort()).toEqual(["3", "4"]);
+});
+
+test("a put-back entry that loses its main number goes to Other tagged #N", () => {
+  const input = [
+    e(1, "Alpha", 1), e(2, "Beta", 2),
+    e(11, "Third Reprint", 3, { readers: 10 }),
+    e(10, "Third", 3, { readers: 100 }),
+  ];
+  const before = groupSeries("1", input, "volumes");
+  expect(reason(before, "Third Reprint")).toBe("other edition");
+  const g = groupSeries("1", input, "volumes", new Set(["11"]));
+  expect(titles(g, "main")).toEqual(["Alpha", "Beta", "Third"]);
+  expect(g.hidden).toEqual([]);
+  expect(titles(g, "other")).toEqual(["Third Reprint"]);
+  expect(member(g, "Third Reprint")).toMatchObject({ tags: ["#3"], shown: true, group: "other" });
+});
+
+test("a shown box set never wins the representative of its number", () => {
+  const input = [
+    e(1, "Alpha", 1), e(2, "Beta", 2),
+    e(20, "Hill Box Set 1-3", 3, { readers: 500 }),
+    e(10, "Third", 3, { readers: 100 }),
+  ];
+  const before = groupSeries("1", input, "volumes");
+  expect(reason(before, "Hill Box Set 1-3")).toBe("box set");
+  expect(titles(before, "main")).toEqual(["Alpha", "Beta", "Third"]);
+  const g = groupSeries("1", input, "volumes", new Set(["20"]));
+  expect(titles(g, "main")).toEqual(["Alpha", "Beta", "Third"]);
+  expect(g.hidden).toEqual([]);
+  expect(titles(g, "other")).toEqual(["Hill Box Set 1-3"]);
+  expect(member(g, "Hill Box Set 1-3")).toMatchObject({ tags: ["#3"], shown: true });
+});
+
+test("a shown anthology sharing a number with a story stays a story row", () => {
+  const input = [
+    e(1, "Alpha", 1), e(2, "Beta", 2),
+    e(5, "Solo Story", 2.5, { readers: 40 }),
+    e(6, "Many Hands", 2.5, { readers: 30, authors: ["A", "B", "C"] }),
+  ];
+  const before = groupSeries("1", input, "volumes");
+  expect(titles(before, "stories")).toEqual(["Solo Story"]);
+  expect(before.tagged.map((m) => m.title)).toEqual(["Many Hands"]);
+  const g = groupSeries("1", input, "volumes", new Set(["6"]));
+  expect(titles(g, "stories")).toEqual(["Many Hands", "Solo Story"]);
+  expect(member(g, "Many Hands")).toMatchObject({ shown: true, tags: ["anthology"] });
+});
+
+test("shown does not change the representative", () => {
+  const input = [
+    e(1, "Alpha", 1), e(2, "Beta", 2),
+    e(11, "Third Reprint", 3, { readers: 10 }),
+    e(10, "Third", 3, { readers: 100 }),
+  ];
+  const g = groupSeries("1", input, "volumes", new Set(["10"]));
+  expect(titles(g, "main")).toEqual(["Alpha", "Beta", "Third"]);
+  expect(member(g, "Third").shown).toBe(true);
+  expect(reason(g, "Third Reprint")).toBe("other edition");
+  expect(titles(g, "other")).toEqual([]);
+});

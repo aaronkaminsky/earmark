@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openManage } from "./manage";
 
 const jsonl = [
   '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":["Dune chronicles ; bk. 1."]}',
@@ -26,6 +27,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/?q=dune");
   await page.click("table >> text=Dune Chronicles");
+  await openManage(page);
   await page.click("button:has-text('Follow')");
   await expect(page.locator("button:has-text('Archive')")).toBeVisible();
 
@@ -68,6 +70,7 @@ test("select all, untick one, dismiss the rest", async ({ page }) => {
 
   await page.goto("/?q=triage");
   await page.click("table >> text=Triage Chronicles");
+  await openManage(page);
   await page.click("button:has-text('Follow')");
   await expect(page.locator("button:has-text('Archive')")).toBeVisible();
 

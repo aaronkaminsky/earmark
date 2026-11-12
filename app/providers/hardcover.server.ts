@@ -1,9 +1,9 @@
 import type { Db } from "../db/client.server";
 import { hardcoverApiToken } from "../lib/config.server";
-import { groupSeries, visibleMembers, type TrackMode } from "../lib/series-groups";
+import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
 import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
-import type { CacheOpts, IsbnBook, SeriesMatch, SeriesSource } from "./types";
+import type { CacheOpts, IsbnBook, ListOpts, SeriesMatch, SeriesSource } from "./types";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
 const PROVIDER = "hardcover";
@@ -92,13 +92,13 @@ export function parseSeriesEntries(seriesId: string, data: { series_by_pk: unkno
 }
 
 export function hardcoverSeriesSource(db: Db): SeriesSource {
-  async function listGrouping(seriesId: string, opts: CacheOpts & { mode?: TrackMode } = {}) {
+  async function listGrouping(seriesId: string, opts: ListOpts = {}) {
     if (!Number.isInteger(Number(seriesId))) return null;
     const data = await request<{ series_by_pk: unknown }>(
       db, SERIES_MEMBERS, { id: Number(seriesId) }, DAY_S, !!opts.cacheOnly);
     if (data === undefined) return undefined;
     const entries = parseSeriesEntries(seriesId, data);
-    return entries === null ? null : groupSeries(seriesId, entries, opts.mode ?? "volumes");
+    return entries === null ? null : groupSeries(seriesId, entries, opts.mode ?? "volumes", opts.shown);
   }
 
   return {

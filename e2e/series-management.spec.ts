@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openManage } from "./manage";
 
 const jsonl = [
   '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":["Dune chronicles ; bk. 1."]}',
@@ -26,6 +27,7 @@ test("series list, rename, merge, and undo", async ({ page }) => {
   await expect(page.locator("table")).toContainText("Solo Series");
 
   await page.click("table >> text=Solo Series");
+  await openManage(page);
   await page.fill('input[name="name"]', "Solo Series Renamed");
   await page.click("button:has-text('Rename')");
   await expect(page.locator("h1")).toContainText("Solo Series Renamed");

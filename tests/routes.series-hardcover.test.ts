@@ -125,9 +125,9 @@ test("set_track_mode with an unknown mode is a 400 and changes nothing", async (
   expect(row(id).trackMode).toBe("volumes");
 });
 
-async function renderPage(id: number, query = ""): Promise<string> {
+async function renderPage(id: number, query = "", override: Record<string, unknown> = {}): Promise<string> {
   const route = await import("../app/routes/_app.series_.$id");
-  const data = await load(id, query);
+  const data = { ...(await load(id, query)), ...override };
   const Stub = createRoutesStub([{ id: "series", path: "/series/:id", Component: route.default as any, loader: () => data }]);
   return renderToStaticMarkup(createElement(Stub, {
     initialEntries: [`/series/${id}${query}`], hydrationData: { loaderData: { series: data } },
@@ -226,4 +226,19 @@ test("a Hardcover error shows outside the panel", async () => {
   expect(html).toContain("Boom failed");
   expect(panel.inner).not.toContain("Boom failed");
   expect(html.indexOf("Boom failed")).toBeLessThan(html.indexOf('id="manage-series"'));
+});
+
+test("the auth-rejected notice and the unmatched status show outside the closed panel", async () => {
+  const id = seedSeries("Notice Saga", "9780000000304");
+  const NOTICE = "Hardcover rejected the API token";
+  const rejected = await renderPage(id, "", { hardcoverAuthRejected: true, hardcover: { status: "unmatched", name: null, slug: null } });
+  expect(rejected).toContain(NOTICE);
+  expect(rejected.indexOf(NOTICE)).toBeLessThan(rejected.indexOf('id="manage-series"'));
+  expect(managePanel(rejected).inner).not.toContain(NOTICE);
+  const ok = await renderPage(id, "", { hardcoverAuthRejected: false, hardcover: { status: "unmatched", name: null, slug: null } });
+  expect(ok).not.toContain(NOTICE);
+  const status = "Not matched on Hardcover";
+  expect(ok).toContain(status);
+  expect(ok.indexOf(status)).toBeLessThan(ok.indexOf('id="manage-series"'));
+  expect(managePanel(ok).inner).not.toContain(status);
 });

@@ -56,8 +56,6 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   const isOpen = (i: number) => menus.nth(i).evaluate((d: HTMLDetailsElement) => d.open);
   await menus.nth(0).locator("summary").click();
   await expect.poll(() => isOpen(0)).toBe(true);
-  // The details toggle event is dispatched asynchronously; let it run before opening the next menu.
-  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   // The first panel covers the next row's button, so open the second menu by keyboard.
   await menus.nth(1).locator("summary").focus();
   await page.keyboard.press("Enter");

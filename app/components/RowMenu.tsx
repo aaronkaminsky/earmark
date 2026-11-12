@@ -4,11 +4,6 @@ const OPEN_MENUS = "details[data-row-menu][open]";
 
 export function RowMenu({ label, children }: { label: string; children: ReactNode }) {
   useEffect(() => {
-    const onToggle = (e: Event) => {
-      const target = e.target;
-      if (!(target instanceof HTMLDetailsElement) || !target.matches("details[data-row-menu]") || !target.open) return;
-      document.querySelectorAll<HTMLDetailsElement>(OPEN_MENUS).forEach((d) => { if (d !== target) d.open = false; });
-    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       document.querySelectorAll<HTMLDetailsElement>(OPEN_MENUS).forEach((d) => {
@@ -21,11 +16,9 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
         if (!(e.target instanceof Node) || !d.contains(e.target)) d.open = false;
       });
     };
-    document.addEventListener("toggle", onToggle, true);
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
     return () => {
-      document.removeEventListener("toggle", onToggle, true);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer);
     };
@@ -34,6 +27,10 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
     <details data-row-menu className="relative">
       <summary
         aria-label={label}
+        onClick={(e) => {
+          const own = e.currentTarget.parentElement;
+          document.querySelectorAll<HTMLDetailsElement>(OPEN_MENUS).forEach((d) => { if (d !== own) d.open = false; });
+        }}
         className="flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 [&::-webkit-details-marker]:hidden"
       >
         ⋯

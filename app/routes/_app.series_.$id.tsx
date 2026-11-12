@@ -414,8 +414,14 @@ export default function SeriesPage() {
             )}
             {p.hardcover.status === "manual" ? " (set manually)" : ""}
           </>
-        ) : null}
+        ) : p.hardcover && !p.hardcoverAuthRejected ? " · Not matched on Hardcover · using author search" : null}
       </p>
+
+      {p.hardcover && p.hardcoverAuthRejected ? (
+        <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">
+          Hardcover rejected the API token — check HARDCOVER_API_TOKEN. Using author search.
+        </p>
+      ) : null}
 
       {p.hardcoverError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.hardcoverError}</p> : null}
 
@@ -493,9 +499,7 @@ export default function SeriesPage() {
           </div>
           {p.hardcover ? (
             <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-              {p.hardcoverAuthRejected ? (
-                <span>Hardcover rejected the API token — check HARDCOVER_API_TOKEN. Using author search.</span>
-              ) : p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
+              {p.hardcoverAuthRejected ? null : p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
                 <>
                   <Form method="post">
                     <input type="hidden" name="intent" value="hardcover_unlink" />
@@ -508,7 +512,6 @@ export default function SeriesPage() {
                 </>
               ) : (
                 <>
-                  <span>Not matched on Hardcover · using author search</span>
                   <Form method="post">
                     <input type="hidden" name="intent" value="hardcover_match" />
                     <Button type="submit" variant="secondary" size="sm">Match now</Button>

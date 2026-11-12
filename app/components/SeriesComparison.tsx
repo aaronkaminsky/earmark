@@ -346,6 +346,22 @@ function ContentsButton({ contents }: { contents: Contents }) {
   );
 }
 
+/** Lets the user mark an owned or assumed book outside the main group as a story collection, or undo that. */
+function CollectionToggle({ row }: { row: CompareRow }) {
+  if ((row.kind !== "owned" && row.kind !== "assumed") || !isGrouped(row.member)) return null;
+  const m = row.member;
+  if (m.group === "main" || m.compilation || m.anthology) return null;
+  const on = row.work.collection;
+  return (
+    <Form method="post" preventScrollReset>
+      <input type="hidden" name="intent" value="compare_collection" />
+      <input type="hidden" name="workId" value={row.work.workId} />
+      <input type="hidden" name="on" value={on ? "0" : "1"} />
+      <Button type="submit" variant="secondary" size="sm">{on ? "Not a collection" : "Treat as a collection"}</Button>
+    </Form>
+  );
+}
+
 function sameTitle(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
@@ -459,6 +475,7 @@ function MenuItems({ row, followed, contents, keepIn }: {
           <WorkControls work={row.work} />
           {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsButton contents={contents} /> : null}
+          <CollectionToggle row={row} />
         </>
       );
     case "assumed":
@@ -475,6 +492,7 @@ function MenuItems({ row, followed, contents, keepIn }: {
           <WorkControls work={row.work} />
           {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsButton contents={contents} /> : null}
+          <CollectionToggle row={row} />
         </>
       );
     case "duplicate":

@@ -19,7 +19,7 @@ import {
 import type { LibraryStatus } from "../lib/import.server";
 import {
   CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepOnlyInCollection, linkWorkToMember,
-  loadComparison, saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
+  loadComparison, saveCollectionContents, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
 import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
 import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
@@ -288,6 +288,11 @@ export async function action({ request, params }: Route.ActionArgs) {
         if (storyRemove.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad story", { status: 400 });
         await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String),
           () => saveCollectionStories(db, seriesId, workId, { remove: storyRemove, add }));
+      } else if (intent === "compare_collection") {
+        needWork();
+        const on = form.get("on");
+        if (on !== "0" && on !== "1") throw new Response("bad flag", { status: 400 });
+        setTreatAsCollection(db, seriesId, workId, on === "1");
       } else if (intent === "compare_show") {
         await showSeriesMember(db, source, seriesId, bookId);
       } else if (intent === "compare_unshow") {

@@ -13,6 +13,7 @@ export const work = sqliteTable("work", {
   firstPublicationYear: integer("first_publication_year"),
   description: text("description"),
   subjects: text("subjects").notNull().default("[]"),
+  treatAsCollection: integer("treat_as_collection", { mode: "boolean" }).notNull().default(false),
   ...timestamps,
 });
 

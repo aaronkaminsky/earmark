@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { collectionContent } from "../app/db/schema";
+import { collectionContent, work } from "../app/db/schema";
 import { deleteWork, ingestCandidate, mergeWorks } from "../app/lib/catalog.server";
 import { collectionContents, containedBookIds } from "../app/lib/collection-contents.server";
 
@@ -51,8 +51,21 @@ test("containedBookIds lists every ticked book", () => {
   const db = createTestDb();
   const w1 = add(db, "Box One");
   const w2 = add(db, "Box Two");
+  db.update(work).set({ treatAsCollection: true }).run();
   expect(containedBookIds(db)).toEqual(new Set());
   tick(db, w1, "HB1");
   tick(db, w2, "HB2");
   expect(containedBookIds(db)).toEqual(new Set(["HB1", "HB2"]));
+});
+
+test("containedBookIds ignores ticks of a work that is not (or no longer) flagged as a collection", () => {
+  const db = createTestDb();
+  const on = add(db, "Box On");
+  const off = add(db, "Box Off");
+  tick(db, on, "HB1");
+  tick(db, off, "HB2");
+  db.update(work).set({ treatAsCollection: true }).where(eq(work.id, on)).run();
+  expect(containedBookIds(db)).toEqual(new Set(["HB1"]));
+  db.update(work).set({ treatAsCollection: false }).where(eq(work.id, on)).run();
+  expect(containedBookIds(db)).toEqual(new Set());
 });

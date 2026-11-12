@@ -18,6 +18,14 @@ const withTags = (row: CompareRow, titles: string[]): CompareRow => {
   const tagged: GroupedMember = { ...member, tags };
   return { ...row, member: tagged } as CompareRow;
 };
+const isCollection = (work: LibraryWork, member: GroupedMember) => work.collection || member.compilation || member.anthology;
+const tagCollection = (row: CompareRow): CompareRow => {
+  if ((row.kind !== "owned" && row.kind !== "assumed") || !row.work.collection) return row;
+  const member = asGrouped(row);
+  if (member.tags.includes("collection")) return row;
+  const withCollection: GroupedMember = { ...member, tags: [...member.tags, "collection"] };
+  return { ...row, member: withCollection } as CompareRow;
+};
 const byGroupPosition = (a: CompareRow, b: CompareRow) =>
   (asGrouped(a).groupPosition ?? Infinity) - (asGrouped(b).groupPosition ?? Infinity)
   || a.member.title.localeCompare(b.member.title);
@@ -31,13 +39,14 @@ const byGroupPosition = (a: CompareRow, b: CompareRow) =>
 export function applyContents(
   gc: GroupedComparison, contents: CollectionContents, stories: CollectionStories = {},
 ): GroupedComparison {
+  const tagged = gc.groups.map((g) => ({ ...g, rows: g.rows.map(tagCollection) }));
   const collections: Collection[] = [];
-  for (const g of gc.groups) {
+  for (const g of tagged) {
     for (const row of g.rows) {
       if (row.kind !== "owned" && row.kind !== "assumed" && row.kind !== "duplicate") continue;
       const works = row.kind === "duplicate" ? row.works : [row.work];
       for (const work of works) {
-        if (contents[work.workId] || stories[work.workId]?.length) {
+        if (isCollection(work, asGrouped(row)) && (contents[work.workId] || stories[work.workId]?.length)) {
           collections.push({ work, rowId: row.member.externalId, group: g.kind, groupName: asGrouped(row).groupName });
         }
       }
@@ -46,7 +55,7 @@ export function applyContents(
   const holding = (memberId: string) => collections.filter((c) => contents[c.work.workId]?.includes(memberId));
 
   const nestedUnder = new Map<string, CompareRow[]>();
-  const rewritten = gc.groups.map((g) => ({
+  const rewritten = tagged.map((g) => ({
     ...g,
     rows: g.rows.flatMap((row): CompareRow[] => {
       const found = holding(row.member.externalId);
@@ -93,13 +102,13 @@ export function applyContents(
 }
 
 /**
- * The row's work when the row gets a Contents button: an owned or assumed compilation or anthology
- * whose member is grouped outside the main group. Otherwise null.
+ * The row's work when the row gets a Contents button: an owned or assumed compilation, anthology or
+ * user-flagged collection whose member is grouped outside the main group. Otherwise null.
  */
 export function contentsWork(row: CompareRow): LibraryWork | null {
   if (row.kind !== "owned" && row.kind !== "assumed") return null;
   const m = asGrouped(row);
-  if (m.group === "main" || !(m.compilation || m.anthology)) return null;
+  if (m.group === "main" || !isCollection(row.work, m)) return null;
   return row.work;
 }
 

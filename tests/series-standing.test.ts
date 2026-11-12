@@ -15,7 +15,7 @@ async function grouping(): Promise<SeriesGrouping> {
 let nextId = 1;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: null, isbnBookId: null, inHardcoverList: false, ...o,
+  linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, ...o,
 });
 const dismissed = (title: string, id: number): ReleaseRef => ({ id, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 
@@ -255,7 +255,7 @@ test("a contained main member that's next unread names its collection in main", 
 test("next up names the collection of a typed story, not the story", () => {
   const g = built(["Built One"], ["Built Side"]);
   const done = w("Built Side", "read");
-  const unread = w("Built Side", "want_to_read");
+  const unread = w("Built Side", "want_to_read", { collection: true });
   const gc = applyContents(
     compare(g, [w("Built One", "read"), done, unread]), {}, { [unread.workId]: [{ id: 1, title: "Typed Tale", position: 0.5 }] },
   );

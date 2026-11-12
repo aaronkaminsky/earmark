@@ -7,7 +7,7 @@ const m = (pos: number | null, title: string, id = `B${pos ?? title}`): SeriesMe
   ({ externalId: id, title, authors: ["Ann Author"], position: pos, releaseDate: null, releaseYear: 2000 });
 let nextId = 1;
 const w = (title: string, o: Partial<LibraryWork> = {}): LibraryWork =>
-  ({ workId: nextId++, title, author: "Ann Author", position: null, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, ...o });
+  ({ workId: nextId++, title, author: "Ann Author", position: null, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, ...o });
 const shape = (c: ReturnType<typeof compareSeries>) =>
   c.rows.map((r) => [r.member.title, r.kind, "via" in r ? r.via : null]);
 const rel = (title: string, state: ReleaseRef["state"], id: number): ReleaseRef =>

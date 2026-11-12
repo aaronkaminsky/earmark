@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { collectionContent, externalId, release, series, seriesMemberShown, seriesWork } from "../app/db/schema";
+import { collectionContent, externalId, release, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { unlinkSeries } from "../app/lib/hardcover-link.server";
@@ -64,10 +64,22 @@ test("a book ticked in a library collection is not inserted as a release; an unt
   seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
   const box = ingestCandidate(db, { provider: "t", externalId: "Box", title: "Canon Omnibus", authors: ["Other Person"], isbns: [] }).workId;
   db.insert(collectionContent).values({ collectionWorkId: box, hardcoverBookId: "HB-A", createdAt: "2026-01-01" }).run();
+  db.update(work).set({ treatAsCollection: true }).where(eq(work.id, box)).run();
   const { s } = source([member(1, "Canon One"), { ...member(null, "Canon A"), externalId: "HB-A" },
     { ...member(null, "Canon B"), externalId: "HB-B" }], { "9780000000011": "HB1" });
   await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
   expect(titles(db)).toEqual(["Canon B"]);
+});
+
+test("a book ticked only in a work no longer flagged as a collection is inserted as a release again", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const box = ingestCandidate(db, { provider: "t", externalId: "Box", title: "Canon Omnibus", authors: ["Other Person"], isbns: [] }).workId;
+  db.insert(collectionContent).values({ collectionWorkId: box, hardcoverBookId: "HB-A", createdAt: "2026-01-01" }).run();
+  const { s } = source([member(1, "Canon One"), { ...member(null, "Canon A"), externalId: "HB-A" },
+    { ...member(null, "Canon B"), externalId: "HB-B" }], { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(titles(db)).toEqual(["Canon A", "Canon B"]);
 });
 
 test("author search is not consulted for a matched series", async () => {

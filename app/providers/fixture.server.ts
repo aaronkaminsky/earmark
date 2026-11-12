@@ -148,8 +148,26 @@ const foldEntries: RawSeriesEntry[] = [
 ].map((x, i) => rawEntry({ authors: [FOLD_AUTHOR], releaseYear: 2015 + i, ...x }));
 const foldMatch = { externalId: FOLD_SERIES_ID, name: "Fold Saga", slug: FOLD_SLUG };
 
-const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries]]);
-const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch];
+// Reserved for e2e/series-collection-flag.spec.ts: a main series, a story, and an owned book (Flag Vault,
+// the imported book) that Hardcover does not flag as a collection.
+export const FLAG_ISBN = "9780000000363";
+export const FLAG_SERIES_ID = "9007";
+export const FLAG_SLUG = "flag-saga";
+const FLAG_AUTHOR = "Flag Testauthor";
+const flagVault: WorkCandidate = {
+  provider: "fixture", externalId: "F-FL1", title: "Flag Vault", authors: [FLAG_AUTHOR],
+  isbns: [FLAG_ISBN], seriesName: "Flag Saga", seriesPosition: 2.5,
+};
+const flagEntries: RawSeriesEntry[] = [
+  { id: "HC-FLG-1", title: "Flag One", position: 1, usersCount: 100 },
+  { id: "HC-FLG-2", title: "Flag Two", position: 2, usersCount: 90 },
+  { id: "HC-FLG-T", title: "Flag Tale", position: 2.2, usersCount: 30 },
+  { id: "HC-FLG-V", title: "Flag Vault", position: 2.5, usersCount: 50 },
+].map((x, i) => rawEntry({ authors: [FLAG_AUTHOR], releaseYear: 2015 + i, ...x }));
+const flagMatch = { externalId: FLAG_SERIES_ID, name: "Flag Saga", slug: FLAG_SLUG };
+
+const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries]]);
+const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch, flagMatch];
 
 // Reserved for e2e/library-maintenance.spec.ts: three standalone books with distinct titles, so the
 // import makes three works the spec then removes and merges.
@@ -188,6 +206,7 @@ export function fixtureProvider(): MetadataProvider {
       if (title?.toLowerCase() === groupBookOne.title.toLowerCase()) return [groupBookOne];
       if (title?.toLowerCase() === talesCollected.title.toLowerCase()) return [talesCollected];
       if (title?.toLowerCase() === foldCollected.title.toLowerCase()) return [foldCollected];
+      if (title?.toLowerCase() === flagVault.title.toLowerCase()) return [flagVault];
       return [];
     },
     async lookupByIsbn(isbn) {
@@ -196,6 +215,7 @@ export function fixtureProvider(): MetadataProvider {
       if (isbn === GROUP_ISBN) return groupBookOne;
       if (isbn === TALES_ISBN) return talesCollected;
       if (isbn === FOLD_ISBN) return foldCollected;
+      if (isbn === FLAG_ISBN) return flagVault;
       if (isbn === COMPARE_EXTRA_ISBN) return compareExtra;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
     },
@@ -223,6 +243,7 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(GROUP_ISBN)) found.set(GROUP_ISBN, { bookId: "HC-GRP-1", series: [groupMatch] });
       if (isbns.includes(TALES_ISBN)) found.set(TALES_ISBN, { bookId: "HC-TLS-COL", series: [talesMatch] });
       if (isbns.includes(FOLD_ISBN)) found.set(FOLD_ISBN, { bookId: "HC-FLD-COL", series: [foldMatch] });
+      if (isbns.includes(FLAG_ISBN)) found.set(FLAG_ISBN, { bookId: "HC-FLG-V", series: [flagMatch] });
       return found;
     },
     listGrouping,

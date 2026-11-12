@@ -56,6 +56,7 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await dialog.getByLabel(/Tale Alpha/).check();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
+  await expect(collected.getByLabel("Actions for Tales Collected")).toBeFocused();
 
   await collected.getByLabel("Actions for Tales Collected").click();
   await expect(contentsButton).toHaveText("Contents… (2)");
@@ -104,6 +105,8 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await expect(field("New story number")).toHaveValue("");
 
   await typedItem().getByRole("checkbox").uncheck();
+  await field("New story title").fill("Leftover Text");
+  await field("New story number").fill("9");
   await save();
   await expect(dialog.getByText("Remove Tale Typed? It isn't in Hardcover's list, so it will be gone, not just unticked.")).toBeVisible();
   await dialog.getByRole("button", { name: "Back" }).click();
@@ -112,12 +115,16 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await dialog.getByRole("button", { name: "Remove and save" }).click();
   await expect(dialog).toBeHidden();
   await expect(row("Tale Typed")).toHaveCount(0);
+  await expect(row("Leftover Text")).toHaveCount(0);
 
   await openContents();
   await expect(typedItem()).toHaveCount(0);
+  await expect(dialog.locator("label", { hasText: "Leftover Text" })).toHaveCount(0);
   await expect(field("New story title")).toHaveValue("");
+  await expect(field("New story number")).toHaveValue("");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
+  await expect(collected.getByLabel("Actions for Tales Collected")).toBeFocused();
   await page.reload();
   await collected.getByLabel("Actions for Tales Collected").click();
   await expect(contentsButton).toHaveText("Contents… (2)");
@@ -132,8 +139,11 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await dialog.getByRole("button", { name: "Keep editing" }).click();
   await expect(dialog.getByLabel(/Tale Beta/)).toBeChecked();
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Discard your changes?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/Tale Beta/)).toBeChecked();
   await dialog.getByRole("button", { name: "Keep editing" }).click();
   await dialog.click({ position: { x: -5, y: -5 }, force: true });
   await expect(dialog.getByText("Discard your changes?")).toBeVisible();
@@ -147,5 +157,19 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
 
   // Unchanged: Escape closes at once, and the backdrop too.
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(collected.getByLabel("Actions for Tales Collected")).toBeFocused();
+
+  // A save the server refuses surfaces its message. Here the series loses its match, so the comparison
+  // (and the dialog with it) goes away and the page shows the message; the in-dialog path for a refusal
+  // that leaves the comparison in place is covered by the compareErrorFrom unit test.
+  await collected.getByLabel("Actions for Tales Collected").click();
+  await contentsButton.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Tale Beta/).check();
+  const unlinked = await page.request.post(page.url(), { form: { intent: "hardcover_unlink" } });
+  expect(unlinked.ok()).toBe(true);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "This series is not matched on Hardcover." })).toBeVisible();
   await expect(dialog).toBeHidden();
 });

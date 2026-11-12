@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Form, Link } from "react-router";
+import { Form, Link, useFetcher, useLocation } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
@@ -114,6 +114,11 @@ type AddedStory = { key: string; title: string; position: number | null };
 const byNumberThenTitle = (a: Item, b: Item) =>
   (a.number ?? Infinity) - (b.number ?? Infinity) || a.title.localeCompare(b.title);
 
+/** The message a failed compare action left in the URL it redirected to, or null after a success. */
+export function compareErrorFrom(search: string): string | null {
+  return new URLSearchParams(search).get("compareError") || null;
+}
+
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((k) => b.has(k));
 }
@@ -153,13 +158,38 @@ export function ContentsDialog({ work, compare, open, onClose }: {
   const [number, setNumber] = useState("");
   const [title, setTitle] = useState("");
   const [asking, setAsking] = useState<"remove" | "discard" | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const fetcher = useFetcher();
+  const { search } = useLocation();
+  const sent = useRef(false);
+  const busy = fetcher.state !== "idle";
 
-  const reset = () => { setTicked(initial()); setAdded([]); setNumber(""); setTitle(""); setAsking(null); };
+  const reset = () => { setTicked(initial()); setAdded([]); setNumber(""); setTitle(""); setAsking(null); setFailure(null); };
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) { reset(); dialog.showModal(); }
     else if (!open && dialog.open) dialog.close();
+  }, [open]);
+  useEffect(() => {
+    if (fetcher.state !== "idle" || !sent.current) return;
+    sent.current = false;
+    const error = compareErrorFrom(search);
+    if (error) { setFailure(error); setAsking(null); }
+    else ref.current?.close();
+  }, [fetcher.state, search]);
+
+  const escape = useRef<() => void>(() => {});
+  escape.current = () => requestClose();
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || !ref.current?.open) return;
+      e.preventDefault();
+      escape.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   const ownerGroup = compare.groups.find((g) => g.rows.some((r) => contentsWork(r)?.workId === work.workId));
@@ -189,6 +219,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
     });
   };
   const requestClose = () => {
+    if (busy) return;
     if (changed) setAsking("discard");
     else ref.current?.close();
   };
@@ -219,20 +250,24 @@ export function ContentsDialog({ work, compare, open, onClose }: {
     <dialog
       ref={ref}
       onCancel={(e) => { e.preventDefault(); requestClose(); }}
-      onClose={onClose}
+      onClose={() => {
+        ref.current?.closest("td")?.querySelector<HTMLElement>("details[data-row-menu] > summary")?.focus();
+        onClose();
+      }}
       onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}
       aria-labelledby={`contents-title-${work.workId}`}
       className="m-auto max-h-[85vh] w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-gray-200 bg-white p-0 text-left text-sm text-gray-900 shadow-xl backdrop:bg-black/40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
     >
-      <Form
-        method="post" preventScrollReset className="space-y-2 p-4"
+      <fetcher.Form
+        method="post" className="space-y-2 p-4"
         onSubmit={(e) => {
           if (removing.length && asking !== "remove") {
             e.preventDefault();
             setAsking("remove");
             return;
           }
-          ref.current?.close();
+          sent.current = true;
+          setFailure(null);
         }}
       >
         <input type="hidden" name="intent" value="compare_contents" />
@@ -245,6 +280,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
           </span>
         ))}
         <h2 id={`contents-title-${work.workId}`} className="text-base font-semibold">What's in {work.title}?</h2>
+        {failure ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{failure}</p> : null}
         {shown.filter(({ g }) => g.kind !== "main").map(({ g, items }) => (
           <fieldset key={`${g.kind}:${g.name ?? ""}`}>
             <legend className={legendClass}>{groupLabel(g)}</legend>
@@ -274,7 +310,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
               Remove {removeList}? {many ? "They aren't" : "It isn't"} in Hardcover's list, so {many ? "they" : "it"} will be gone, not just unticked.
             </p>
             <div className="flex gap-2">
-              <Button type="submit" size="sm">Remove and save</Button>
+              <Button type="submit" size="sm" disabled={busy}>Remove and save</Button>
               <Button type="button" variant="secondary" size="sm" onClick={() => setAsking(null)}>Back</Button>
             </div>
           </div>
@@ -288,11 +324,11 @@ export function ContentsDialog({ work, compare, open, onClose }: {
           </div>
         ) : (
           <div className="flex gap-2">
-            <Button type="submit" size="sm">Save</Button>
+            <Button type="submit" size="sm" disabled={busy}>Save</Button>
             <Button type="button" variant="secondary" size="sm" onClick={requestClose}>Cancel</Button>
           </div>
         )}
-      </Form>
+      </fetcher.Form>
     </dialog>
   );
 }

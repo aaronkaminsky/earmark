@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
-import { ContentsDialog, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
+import { compareErrorFrom, ContentsDialog, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
@@ -429,4 +429,11 @@ test("a shown contained row has a menu with Hide again; an ordinary contained ro
   expect(html).toContain("Plain Tale");
   expect(html).not.toContain("Actions for Plain Tale");
   expect(html).not.toContain("Hide Plain Tale again");
+});
+
+test("a save redirect with compareError keeps the dialog open with that message; a clean one does not", () => {
+  expect(compareErrorFrom("?compareError=This%20series%20is%20not%20matched%20on%20Hardcover.")).toBe("This series is not matched on Hardcover.");
+  expect(compareErrorFrom("")).toBeNull();
+  expect(compareErrorFrom("?other=1")).toBeNull();
+  expect(compareErrorFrom("?compareError=")).toBeNull();
 });

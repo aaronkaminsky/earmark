@@ -36,9 +36,9 @@ async function act(id: number, fields: Record<string, string>): Promise<Response
   });
 }
 
-async function load(id: number) {
+async function load(id: number, query = "") {
   const { loader } = await import("../app/routes/_app.series_.$id");
-  return (loader as any)({ request: await authedRequest(`http://x/series/${id}`), params: { id: String(id) } });
+  return (loader as any)({ request: await authedRequest(`http://x/series/${id}${query}`), params: { id: String(id) } });
 }
 
 function setHardcover(id: number, status: "matched" | "manual") {
@@ -125,12 +125,12 @@ test("set_track_mode with an unknown mode is a 400 and changes nothing", async (
   expect(row(id).trackMode).toBe("volumes");
 });
 
-async function renderPage(id: number): Promise<string> {
+async function renderPage(id: number, query = ""): Promise<string> {
   const route = await import("../app/routes/_app.series_.$id");
-  const data = await load(id);
+  const data = await load(id, query);
   const Stub = createRoutesStub([{ id: "series", path: "/series/:id", Component: route.default as any, loader: () => data }]);
   return renderToStaticMarkup(createElement(Stub, {
-    initialEntries: [`/series/${id}`], hydrationData: { loaderData: { series: data } },
+    initialEntries: [`/series/${id}${query}`], hydrationData: { loaderData: { series: data } },
   }));
 }
 
@@ -189,4 +189,41 @@ test("a Hardcover intent with no series source is a 400", async () => {
     process.env.FIXTURE_PROVIDERS = "1";
     if (token !== undefined) process.env.HARDCOVER_API_TOKEN = token;
   }
+});
+
+function managePanel(html: string): { open: boolean; inner: string } {
+  const tag = html.match(/<details[^>]*id="manage-series"[^>]*>/)![0];
+  const start = html.indexOf(tag);
+  const end = html.indexOf("</details>", html.indexOf("Merge this series into another", start));
+  return { open: /\bopen=""/.test(tag), inner: html.slice(start, end) };
+}
+
+test("the Manage series panel is closed by default and holds Rename and Delete series", async () => {
+  const id = seedSeries("Panel Saga", "9780000000301");
+  const html = await renderPage(id);
+  const panel = managePanel(html);
+  expect(panel.open).toBe(false);
+  expect(panel.inner).toContain("Manage series</summary>");
+  expect(panel.inner).toContain(">Rename<");
+  expect(panel.inner).toContain(">Delete series<");
+  expect(panel.inner).toContain(">Follow<");
+  expect(panel.inner).toContain(">Find missing books<");
+  expect(html.indexOf("Not followed")).toBeLessThan(html.indexOf('id="manage-series"'));
+});
+
+test("the panel opens when addAuthor is set, and not otherwise", async () => {
+  const id = seedSeries("Panel Open Saga", "9780000000302");
+  expect(managePanel(await renderPage(id)).open).toBe(false);
+  expect(managePanel(await renderPage(id, "?addAuthor=zed")).open).toBe(true);
+  expect(managePanel(await renderPage(id, "?mergeQ=zed")).open).toBe(true);
+});
+
+test("a Hardcover error shows outside the panel", async () => {
+  const id = seedSeries("Panel Error Saga", "9780000000303");
+  const html = await renderPage(id, "?hardcoverError=Boom%20failed");
+  const panel = managePanel(html);
+  expect(panel.open).toBe(true);
+  expect(html).toContain("Boom failed");
+  expect(panel.inner).not.toContain("Boom failed");
+  expect(html.indexOf("Boom failed")).toBeLessThan(html.indexOf('id="manage-series"'));
 });

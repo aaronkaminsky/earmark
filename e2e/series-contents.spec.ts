@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openManage } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Tales Saga, a main series, three short
 // stories, a collection (Tales Collected, imported here) and an "Untitled" placeholder.
@@ -22,6 +23,7 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await page.goto("/?q=tales");
   await page.click("table >> text=Tales Saga");
   await page.waitForURL(/\/series\/\d+/);
+  await openManage(page);
   await page.getByRole("button", { name: "Match now" }).click();
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
 

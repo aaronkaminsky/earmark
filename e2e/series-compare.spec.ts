@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openManage } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Compare Saga, books 1-4 on the fixture
 // series source. The import brings in book 1 and a "Deluxe" copy that is really book 2.
@@ -25,6 +26,7 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await page.goto("/?q=compare");
   await page.click("table >> text=Compare Saga");
   await page.waitForURL(/\/series\/\d+/);
+  await openManage(page);
   await page.getByRole("button", { name: "Match now" }).click();
 
   // Matching doesn't fetch the member list, and page loads read only the cache: Load fetches it.
@@ -62,6 +64,7 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await menu("Compare End");
   await expect(row("Compare End").getByRole("button", { name: "Add" })).toBeVisible();
   await expect(row("Compare End").getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await openManage(page);
   await page.click("button:has-text('Follow')");
   await menu("Compare End");
   await row("Compare End").getByRole("button", { name: "Dismiss" }).click();

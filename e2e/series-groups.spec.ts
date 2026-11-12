@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openManage } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Group Saga, a main series with a
 // translation at #2, a novella tagged by its anthology, a two-book spinoff and a box set.
@@ -22,6 +23,7 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   await page.goto("/?q=group");
   await page.click("table >> text=Group Saga");
   await page.waitForURL(/\/series\/\d+/);
+  await openManage(page);
   await page.getByRole("button", { name: "Match now" }).click();
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
 
@@ -54,6 +56,8 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   const isOpen = (i: number) => menus.nth(i).evaluate((d: HTMLDetailsElement) => d.open);
   await menus.nth(0).locator("summary").click();
   await expect.poll(() => isOpen(0)).toBe(true);
+  // The details toggle event is dispatched asynchronously; let it run before opening the next menu.
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   // The first panel covers the next row's button, so open the second menu by keyboard.
   await menus.nth(1).locator("summary").focus();
   await page.keyboard.press("Enter");

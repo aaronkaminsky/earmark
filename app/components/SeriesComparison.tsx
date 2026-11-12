@@ -251,7 +251,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
       ref={ref}
       onCancel={(e) => { e.preventDefault(); requestClose(); }}
       onClose={() => {
-        ref.current?.closest("td")?.querySelector<HTMLElement>("details[data-row-menu] > summary")?.focus();
+        ref.current?.closest("td")?.querySelector<HTMLElement>("details[data-row-menu] > summary")?.focus({ preventScroll: true });
         onClose();
       }}
       onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}
@@ -259,7 +259,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
       className="m-auto max-h-[85vh] w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-gray-200 bg-white p-0 text-left text-sm text-gray-900 shadow-xl backdrop:bg-black/40 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
     >
       <fetcher.Form
-        method="post" className="space-y-2 p-4"
+        method="post" preventScrollReset className="space-y-2 p-4"
         onSubmit={(e) => {
           if (removing.length && asking !== "remove") {
             e.preventDefault();

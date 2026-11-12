@@ -160,13 +160,27 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await expect(dialog).toBeHidden();
   await expect(collected.getByLabel("Actions for Tales Collected")).toBeFocused();
 
+  // Saving keeps the page where it was: no scroll to the top.
+  await page.setViewportSize({ width: 1000, height: 300 });
+  await collected.getByLabel("Actions for Tales Collected").scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, 120));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(100);
+  await collected.getByLabel("Actions for Tales Collected").click();
+  await contentsButton.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(collected.getByLabel("Actions for Tales Collected")).toBeFocused();
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(5);
+
   // A save the server refuses surfaces its message. Here the series loses its match, so the comparison
   // (and the dialog with it) goes away and the page shows the message; the in-dialog path for a refusal
   // that leaves the comparison in place is covered by the compareErrorFrom unit test.
   await collected.getByLabel("Actions for Tales Collected").click();
   await contentsButton.click();
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel(/Tale Beta/).check();
+  await dialog.getByLabel(/Tale Alpha/).uncheck();
   const unlinked = await page.request.post(page.url(), { form: { intent: "hardcover_unlink" } });
   expect(unlinked.ok()).toBe(true);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();

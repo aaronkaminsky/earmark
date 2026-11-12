@@ -128,8 +128,28 @@ const talesEntries: RawSeriesEntry[] = [
 ].map((x, i) => rawEntry({ authors: [TALES_AUTHOR], releaseYear: 2015 + i, ...x }));
 const talesMatch = { externalId: TALES_SERIES_ID, name: "Tales Saga", slug: TALES_SLUG };
 
-const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries]]);
-const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch];
+// Reserved for e2e/series-declutter.spec.ts: a main series, two stories, a barely-read story (hidden)
+// and a collection (Fold Collected, the imported book).
+export const FOLD_ISBN = "9780000000356";
+export const FOLD_SERIES_ID = "9006";
+export const FOLD_SLUG = "fold-saga";
+const FOLD_AUTHOR = "Fold Testauthor";
+const foldCollected: WorkCandidate = {
+  provider: "fixture", externalId: "F-FD1", title: "Fold Collected", authors: [FOLD_AUTHOR],
+  isbns: [FOLD_ISBN], seriesName: "Fold Saga", seriesPosition: 2.5,
+};
+const foldEntries: RawSeriesEntry[] = [
+  { id: "HC-FLD-1", title: "Fold One", position: 1, usersCount: 100 },
+  { id: "HC-FLD-2", title: "Fold Two", position: 2, usersCount: 90 },
+  { id: "HC-FLD-A", title: "Fold Alpha", position: 1.5, usersCount: 40 },
+  { id: "HC-FLD-B", title: "Fold Beta", position: 1.7, usersCount: 35 },
+  { id: "HC-FLD-F", title: "Fold Faint", position: 1.8, usersCount: 3 },
+  { id: "HC-FLD-COL", title: "Fold Collected", position: 2.5, usersCount: 50, compilation: true },
+].map((x, i) => rawEntry({ authors: [FOLD_AUTHOR], releaseYear: 2015 + i, ...x }));
+const foldMatch = { externalId: FOLD_SERIES_ID, name: "Fold Saga", slug: FOLD_SLUG };
+
+const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries]]);
+const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch];
 
 // Reserved for e2e/library-maintenance.spec.ts: three standalone books with distinct titles, so the
 // import makes three works the spec then removes and merges.
@@ -167,6 +187,7 @@ export function fixtureProvider(): MetadataProvider {
       if (compareHit) return [compareHit];
       if (title?.toLowerCase() === groupBookOne.title.toLowerCase()) return [groupBookOne];
       if (title?.toLowerCase() === talesCollected.title.toLowerCase()) return [talesCollected];
+      if (title?.toLowerCase() === foldCollected.title.toLowerCase()) return [foldCollected];
       return [];
     },
     async lookupByIsbn(isbn) {
@@ -174,6 +195,7 @@ export function fixtureProvider(): MetadataProvider {
       if (isbn === COMPARE_ISBN) return compareBookOne;
       if (isbn === GROUP_ISBN) return groupBookOne;
       if (isbn === TALES_ISBN) return talesCollected;
+      if (isbn === FOLD_ISBN) return foldCollected;
       if (isbn === COMPARE_EXTRA_ISBN) return compareExtra;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
     },
@@ -200,6 +222,7 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(COMPARE_ISBN)) found.set(COMPARE_ISBN, { bookId: "HC-CMP-1", series: [compareMatch] });
       if (isbns.includes(GROUP_ISBN)) found.set(GROUP_ISBN, { bookId: "HC-GRP-1", series: [groupMatch] });
       if (isbns.includes(TALES_ISBN)) found.set(TALES_ISBN, { bookId: "HC-TLS-COL", series: [talesMatch] });
+      if (isbns.includes(FOLD_ISBN)) found.set(FOLD_ISBN, { bookId: "HC-FLD-COL", series: [foldMatch] });
       return found;
     },
     listGrouping,

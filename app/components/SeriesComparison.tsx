@@ -283,7 +283,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
         <h2 id={`contents-title-${work.workId}`} className="text-base font-semibold">What's in {work.title}?</h2>
         {failure ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{failure}</p> : null}
         {shown.filter(({ g }) => g.kind !== "main").map(({ g, items }) => (
-          <fieldset key={`:`}>
+          <fieldset key={groupKey(g)}>
             <legend className={legendClass}>{groupLabel(g)}</legend>
             {renderItems(items)}
           </fieldset>

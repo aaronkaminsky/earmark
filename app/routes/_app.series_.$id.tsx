@@ -434,6 +434,20 @@ export default function SeriesPage() {
             {p.hardcover.status === "manual" ? " (set manually)" : ""}
           </>
         ) : p.hardcover && !p.hardcoverAuthRejected ? " · Not matched on Hardcover · using author search" : null}
+        {" · "}
+        <a
+          href={`https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(p.seriesName)}`} target="_blank" rel="noreferrer"
+          className="font-medium text-orange-600 hover:underline dark:text-orange-400"
+        >
+          Wikipedia
+        </a>
+        {" · "}
+        <a
+          href={`https://www.google.com/search?q=${encodeURIComponent(`${p.seriesName} reading order`)}`} target="_blank" rel="noreferrer"
+          className="font-medium text-orange-600 hover:underline dark:text-orange-400"
+        >
+          Reading order
+        </a>
       </p>
 
       {p.hardcover && p.hardcoverAuthRejected ? (

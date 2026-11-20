@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Form, Link, useFetcher, useLocation } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
-import { groupKey } from "../lib/series-bulk";
+import { LIBRARY_STATUSES } from "../lib/library-status";
+import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
@@ -72,6 +73,19 @@ function RemoveForm({ work }: { work: LibraryWork }) {
       <input type="hidden" name="intent" value="remove_work" />
       <input type="hidden" name="workId" value={work.workId} />
       <Button type="submit" variant="secondary" size="sm" aria-label={`Remove ${work.title} from series`}>Remove from series</Button>
+    </Form>
+  );
+}
+
+function StatusForm({ work }: { work: LibraryWork }) {
+  return (
+    <Form method="post" preventScrollReset className="flex flex-wrap items-center gap-1">
+      <input type="hidden" name="intent" value="compare_status" />
+      <input type="hidden" name="workId" value={work.workId} />
+      <Select name="status" defaultValue={work.status ?? "want_to_read"} aria-label={`Change status of ${work.title}`}>
+        {LIBRARY_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+      </Select>
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Save status of ${work.title}`}>Save</Button>
     </Form>
   );
 }
@@ -457,8 +471,26 @@ function KeepOnly({ work, collection }: { work: LibraryWork; collection: Library
   );
 }
 
-function MenuItems({ row, followed, contents, keepIn }: {
-  row: CompareRow; followed: boolean; contents: Contents | null; keepIn: LibraryWork[];
+function MarkReadUpTo({ row, group }: { row: CompareRow; group: GroupedRows }) {
+  const works = markReadUpTo(group, row.member.externalId);
+  if (!works?.length) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs text-gray-600 dark:text-gray-300">Mark read up to here…</summary>
+      <Form method="post" preventScrollReset className="mt-1 max-w-xs space-y-1 text-xs">
+        <input type="hidden" name="intent" value="compare_mark_read" />
+        <input type="hidden" name="group" value={groupKey(group)} />
+        <input type="hidden" name="bookId" value={row.member.externalId} />
+        <p>These {works.length} books will be marked read:</p>
+        <ul className="list-disc pl-4">{works.map((w) => <li key={w.workId}>{w.title}</li>)}</ul>
+        <Button type="submit" variant="secondary" size="sm">Mark {works.length} read</Button>
+      </Form>
+    </details>
+  );
+}
+
+function MenuItems({ row, group, followed, contents, keepIn }: {
+  row: CompareRow; group: GroupedRows; followed: boolean; contents: Contents | null; keepIn: LibraryWork[];
 }) {
   switch (row.kind) {
     case "owned":
@@ -473,6 +505,8 @@ function MenuItems({ row, followed, contents, keepIn }: {
               </Button>
             </Form>
           ) : null}
+          <StatusForm work={row.work} />
+          <MarkReadUpTo row={row} group={group} />
           <WorkControls work={row.work} />
           {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsButton contents={contents} /> : null}
@@ -490,6 +524,8 @@ function MenuItems({ row, followed, contents, keepIn }: {
               <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
             </Form>
           )}
+          <StatusForm work={row.work} />
+          <MarkReadUpTo row={row} group={group} />
           <WorkControls work={row.work} />
           {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsButton contents={contents} /> : null}
@@ -502,6 +538,7 @@ function MenuItems({ row, followed, contents, keepIn }: {
           {row.works.map((w) => (
             <div key={w.workId} className="space-y-1">
               <Link to={`/works/${w.workId}`} className="block hover:text-orange-600 dark:hover:text-orange-400">Open {w.title}</Link>
+              <StatusForm work={w} />
               <WorkControls work={w} />
             </div>
           ))}
@@ -591,8 +628,8 @@ function Tag({ children }: { children: string }) {
 const nestedRowId = (row: CompareRow) => `nested-${row.member.externalId}`;
 
 /** A row; a collection's also holds its Contents dialog. */
-function MemberRow({ row, followed, compare, fold }: {
-  row: CompareRow; followed: boolean; compare: GroupedComparison; fold: Fold | null;
+function MemberRow({ row, group, followed, compare, fold }: {
+  row: CompareRow; group: GroupedRows; followed: boolean; compare: GroupedComparison; fold: Fold | null;
 }) {
   const [open, setOpen] = useState(false);
   const m = isGrouped(row.member) ? row.member : null;
@@ -611,7 +648,7 @@ function MemberRow({ row, followed, compare, fold }: {
         <td className="py-1 text-right">
           {hasMenu(row) ? (
             <RowMenu label={`Actions for ${row.member.title}`}>
-              <MenuItems row={row} followed={followed} contents={contents} keepIn={holdingCollections(compare, row)} />
+              <MenuItems row={row} group={group} followed={followed} contents={contents} keepIn={holdingCollections(compare, row)} />
               {isShown(row) ? <HideAgain row={row} /> : null}
             </RowMenu>
           ) : null}
@@ -684,9 +721,10 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
 }) {
   const heading = groupLabel(group);
   const rows = group.rows.filter((r) => r.kind !== "dismissed");
+  const missing = missingMembers(group);
   const body = foldRows(rows, folded).map(({ row, fold }) => (
     <MemberRow
-      key={row.member.externalId} row={row} followed={followed} compare={compare}
+      key={row.member.externalId} row={row} group={group} followed={followed} compare={compare}
       fold={fold && { ...fold, onToggle: () => onToggle(fold.key) }}
     />
   ));
@@ -695,6 +733,20 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
       <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
         {heading}{" "}
         <span className="text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400">{group.read}/{group.total}</span>
+        {missing.length ? (
+          <details className="ml-2 inline-block align-top text-xs font-normal">
+            <summary className="cursor-pointer text-gray-600 dark:text-gray-300">Add all {missing.length} missing…</summary>
+            <Form method="post" preventScrollReset className="mt-1 max-w-xs space-y-1">
+              <input type="hidden" name="intent" value="compare_add_all" />
+              <input type="hidden" name="group" value={groupKey(group)} />
+              <ul className="list-disc pl-4">{missing.map((m) => <li key={m.externalId}>{m.title}</li>)}</ul>
+              <div className="flex flex-wrap items-center gap-1">
+                <StatusSelect label={`Status for all missing in ${heading}`} />
+                <Button type="submit" size="sm">Add {missing.length}</Button>
+              </div>
+            </Form>
+          </details>
+        ) : null}
       </h3>
       <div>
         <table className="w-full table-fixed text-sm">

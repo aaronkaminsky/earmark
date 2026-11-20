@@ -13,13 +13,14 @@ import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { isLibraryStatus } from "../lib/library-status";
 import {
   clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries,
 } from "../lib/hardcover-link.server";
 import type { LibraryStatus } from "../lib/import.server";
 import {
-  CompareError, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepOnlyInCollection, linkWorkToMember,
-  loadComparison, saveCollectionContents, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
+  CompareError, addAllMissing, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepOnlyInCollection, linkWorkToMember,
+  loadComparison, markReadUpToHere, saveCollectionContents, setSeriesWorkStatus, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
 import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
 import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
@@ -309,6 +310,17 @@ export async function action({ request, params }: Route.ActionArgs) {
       } else if (intent === "compare_position") {
         needWork();
         await applyMemberPosition(db, source, seriesId, workId);
+      } else if (intent === "compare_status") {
+        needWork();
+        const status = String(form.get("status"));
+        if (!isLibraryStatus(status)) throw new Response("bad status", { status: 400 });
+        setSeriesWorkStatus(db, seriesId, workId, status);
+      } else if (intent === "compare_mark_read") {
+        await markReadUpToHere(db, source, seriesId, String(form.get("group") ?? ""), bookId);
+      } else if (intent === "compare_add_all") {
+        const status = String(form.get("status"));
+        if (!["want_to_read", "in_progress", "read"].includes(status)) throw new Response("bad status", { status: 400 });
+        await addAllMissing(db, source, seriesId, String(form.get("group") ?? ""), status as LibraryStatus);
       } else {
         throw new Response("bad intent", { status: 400 });
       }

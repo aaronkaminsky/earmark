@@ -8,9 +8,10 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { collectionContent, collectionStory, consumptionEvent, externalId, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
+import { collectionContent, collectionStory, consumptionEvent, externalId, libraryEntry, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { COLD_CACHE_MESSAGE } from "../app/lib/series-compare.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -332,4 +333,63 @@ test("compare_collection flags and unflags a work; bad workId or on is a 400; a 
   const refused = await thrown(act(id, { intent: "compare_collection", workId: String(outsider), on: "1" }));
   expect(refused.status).toBe(400);
   expect(flagOf(outsider)).toBe(false);
+});
+
+function seedMatched(name: string, hardcoverSeriesId: number): number {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: `${name}-1`, title: `${name} Seed`, authors: ["Bulk Testauthor"],
+    isbns: [], seriesName: name, seriesPosition: 9 });
+  const id = db.select().from(series).all().find((s) => s.name === name)!.id;
+  db.update(series).set({ hardcoverStatus: "manual", hardcoverSeriesId, hardcoverName: name, hardcoverSlug: name.toLowerCase().replace(/ /g, "-") })
+    .where(eq(series.id, id)).run();
+  return id;
+}
+
+const entryOf = (w: number) => getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, w)).get();
+const compareErrorOf = (res: Response) =>
+  new URL(res.headers.get("Location")!, "http://x").searchParams.get("compareError");
+
+test("compare_status sets any library status on a series work; a bad status or workId is a 400", async () => {
+  const id = seedCompare("Compare Status Intent");
+  const wid = deluxeId(id);
+  const res = await act(id, { intent: "compare_status", workId: String(wid), status: "excluded" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  expect(entryOf(wid)?.status).toBe("excluded");
+  const again = await act(id, { intent: "compare_status", workId: String(wid), status: "abandoned" });
+  expect(again.headers.get("Location")).toBe(`/series/${id}`);
+  expect(entryOf(wid)?.status).toBe("abandoned");
+  expect((await thrown(act(id, { intent: "compare_status", workId: String(wid), status: "bogus" }))).status).toBe(400);
+  expect((await thrown(act(id, { intent: "compare_status", workId: "abc", status: "read" }))).status).toBe(400);
+  expect(entryOf(wid)?.status).toBe("abandoned");
+});
+
+test("compare_mark_read on a series whose Hardcover list is not cached redirects with the cold-cache message", async () => {
+  const id = seedMatched("Cold Tales Intent", 9005);
+  const cold = await act(id, { intent: "compare_mark_read", group: "main:", bookId: "HC-TLS-1" });
+  expect(cold.status).toBe(302);
+  expect(compareErrorOf(cold)).toBe(COLD_CACHE_MESSAGE);
+  // positive control: once listed, the same post does not produce the cold-cache error
+  await act(id, { intent: "compare_load" });
+  const warm = await act(id, { intent: "compare_mark_read", group: "main:", bookId: "HC-TLS-1" });
+  expect(compareErrorOf(warm)).not.toBe(COLD_CACHE_MESSAGE);
+});
+
+test("compare_add_all adds every missing member with the chosen status; a bad status is a 400", async () => {
+  const id = seedMatched("Flag Saga", 9007);
+  await act(id, { intent: "compare_load" });
+  const titles = () => getDb().select({ id: work.id, title: work.title }).from(seriesWork).innerJoin(work, eq(work.id, seriesWork.workId))
+    .where(eq(seriesWork.seriesId, id)).all();
+  expect(titles().map((w) => w.title)).not.toContain("Flag One");
+  expect((await thrown(act(id, { intent: "compare_add_all", group: "main:", status: "abandoned" }))).status).toBe(400);
+  expect(titles().map((w) => w.title)).not.toContain("Flag One");
+  const res = await act(id, { intent: "compare_add_all", group: "main:", status: "want_to_read" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${id}`);
+  for (const t of ["Flag One", "Flag Two"]) {
+    const w = titles().find((x) => x.title === t);
+    expect(res.headers.get("Location"), t).toBe(`/series/${id}`);
+    expect(w, t).toBeDefined();
+    expect(entryOf(w!.id)?.status).toBe("want_to_read");
+  }
 });

@@ -6,7 +6,7 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import {
-  addSeriesMember, applyMemberPosition, CompareError, dismissSeriesMember, linkWorkToMember, loadComparison,
+  addAllMissing, addSeriesMember, applyMemberPosition, COLD_CACHE_MESSAGE, CompareError, markReadUpToHere, setSeriesWorkStatus, dismissSeriesMember, linkWorkToMember, loadComparison,
   keepOnlyInCollection, saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../app/lib/series-compare.server";
 import { visibleMembers, groupSeries } from "../app/lib/series-groups";
@@ -485,4 +485,155 @@ test("keep only refuses when no other collection holds it", async () => {
   await saveCollectionContents(db, source, id, coll, ["HB2"]);
   await keepOnlyInCollection(db, source, id, story, false);
   expect(db.select().from(work).where(eq(work.id, story)).get()).toBeUndefined();
+});
+
+// ---- slice 2-2: bulk actions ----
+const coldSource: SeriesSource = { ...source, async listMembers(_id, opts) { return opts?.cacheOnly ? undefined : MEMBERS; } };
+const entryOf = (db: Db, workId: number) => db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
+const THREE = [{ title: "Act One", pos: 1 }, { title: "Act Two", pos: 2 }, { title: "Act Three", pos: 3 }];
+const STALE = "That part of the page is out of date. Reload and try again.";
+
+async function readUpSetup(db: Db) {
+  const id = seed(db, THREE);
+  const ids = ["Act One", "Act Two", "Act Three"].map((t) => workIdOf(db, t));
+  (["want_to_read", "abandoned", "want_to_read"] as const).forEach((status, i) => upsertLibraryEntry(db, ids[i], { status }));
+  for (const [i, w] of ids.entries()) await linkWorkToMember(db, source, id, w, `HB${i + 1}`);
+  return { id, ids };
+}
+
+test("setSeriesWorkStatus sets the status, marks it overridden and records no event", () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const w = workIdOf(db, "Act One");
+  upsertLibraryEntry(db, w, { status: "want_to_read" });
+  setSeriesWorkStatus(db, id, w, "abandoned");
+  expect(entryOf(db, w)).toMatchObject({ status: "abandoned", statusOverridden: true });
+  expect(eventsOf(db, w)).toEqual([]);
+});
+
+test("setSeriesWorkStatus refuses a work outside the series and leaves its entry alone", () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const other = ingestCandidate(db, { provider: "t", externalId: "Other", title: "Other", authors: ["X"], isbns: [] }).workId;
+  upsertLibraryEntry(db, other, { status: "want_to_read" });
+  expect(() => setSeriesWorkStatus(db, id, other, "abandoned")).toThrow(CompareError);
+  try { setSeriesWorkStatus(db, id, other, "abandoned"); } catch (e) { expect((e as CompareError).userFacing).toBe(false); }
+  expect(entryOf(db, other)).toMatchObject({ status: "want_to_read", statusOverridden: false });
+  setSeriesWorkStatus(db, id, workIdOf(db, "Act One"), "read");
+  expect(entryOf(db, workIdOf(db, "Act One"))!.status).toBe("read");
+});
+
+test("markReadUpToHere changes only unfinished works at or above the anchor, records no event", async () => {
+  const db = createTestDb();
+  const { id, ids } = await readUpSetup(db);
+  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
+  expect(entryOf(db, ids[0])).toMatchObject({ status: "read", statusOverridden: true });
+  expect(entryOf(db, ids[1])!.status).toBe("abandoned");
+  expect(entryOf(db, ids[2])!.status).toBe("want_to_read");
+  for (const w of ids) expect(eventsOf(db, w)).toEqual([]);
+});
+
+test("markReadUpToHere with everything up to the anchor already read returns 0 and does not throw", async () => {
+  const db = createTestDb();
+  const { id, ids } = await readUpSetup(db);
+  upsertLibraryEntry(db, ids[0], { status: "read" });
+  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(0);
+  expect(await markReadUpToHere(db, source, id, "main:", "HB3")).toBe(1);
+  expect(entryOf(db, ids[2])!.status).toBe("read");
+});
+
+test("markReadUpToHere on a cold cache throws the user-facing cold-cache error and changes nothing", async () => {
+  const db = createTestDb();
+  const { id, ids } = await readUpSetup(db);
+  const p = markReadUpToHere(db, coldSource, id, "main:", "HB2");
+  await expect(p).rejects.toBeInstanceOf(CompareError);
+  await expect(p).rejects.toMatchObject({ message: COLD_CACHE_MESSAGE, userFacing: true });
+  expect(COLD_CACHE_MESSAGE).toContain("Load Hardcover comparison");
+  expect(entryOf(db, ids[0])!.status).toBe("want_to_read");
+  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
+});
+
+test("markReadUpToHere refuses an unmatched series with the not-matched message", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  db.update(series).set({ hardcoverStatus: "unmatched" }).where(eq(series.id, id)).run();
+  await expect(markReadUpToHere(db, source, id, "main:", "HB1"))
+    .rejects.toMatchObject({ message: "This series is not matched on Hardcover.", userFacing: true });
+});
+
+test("markReadUpToHere refuses an unknown group key or anchor, without writing", async () => {
+  const db = createTestDb();
+  const { id, ids } = await readUpSetup(db);
+  for (const [key, book] of [["spinoff:Nope", "HB2"], ["main:", "HB99"]]) {
+    const p = markReadUpToHere(db, source, id, key, book);
+    await expect(p).rejects.toBeInstanceOf(CompareError);
+    await expect(p).rejects.toMatchObject({ userFacing: true, message: STALE });
+  }
+  expect(entryOf(db, ids[0])!.status).toBe("want_to_read");
+  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
+});
+
+test("addAllMissing adds every missing member with the status and a dated event, leaving owned works alone", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const one = workIdOf(db, "Act One");
+  upsertLibraryEntry(db, one, { status: "abandoned" });
+  expect(await addAllMissing(db, source, id, "main:", "read")).toBe(2);
+  for (const [pos, title] of [[2, "Act Two"], [3, "Act Three"]] as const) {
+    const w = workIdOf(db, title);
+    expect(links(db)).toContainEqual([w, `HB${pos}`]);
+    expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, w))).get()!.position).toBe(pos);
+    expect(entryOf(db, w)!.status).toBe("read");
+    const ev = eventsOf(db, w);
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ source: "manual" });
+    expect(ev[0].occurredAt).not.toBeNull();
+  }
+  expect(entryOf(db, one)!.status).toBe("abandoned");
+  expect(eventsOf(db, one)).toEqual([]);
+});
+
+test("addAllMissing links an existing same-title work into the series and keeps its status and history", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const existing = ingestCandidate(db, { provider: "t", externalId: "elsewhere", title: "Act Two", authors: ["Act Author"], isbns: [] }).workId;
+  upsertLibraryEntry(db, existing, { status: "want_to_read" });
+  expect(await addAllMissing(db, source, id, "main:", "read")).toBe(2);
+  expect(db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, id), eq(seriesWork.workId, existing))).get()).toBeDefined();
+  expect(links(db)).toContainEqual([existing, "HB2"]);
+  expect(entryOf(db, existing)!.status).toBe("want_to_read");
+  expect(eventsOf(db, existing)).toEqual([]);
+  const three = workIdOf(db, "Act Three");
+  expect(entryOf(db, three)!.status).toBe("read");
+  expect(eventsOf(db, three)).toHaveLength(1);
+});
+
+test("addAllMissing marks a pending release added", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  setSeriesFollowStatus(db, id, "active");
+  const f = getSeriesFollow(db, id)!;
+  db.insert(release).values({ followId: f.id, title: "Act Three", provider: "hardcover", providerRef: "HB3",
+    matchKey: matchKey("Act Three", "Act Author"), state: "new" }).run();
+  await addAllMissing(db, source, id, "main:", "want_to_read");
+  expect(db.select().from(release).get()!.state).toBe("added");
+});
+
+test("addAllMissing on a cold cache throws the cold-cache error and creates no works", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const before = db.select().from(work).all().length;
+  await expect(addAllMissing(db, coldSource, id, "main:", "read"))
+    .rejects.toMatchObject({ message: COLD_CACHE_MESSAGE, userFacing: true });
+  expect(db.select().from(work).all()).toHaveLength(before);
+  expect(await addAllMissing(db, source, id, "main:", "read")).toBe(2);
+});
+
+test("addAllMissing refuses an unknown group key without writing", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const before = db.select().from(work).all().length;
+  await expect(addAllMissing(db, source, id, "spinoff:Nope", "read"))
+    .rejects.toMatchObject({ userFacing: true, message: STALE });
+  expect(db.select().from(work).all()).toHaveLength(before);
 });

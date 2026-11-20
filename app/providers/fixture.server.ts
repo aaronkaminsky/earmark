@@ -166,8 +166,26 @@ const flagEntries: RawSeriesEntry[] = [
 ].map((x, i) => rawEntry({ authors: [FLAG_AUTHOR], releaseYear: 2015 + i, ...x }));
 const flagMatch = { externalId: FLAG_SERIES_ID, name: "Flag Saga", slug: FLAG_SLUG };
 
-const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries]]);
-const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch, flagMatch];
+// Reserved for e2e/series-bulk.spec.ts
+export const BULK_ISBN = "9780000000370";
+export const BULK_SERIES_ID = "9008";
+export const BULK_SLUG = "bulk-saga";
+const BULK_AUTHOR = "Bulk Testauthor";
+const bulkThree: WorkCandidate = {
+  provider: "fixture", externalId: "F-BK3", title: "Bulk Three", authors: [BULK_AUTHOR],
+  isbns: [BULK_ISBN], seriesName: "Bulk Saga", seriesPosition: 3,
+};
+const bulkEntries: RawSeriesEntry[] = [
+  { id: "HC-BLK-1", title: "Bulk One", position: 1, usersCount: 100 },
+  { id: "HC-BLK-2", title: "Bulk Two", position: 2, usersCount: 90 },
+  { id: "HC-BLK-3", title: "Bulk Three", position: 3, usersCount: 80 },
+  { id: "HC-BLK-A", title: "Bulk Tale A", position: 2.2, usersCount: 40 },
+  { id: "HC-BLK-B", title: "Bulk Tale B", position: 2.4, usersCount: 35 },
+].map((x, i) => rawEntry({ authors: [BULK_AUTHOR], releaseYear: 2015 + i, ...x }));
+const bulkMatch = { externalId: BULK_SERIES_ID, name: "Bulk Saga", slug: BULK_SLUG };
+
+const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries], [BULK_SERIES_ID, bulkEntries]]);
+const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch, flagMatch, bulkMatch];
 
 // Reserved for e2e/library-maintenance.spec.ts: three standalone books with distinct titles, so the
 // import makes three works the spec then removes and merges.
@@ -207,6 +225,7 @@ export function fixtureProvider(): MetadataProvider {
       if (title?.toLowerCase() === talesCollected.title.toLowerCase()) return [talesCollected];
       if (title?.toLowerCase() === foldCollected.title.toLowerCase()) return [foldCollected];
       if (title?.toLowerCase() === flagVault.title.toLowerCase()) return [flagVault];
+      if (title?.toLowerCase() === bulkThree.title.toLowerCase()) return [bulkThree];
       return [];
     },
     async lookupByIsbn(isbn) {
@@ -216,6 +235,7 @@ export function fixtureProvider(): MetadataProvider {
       if (isbn === TALES_ISBN) return talesCollected;
       if (isbn === FOLD_ISBN) return foldCollected;
       if (isbn === FLAG_ISBN) return flagVault;
+      if (isbn === BULK_ISBN) return bulkThree;
       if (isbn === COMPARE_EXTRA_ISBN) return compareExtra;
       return incrementalists.isbns.includes(isbn) ? incrementalists : null;
     },
@@ -244,6 +264,7 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(TALES_ISBN)) found.set(TALES_ISBN, { bookId: "HC-TLS-COL", series: [talesMatch] });
       if (isbns.includes(FOLD_ISBN)) found.set(FOLD_ISBN, { bookId: "HC-FLD-COL", series: [foldMatch] });
       if (isbns.includes(FLAG_ISBN)) found.set(FLAG_ISBN, { bookId: "HC-FLG-V", series: [flagMatch] });
+      if (isbns.includes(BULK_ISBN)) found.set(BULK_ISBN, { bookId: "HC-BLK-3", series: [bulkMatch] });
       return found;
     },
     listGrouping,

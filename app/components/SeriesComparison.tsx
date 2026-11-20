@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Form, Link, useFetcher, useLocation } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
+import { groupKey } from "../lib/series-bulk";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
@@ -282,7 +283,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
         <h2 id={`contents-title-${work.workId}`} className="text-base font-semibold">What's in {work.title}?</h2>
         {failure ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{failure}</p> : null}
         {shown.filter(({ g }) => g.kind !== "main").map(({ g, items }) => (
-          <fieldset key={`${g.kind}:${g.name ?? ""}`}>
+          <fieldset key={`:`}>
             <legend className={legendClass}>{groupLabel(g)}</legend>
             {renderItems(items)}
           </fieldset>
@@ -734,7 +735,7 @@ export function SeriesComparison({ compare, followed }: { compare: GroupedCompar
     .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
   return (
     <section className="mb-6" aria-label="Compared with Hardcover">
-      {compare.groups.map((g) => <GroupTable key={`${g.kind}:${g.name ?? ""}`} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} />)}
+      {compare.groups.map((g) => <GroupTable key={groupKey(g)} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} />)}
       {dismissed.length ? (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {dismissed.length} dismissed</summary>

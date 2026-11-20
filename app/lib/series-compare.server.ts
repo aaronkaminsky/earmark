@@ -12,6 +12,7 @@ import { compareSeries, inListLink, type LibraryWork, type ReleaseRef } from "./
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
+import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, groupComparison, type GroupedComparison } from "./series-standing";
@@ -128,29 +129,77 @@ function inSeries(db: Db, seriesId: number, workId: number): boolean {
   return !!db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).get();
 }
 
-export async function addSeriesMember(
-  db: Db, source: SeriesSource, seriesId: number, bookId: string, status: LibraryStatus,
-): Promise<number> {
-  const { s, member } = await memberOf(db, source, seriesId, bookId);
+function addMemberNow(db: Db, s: NonNullable<ReturnType<typeof matchedSeries>>, member: SeriesMember, status: LibraryStatus): number {
   const candidate: WorkCandidate = {
     provider: "hardcover", externalId: member.externalId, title: member.title, authors: member.authors,
     isbns: [], firstPublicationYear: member.releaseYear ?? undefined,
   };
-  return db.transaction(() => {
-    // ingestCandidate finds an existing work by link, ISBN or title before creating one, and writes
-    // the identity link either way.
-    const { workId, created } = ingestCandidate(db, candidate);
-    db.insert(seriesWork).values({ seriesId: s.id, workId, position: member.position }).onConflictDoNothing().run();
-    // A work that already exists (found by link or title, e.g. it is also in another series) and
-    // already has a library entry is the user's record: never overwrite its status or add a read event.
-    const hasEntry = !created && !!db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
-    if (!hasEntry) {
-      upsertLibraryEntry(db, workId, { status });
-      recordManualRead(db, workId, status);
-    }
-    markRelease(db, s.id, member, "added");
-    return workId;
+  // ingestCandidate finds an existing work by link, ISBN or title before creating one, and writes
+  // the identity link either way.
+  const { workId, created } = ingestCandidate(db, candidate);
+  db.insert(seriesWork).values({ seriesId: s.id, workId, position: member.position }).onConflictDoNothing().run();
+  // A work that already exists (found by link or title, e.g. it is also in another series) and
+  // already has a library entry is the user's record: never overwrite its status or add a read event.
+  const hasEntry = !created && !!db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
+  if (!hasEntry) {
+    upsertLibraryEntry(db, workId, { status });
+    recordManualRead(db, workId, status);
+  }
+  markRelease(db, s.id, member, "added");
+  return workId;
+}
+
+export async function addSeriesMember(
+  db: Db, source: SeriesSource, seriesId: number, bookId: string, status: LibraryStatus,
+): Promise<number> {
+  const { s, member } = await memberOf(db, source, seriesId, bookId);
+  return db.transaction(() => addMemberNow(db, s, member, status));
+}
+
+export const COLD_CACHE_MESSAGE =
+  "Hardcover's list for this series isn't loaded, so nothing was changed. Open Manage series, choose Load Hardcover comparison, then try again.";
+const STALE_PAGE_MESSAGE = "That part of the page is out of date. Reload and try again.";
+
+/** Sets the user's status on a work in the series: an override, with no read event. */
+export function setSeriesWorkStatus(db: Db, seriesId: number, workId: number, status: LibraryStatus): void {
+  if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
+  upsertLibraryEntry(db, workId, { status, statusOverridden: true });
+}
+
+/** A group of the cached comparison; an unmatched series, a cold cache or a stale key is a user-facing error. */
+async function cachedGroup(db: Db, source: SeriesSource, seriesId: number, key: string) {
+  const s = matchedSeries(db, seriesId);
+  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+  const gc = await loadComparison(db, source, seriesId, { cacheOnly: true });
+  if (!gc) throw new CompareError(COLD_CACHE_MESSAGE, true);
+  const group = findGroup(gc, key);
+  if (!group) throw new CompareError(STALE_PAGE_MESSAGE, true);
+  return { s, group };
+}
+
+/** Marks read every unfinished work from the group's first row through bookId; returns how many changed. */
+export async function markReadUpToHere(
+  db: Db, source: SeriesSource, seriesId: number, key: string, bookId: string,
+): Promise<number> {
+  const { group } = await cachedGroup(db, source, seriesId, key);
+  const works = markReadUpTo(group, bookId);
+  if (!works) throw new CompareError(STALE_PAGE_MESSAGE, true);
+  db.transaction(() => {
+    for (const w of works) upsertLibraryEntry(db, w.workId, { status: "read", statusOverridden: true });
   });
+  return works.length;
+}
+
+/** Adds every missing member of the group with the given status; returns how many were added. */
+export async function addAllMissing(
+  db: Db, source: SeriesSource, seriesId: number, key: string, status: LibraryStatus,
+): Promise<number> {
+  const { s, group } = await cachedGroup(db, source, seriesId, key);
+  const members = missingMembers(group);
+  db.transaction(() => {
+    for (const m of members) addMemberNow(db, s, m, status);
+  });
+  return members.length;
 }
 
 export async function dismissSeriesMember(db: Db, source: SeriesSource, seriesId: number, bookId: string): Promise<void> {

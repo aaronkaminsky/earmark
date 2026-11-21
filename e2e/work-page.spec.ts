@@ -1,0 +1,106 @@
+import { expect, test, type Page } from "@playwright/test";
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+async function openDuneMessiah(page: Page) {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+  // core-loop imports Dune, so this work exists by the time this spec runs.
+  await page.goto("/?q=dune messiah");
+  await page.click("table >> text=Dune Messiah");
+  await page.waitForURL(/\/works\/\d+/);
+}
+
+const copy = (page: Page) => page.locator("main");
+const status = (page: Page, label: string) => copy(page).getByRole("button", { name: label, exact: true });
+const noteBox = (page: Page) => copy(page).getByLabel("Note");
+
+/**
+ * Resolves once the save whose body contains `fragment` has been answered. "Saved" and the
+ * pressed state are not enough: both can show for an earlier save while a later one is in flight.
+ */
+const saveOf = (page: Page, fragment: string) =>
+  page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/works/")
+    && (r.request().postData() ?? "").includes(fragment));
+
+/** Put Dune Messiah back to read, no rating, no note: later specs share this database. */
+async function restore(page: Page) {
+  await page.reload();
+  if ((await status(page, "Read").getAttribute("aria-pressed")) !== "true") {
+    await Promise.all([saveOf(page, "status=read"), status(page, "Read").click()]);
+  }
+  const pressedStar = copy(page).locator('button[aria-label*="star"][aria-pressed="true"]');
+  if (await pressedStar.count()) await Promise.all([saveOf(page, "intent=set_rating"), pressedStar.click()]);
+  const summary = copy(page).locator("details", { has: page.locator('textarea[name="notes"]') }).locator("summary");
+  if ((await summary.textContent())?.trim() !== "Add a note…") {
+    await summary.click();
+    await noteBox(page).fill("");
+    await Promise.all([saveOf(page, "intent=set_notes"), noteBox(page).press("Tab")]);
+  }
+}
+
+test("status, rating and note save in place and survive a reload", async ({ page }) => {
+  await openDuneMessiah(page);
+  const url = page.url();
+  try {
+    await Promise.all([saveOf(page, "status=in_progress"), status(page, "Reading").click()]);
+    await expect(copy(page).getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await Promise.all([saveOf(page, "rating=4"), copy(page).getByRole("button", { name: "4 stars" }).click()]);
+    await copy(page).getByText("Add a note…").click();
+    await noteBox(page).fill("e2e note");
+    await Promise.all([saveOf(page, "e2e"), noteBox(page).press("Tab")]);
+    expect(page.url()).toBe(url);
+
+    await page.reload();
+    await expect(status(page, "Reading")).toHaveAttribute("aria-pressed", "true");
+    await expect(copy(page).getByRole("button", { name: "4 stars" })).toHaveAttribute("aria-pressed", "true");
+    await expect(copy(page).locator("summary", { hasText: "e2e note" })).toBeVisible();
+  } finally {
+    await restore(page);
+  }
+});
+
+test("the last of two quick status clicks wins", async ({ page }) => {
+  await openDuneMessiah(page);
+  try {
+    const last = saveOf(page, "status=want_to_read");
+    await status(page, "Abandoned").click();
+    await status(page, "Want to read").click();
+    await last;
+    await page.reload();
+    await expect(status(page, "Want to read")).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await restore(page);
+  }
+});
+
+test("an unchanged note is not saved on blur", async ({ page }) => {
+  await openDuneMessiah(page);
+  let posts = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/works/")) posts++; });
+  try {
+    await copy(page).getByText("Add a note…").click();
+    await noteBox(page).press("Tab");
+    await page.waitForTimeout(500);
+    expect(posts).toBe(0);
+
+    await copy(page).getByText("Add a note…").click();
+    await noteBox(page).fill("x");
+    await Promise.all([saveOf(page, "intent=set_notes"), noteBox(page).press("Tab")]);
+    expect(posts).toBe(1);
+  } finally {
+    await restore(page);
+  }
+});
+
+test("edit sections open on demand", async ({ page }) => {
+  await openDuneMessiah(page);
+  const addCreator = copy(page).getByRole("button", { name: "Add creator" });
+  await expect(addCreator).toBeHidden();
+  await copy(page).getByLabel("Edit Creators").click();
+  await expect(addCreator).toBeVisible();
+  await copy(page).getByLabel("Edit Details").click();
+  await expect(copy(page).getByRole("textbox", { name: "Title" })).toBeVisible();
+});

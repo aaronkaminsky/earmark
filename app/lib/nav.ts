@@ -24,12 +24,19 @@ export function isAddShortcut(e: {
   ctrlKey: boolean;
   altKey: boolean;
   target: EventTarget | null;
+  repeat?: boolean;
+  isComposing?: boolean;
+  defaultPrevented?: boolean;
 }): boolean {
   if (e.key !== "a" && e.key !== "A") return false;
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.repeat || e.isComposing || e.defaultPrevented) return false;
   const t = e.target as (EventTarget & { tagName?: string; closest?: (s: string) => unknown }) | null;
   if (!t) return true;
   if (t.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return false;
-  if (typeof t.closest === "function" && t.closest("[contenteditable]")) return false;
+  if (
+    typeof t.closest === "function" &&
+    t.closest("[contenteditable], dialog[open], [role=textbox], [role=combobox], [role=listbox]")
+  ) return false;
   return true;
 }

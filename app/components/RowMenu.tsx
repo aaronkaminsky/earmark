@@ -50,6 +50,10 @@ export function RowMenu({
       </summary>
       <div
         onSubmit={(e) => { e.currentTarget.closest("details")!.open = false; }}
+        onClick={(e) => {
+          // A layout's menu outlives navigation, so picking a link (or the Export download) must close it.
+          if (e.target instanceof Element && e.target.closest("a[href]")) e.currentTarget.closest("details")!.open = false;
+        }}
         className={`absolute ${PLACEMENT_STYLES[placement]} z-10 w-max max-w-xs space-y-2 rounded-md border border-gray-200 bg-white p-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900`}
       >
         {children}

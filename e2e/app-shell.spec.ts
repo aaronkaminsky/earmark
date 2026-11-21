@@ -17,6 +17,8 @@ test.describe("desktop", () => {
     await page.getByLabel("More").click();
     await page.getByRole("link", { name: "Import" }).click();
     await page.waitForURL("/import");
+    // The layout persists across navigation, so the menu must close itself on a pick.
+    await expect(page.locator("aside").getByRole("link", { name: "Scan" })).toBeHidden();
   });
 
   test("A opens Add from the page but not while typing in search", async ({ page }) => {
@@ -52,6 +54,7 @@ test.describe("phone", () => {
     await page.getByLabel("Menu").click();
     await page.getByRole("link", { name: "Creators" }).click();
     await page.waitForURL("/creators");
+    await expect(page.getByRole("link", { name: "Follows" })).toBeHidden();
   });
 
   test("the tab bar never covers the end of a page", async ({ page }) => {

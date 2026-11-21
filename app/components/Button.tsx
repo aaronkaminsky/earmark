@@ -7,8 +7,8 @@ export type ButtonSize = "sm" | "md";
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
   primary: "bg-orange-600 text-white hover:bg-orange-700 focus-visible:outline-orange-600",
   secondary:
-    "bg-gray-100 text-gray-900 hover:bg-gray-200 focus-visible:outline-gray-400 " +
-    "dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700",
+    "border border-gray-200 bg-white text-gray-800 hover:bg-gray-50 focus-visible:outline-gray-400 " +
+    "dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800",
   danger: "bg-red-600 text-white hover:bg-red-700 focus-visible:outline-red-600",
 };
 

@@ -6,8 +6,8 @@ export function Card({ children, className }: { children: ReactNode; className?:
     <div
       className={cn(
         "rounded-xl bg-white p-4",
-        "shadow-card",
-        "dark:bg-gray-900 dark:shadow-card-dark",
+        "border border-gray-200",
+        "dark:border-gray-800 dark:bg-gray-900",
         className,
       )}
     >

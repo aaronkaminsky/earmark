@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { Library, ShoppingCart } from "lucide-react";
-import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
 import { Badge } from "../components/Badge";
@@ -17,12 +17,12 @@ import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
+import { isLibraryStatus, LIBRARY_STATUSES } from "../lib/library-status";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
 import { searchLibrary } from "../lib/search.server";
 import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 
-const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -179,26 +179,37 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(`/works/${keepId}?merged=${encodeURIComponent(other.title)}`);
   }
 
-  if (intent !== "update_status") throw new Response("bad intent", { status: 400 });
-  const rawStatus = String(form.get("status"));
-  if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
-    throw new Response("bad status", { status: 400 });
+  // Single-field saves from the book page. Each writes only its own field, and a bad input is
+  // returned rather than thrown so a fetcher shows it instead of hitting the error boundary.
+  const id = Number(params.id);
+  if (intent === "set_status") {
+    const status = String(form.get("status"));
+    if (!isLibraryStatus(status)) return data({ error: "That isn't a status." }, { status: 400 });
+    upsertLibraryEntry(getDb(), id, { status, statusOverridden: true });
+    return { ok: true as const };
   }
-  const status = rawStatus as (typeof STATUSES)[number];
-  const rawRating = form.get("rating");
-  let rating: number | null = null;
-  if (rawRating !== null && rawRating !== "") {
-    const n = Number(rawRating);
-    if (!Number.isInteger(n) || n < 1 || n > 5) throw new Response("bad rating", { status: 400 });
-    rating = n;
+
+  if (intent === "set_rating" || intent === "set_notes") {
+    const db = getDb();
+    // library_entry.status defaults to "read", so creating an entry here would mark the book read.
+    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
+    if (!entry) return data({ error: "Choose a status first." }, { status: 400 });
+    if (intent === "set_notes") {
+      upsertLibraryEntry(db, id, { notes: String(form.get("notes") ?? "").trim() || null });
+      return { ok: true as const };
+    }
+    const raw = String(form.get("rating") ?? "");
+    let rating: number | null = null;
+    if (raw !== "") {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1 || n > 5) return data({ error: "Ratings are 1 to 5 stars." }, { status: 400 });
+      rating = n;
+    }
+    upsertLibraryEntry(db, id, { rating });
+    return { ok: true as const };
   }
-  upsertLibraryEntry(getDb(), Number(params.id), {
-    status,
-    rating,
-    notes: String(form.get("notes") ?? "") || null,
-    statusOverridden: true,
-  });
-  return null;
+
+  throw new Response("bad intent", { status: 400 });
 }
 
 export default function WorkPage() {
@@ -353,11 +364,11 @@ export default function WorkPage() {
 
       <Card className="mb-6">
         <Form method="post" className="flex flex-wrap items-end gap-3">
-          <input type="hidden" name="intent" value="update_status" />
+          <input type="hidden" name="intent" value="set_status" />
           <label className="flex flex-col gap-1 text-sm">
             Status
             <Select name="status" defaultValue={entry?.status ?? "read"}>
-              {STATUSES.map((s) => <option key={s}>{s}</option>)}
+              {LIBRARY_STATUSES.map((s) => <option key={s}>{s}</option>)}
             </Select>
           </label>
           <label className="flex flex-col gap-1 text-sm">

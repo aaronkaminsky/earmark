@@ -22,104 +22,108 @@ async function makeWork() {
   }).workId;
 }
 
-test("action rejects an invalid status with 400", async () => {
-  const workId = await makeWork();
-  const { action } = await import("../app/routes/_app.works.$id");
-  const form = new FormData();
-  form.set("intent", "update_status");
-  form.set("status", "not_a_status");
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
-      params: { id: String(workId) },
-    });
-  } catch (e) {
-    caught = e;
-  }
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(400);
-});
+let freshCounter = 0;
+async function freshWork() {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  return ingestCandidate(getDb(), {
+    provider: "t", externalId: `FRESH${++freshCounter}`, title: `Fresh Book ${freshCounter}`, authors: ["A"], isbns: [],
+  }).workId;
+}
 
-test("action rejects an out-of-range rating with 400", async () => {
-  const workId = await makeWork();
+async function post(workId: number, fields: Record<string, string>): Promise<any> {
   const { action } = await import("../app/routes/_app.works.$id");
   const form = new FormData();
-  form.set("intent", "update_status");
-  form.set("status", "read");
-  form.set("rating", "6");
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
-      params: { id: String(workId) },
-    });
-  } catch (e) {
-    caught = e;
-  }
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(400);
-});
-
-test("action rejects a non-integer rating with 400", async () => {
-  const workId = await makeWork();
-  const { action } = await import("../app/routes/_app.works.$id");
-  const form = new FormData();
-  form.set("intent", "update_status");
-  form.set("status", "read");
-  form.set("rating", "3.5");
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
-      params: { id: String(workId) },
-    });
-  } catch (e) {
-    caught = e;
-  }
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(400);
-});
-
-test("action accepts a valid status and rating", async () => {
-  const workId = await makeWork();
-  const { action } = await import("../app/routes/_app.works.$id");
-  const form = new FormData();
-  form.set("intent", "update_status");
-  form.set("status", "read");
-  form.set("rating", "5");
-  const res = await (action as any)({
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return (action as any)({
     request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
     params: { id: String(workId) },
   });
-  expect(res).toBeNull();
+}
 
+async function entryOf(workId: number) {
   const { getDb } = await import("../app/db/client.server");
   const { libraryEntry } = await import("../app/db/schema");
   const { eq } = await import("drizzle-orm");
-  const db = getDb();
-  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-  expect(entry).toMatchObject({ status: "read", rating: 5, statusOverridden: true });
+  return getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all()[0];
+}
+
+test("set_status rejects an invalid status with 400 and writes nothing", async () => {
+  const workId = await freshWork();
+  const res = await post(workId, { intent: "set_status", status: "not_a_status" });
+  expect(res.init.status).toBe(400);
+  expect(await entryOf(workId)).toBeUndefined();
 });
 
-test("action accepts \"excluded\" as a valid status, for items checked out but never actually read", async () => {
-  const workId = await makeWork();
-  const { action } = await import("../app/routes/_app.works.$id");
-  const form = new FormData();
-  form.set("intent", "update_status");
-  form.set("status", "excluded");
-  const res = await (action as any)({
-    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
-    params: { id: String(workId) },
-  });
-  expect(res).toBeNull();
+test("set_rating rejects out-of-range and non-integer ratings", async () => {
+  const workId = await freshWork();
+  expect(await post(workId, { intent: "set_status", status: "read" })).toEqual({ ok: true });
+  expect((await post(workId, { intent: "set_rating", rating: "6" })).init.status).toBe(400);
+  expect((await post(workId, { intent: "set_rating", rating: "3.5" })).init.status).toBe(400);
+});
 
+test("set_status keeps an existing rating and note", async () => {
+  const workId = await freshWork();
+  await post(workId, { intent: "set_status", status: "read" });
+  await post(workId, { intent: "set_rating", rating: "4" });
+  await post(workId, { intent: "set_notes", notes: "  loved it  " });
+  expect(await post(workId, { intent: "set_status", status: "want_to_read" })).toEqual({ ok: true });
+  expect(await entryOf(workId)).toMatchObject({ status: "want_to_read", rating: 4, notes: "loved it", statusOverridden: true });
+});
+
+test("set_rating and set_notes keep the status", async () => {
+  const workId = await freshWork();
+  await post(workId, { intent: "set_status", status: "abandoned" });
+  await post(workId, { intent: "set_rating", rating: "2" });
+  await post(workId, { intent: "set_notes", notes: "x" });
+  expect(await entryOf(workId)).toMatchObject({ status: "abandoned", rating: 2, notes: "x" });
+});
+
+test("set_rating with an empty value clears the rating", async () => {
+  const workId = await freshWork();
+  await post(workId, { intent: "set_status", status: "read" });
+  await post(workId, { intent: "set_rating", rating: "4" });
+  expect((await entryOf(workId)).rating).toBe(4);
+  await post(workId, { intent: "set_rating", rating: "" });
+  expect((await entryOf(workId)).rating).toBeNull();
+});
+
+test("rating or note on a book not in the library is refused and creates no entry", async () => {
+  const workId = await freshWork();
+  const rating = await post(workId, { intent: "set_rating", rating: "3" });
+  expect(rating.init.status).toBe(400);
+  expect(rating.data.error).toBe("Choose a status first.");
+  expect((await post(workId, { intent: "set_notes", notes: "hi" })).init.status).toBe(400);
+  expect(await entryOf(workId)).toBeUndefined();
+
+  await post(workId, { intent: "set_status", status: "read" });
+  expect(await post(workId, { intent: "set_rating", rating: "3" })).toEqual({ ok: true });
+  expect((await entryOf(workId)).rating).toBe(3);
+});
+
+test("set_status accepts excluded", async () => {
+  const workId = await freshWork();
+  expect(await post(workId, { intent: "set_status", status: "excluded" })).toEqual({ ok: true });
+  expect((await entryOf(workId)).status).toBe("excluded");
+});
+
+test("no single-field save records a consumption event", async () => {
   const { getDb } = await import("../app/db/client.server");
-  const { libraryEntry } = await import("../app/db/schema");
+  const { consumptionEvent } = await import("../app/db/schema");
+  const { recordManualRead } = await import("../app/lib/catalog.server");
   const { eq } = await import("drizzle-orm");
   const db = getDb();
-  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-  expect(entry.status).toBe("excluded");
+  const events = (id: number) => db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, id)).all().length;
+
+  const control = await freshWork();
+  recordManualRead(db, control, "read");
+  expect(events(control)).toBe(1);
+
+  const workId = await freshWork();
+  await post(workId, { intent: "set_status", status: "read" });
+  await post(workId, { intent: "set_rating", rating: "5" });
+  await post(workId, { intent: "set_notes", notes: "n" });
+  expect(events(workId)).toBe(0);
 });
 
 test("action rejects an unknown intent with 400", async () => {

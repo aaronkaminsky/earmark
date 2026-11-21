@@ -214,6 +214,24 @@ export async function action({ request, params }: Route.ActionArgs) {
   throw new Response("bad intent", { status: 400 });
 }
 
+const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes"]);
+
+/**
+ * The auto-saving fields post through fetchers. A dropped connection or a server error there
+ * would otherwise reach the root error boundary, replacing the page and discarding a typed
+ * note; return it as the field's error instead, so the note box stays open with its text.
+ * Every other intent keeps its existing behaviour.
+ */
+export async function clientAction({ request, serverAction }: Route.ClientActionArgs) {
+  const intent = String((await request.clone().formData()).get("intent"));
+  if (!AUTO_SAVE_INTENTS.has(intent)) return serverAction();
+  try {
+    return await serverAction();
+  } catch {
+    return { error: "Couldn't save. Check your connection and try again." };
+  }
+}
+
 const GAP = "rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 py-px text-xs text-orange-700 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300";
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
@@ -296,7 +314,7 @@ export default function WorkPage() {
       </div>
 
       <EditSection
-        id="creators" heading="Creators" defaultOpen={creatorQ !== ""}
+        key={`creators-`} id="creators" heading="Creators" defaultOpen={creatorQ !== ""}
         summary={creators.length ? (
           <ul className="space-y-0.5">
             {[...rolesByCreator].map(([cid, c]) => (
@@ -353,7 +371,7 @@ export default function WorkPage() {
       </EditSection>
 
       <EditSection
-        id="series" heading="Series" defaultOpen={seriesQ !== ""}
+        key={`series-`} id="series" heading="Series" defaultOpen={seriesQ !== ""}
         summary={seriesRows.length ? (
           <ul className="space-y-0.5">{seriesLinks.map((l, i) => <li key={i}>{l}</li>)}</ul>
         ) : <span className={GAP}>Not in a series</span>}
@@ -382,7 +400,7 @@ export default function WorkPage() {
       </EditSection>
 
       <EditSection
-        id="details" heading="Details" defaultOpen={false}
+        key={`details-`} id="details" heading="Details" defaultOpen={false}
         summary={<span>{w.title} · {w.mediaType} · {w.firstPublicationYear ?? <span className={GAP}>No year</span>}</span>}
       >
         <Form method="post" className="flex flex-wrap items-end gap-3">

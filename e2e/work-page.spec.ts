@@ -95,6 +95,33 @@ test("an unchanged note is not saved on blur", async ({ page }) => {
   }
 });
 
+test("a failed note save keeps the typed note and says so", async ({ page }) => {
+  await openDuneMessiah(page);
+  await page.route("**/works/**", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await copy(page).getByText("Add a note…").click();
+  await noteBox(page).fill("not lost");
+  await noteBox(page).press("Tab");
+  await expect(copy(page).getByRole("alert")).toContainText("Couldn't save");
+  await expect(noteBox(page)).toBeVisible();
+  await expect(noteBox(page)).toHaveValue("not lost");
+  await expect(page.getByRole("heading", { name: "Dune Messiah" })).toBeVisible();
+  await page.unroute("**/works/**");
+});
+
+test("a section stays open when its filter leaves the URL", async ({ page }) => {
+  await openDuneMessiah(page);
+  await copy(page).getByLabel("Edit Creators").click();
+  const filter = copy(page).getByLabel("Filter creators by name");
+  await filter.fill("zz");
+  await filter.press("Enter");
+  await page.waitForURL(/creatorQ=zz/);
+  await expect(copy(page).getByRole("button", { name: "Add creator" })).toBeVisible();
+  await filter.fill("");
+  await filter.press("Enter");
+  await page.waitForURL((u) => !u.search.includes("zz"));
+  await expect(copy(page).getByRole("button", { name: "Add creator" })).toBeVisible();
+});
+
 test("edit sections open on demand", async ({ page }) => {
   await openDuneMessiah(page);
   const addCreator = copy(page).getByRole("button", { name: "Add creator" });

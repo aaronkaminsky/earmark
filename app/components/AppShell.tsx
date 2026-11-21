@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
 import { Download, LogOut, Plus, Search } from "lucide-react";
 import { cn } from "../lib/cn";
-import { isAddShortcut, MENU_ITEMS, SIDEBAR_ITEMS, type NavItem } from "../lib/nav";
+import { isAddShortcut, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
 import { Badge } from "./Badge";
 import { RowMenu } from "./RowMenu";
 
@@ -77,9 +77,38 @@ export function AppShell({ newReleases }: { newReleases: number }) {
           </RowMenu>
         </div>
       </aside>
-      <main className="mx-auto w-full max-w-5xl min-w-0 px-4 py-6">
+      <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95">
+        <span className="font-serif text-base font-semibold text-gray-900 dark:text-gray-50">did-I-read-that</span>
+        <RowMenu label="Menu">
+          <Link to="/add" className={MENU_ROW}>
+            <Plus className="h-4 w-4" aria-hidden="true" />Add book
+          </Link>
+          <MenuRows items={PHONE_MENU_ITEMS} />
+        </RowMenu>
+      </div>
+      <main className="mx-auto w-full max-w-5xl min-w-0 px-4 pt-6 pb-24 md:pb-6">
         <Outlet />
       </main>
+      <nav
+        aria-label="Tabs"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-gray-200 bg-gray-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95"
+      >
+        {TAB_ITEMS.map((item) => (
+          <NavLink
+            key={item.to} to={item.to} end={item.end}
+            className={({ isActive }) => cn(
+              "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs",
+              isActive ? "font-semibold text-orange-700 dark:text-orange-400" : "text-gray-500 dark:text-gray-400",
+            )}
+          >
+            <item.icon className="h-5 w-5" aria-hidden="true" />
+            {item.label}
+            {item.badge === "releases" && newReleases > 0 ? (
+              <Badge tone="accent" className="absolute right-[18%] top-1 px-1.5 py-0 text-[10px]">{newReleases}</Badge>
+            ) : null}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }

@@ -64,3 +64,21 @@ test("the shell adds no h1, ol, or Search/Add button", () => {
   expect(html).toContain('name="q"');
   expect(html).toContain('href="/add"');
 });
+
+const tabsNav = (html: string) => section(html, /<nav aria-label="Tabs"/, "nav");
+const phoneMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?=<summary aria-label="Menu")/, "details");
+
+test("the tab bar links Library, Series, Releases and Scan", () => {
+  const tabs = tabsNav(render("/", 3));
+  for (const href of ["/", "/series", "/releases", "/scan"]) expect(tabs).toContain(`href="${href}"`);
+  expect(tabs).toContain(">3<");
+});
+
+test("the phone menu holds the rest and is not a nav", () => {
+  const html = render("/");
+  const menu = phoneMenu(html);
+  for (const s of ['href="/creators"', 'href="/follows"', 'href="/add"', 'href="/import"', "/export?format=json", 'action="/logout"']) {
+    expect(menu).toContain(s);
+  }
+  expect(html.match(/<nav[\s>]/g)?.length).toBe(2);
+});

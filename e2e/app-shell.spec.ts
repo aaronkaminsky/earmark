@@ -38,3 +38,34 @@ test.describe("desktop", () => {
     await expect(page).toHaveURL("/");
   });
 });
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 412, height: 900 } });
+
+  test("phone shows tab bar and menu instead of the sidebar", async ({ page }) => {
+    await login(page);
+    await expect(page.locator("nav[aria-label=Main]")).toBeHidden();
+    const tabs = page.locator("nav[aria-label=Tabs]");
+    await expect(tabs).toBeVisible();
+    await tabs.getByRole("link", { name: "Series" }).click();
+    await page.waitForURL("/series");
+    await page.getByLabel("Menu").click();
+    await page.getByRole("link", { name: "Creators" }).click();
+    await page.waitForURL("/creators");
+  });
+
+  test("the tab bar never covers the end of a page", async ({ page }) => {
+    await login(page);
+    // Short enough that /scan overflows, so the bar could cover its end if the padding were missing.
+    await page.setViewportSize({ width: 412, height: 420 });
+    // The e2e database starts empty, so measure the page content's last element rather than a table row.
+    await page.goto("/scan");
+    const lastRow = page.locator("main > * > *").last();
+    await expect(lastRow).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const row = await lastRow.boundingBox();
+    const bar = await page.locator("nav[aria-label=Tabs]").boundingBox();
+    expect(row && bar).toBeTruthy();
+    expect(row!.y + row!.height).toBeLessThanOrEqual(bar!.y);
+  });
+});

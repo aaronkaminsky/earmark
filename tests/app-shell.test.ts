@@ -1,0 +1,66 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
+import { expect, test } from "vitest";
+import { AppShell } from "../app/components/AppShell";
+
+function render(path: string, newReleases = 0): string {
+  const Stub = createRoutesStub([
+    { path: "/", Component: () => createElement(AppShell, { newReleases }), children: [{ path: "*", Component: () => null }] },
+  ]);
+  return renderToStaticMarkup(createElement(Stub, { initialEntries: [path] }));
+}
+
+/** The markup of the first element whose opening tag matches `open`, up to its matching close tag. */
+function section(html: string, open: RegExp, tag: string): string {
+  const start = html.search(open);
+  if (start < 0) return "";
+  let depth = 0;
+  const re = new RegExp(`<${tag}[\\s>]|</${tag}>`, "g");
+  re.lastIndex = start;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) return html.slice(start, m.index + m[0].length);
+  }
+  return html.slice(start);
+}
+const mainNav = (html: string) => section(html, /<nav aria-label="Main"/, "nav");
+const moreMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?=<summary aria-label="More")/, "details");
+
+test("sidebar nav links every section and marks only the current one", () => {
+  const nav = mainNav(render("/series"));
+  for (const href of ["/", "/series", "/creators", "/follows", "/releases"]) {
+    expect(nav).toContain(`href="${href}"`);
+  }
+  expect(nav).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/series"|<a [^>]*href="\/series"[^>]*aria-current="page"/);
+  expect(nav).not.toMatch(/<a [^>]*aria-current="page"[^>]*href="\/"|<a [^>]*href="\/"[^>]*aria-current="page"/);
+});
+
+test("releases badge shows the count only when above zero", () => {
+  expect(mainNav(render("/", 55))).toContain(">55<");
+  const none = mainNav(render("/", 0));
+  expect(none).toContain('href="/releases"');
+  expect(none).not.toContain(">0<");
+});
+
+test("the More menu holds Scan, Import, a downloading Export and Log out, and the main nav does not", () => {
+  const html = render("/");
+  const more = moreMenu(html);
+  expect(more).toContain('href="/scan"');
+  expect(more).toContain('href="/import"');
+  expect(more).toContain('<a href="/export?format=json"');
+  expect(more).toContain('action="/logout"');
+  const nav = mainNav(html);
+  expect(nav).toContain('href="/series"');
+  for (const s of ['href="/scan"', 'href="/import"', "/export", 'action="/logout"']) expect(nav).not.toContain(s);
+});
+
+test("the shell adds no h1, ol, or Search/Add button", () => {
+  const html = render("/");
+  expect(html).not.toContain("<h1");
+  expect(html).not.toContain("<ol");
+  expect(html).not.toContain(">Search</button>");
+  expect(html).not.toContain(">Add</button>");
+  expect(html).toContain('name="q"');
+  expect(html).toContain('href="/add"');
+});

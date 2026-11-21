@@ -84,8 +84,9 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
   );
 }
 
-export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview }: {
+export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, open }: {
   snapshot: WorkSnapshot;
+  open: "merge" | "remove" | null;
   mergeQ: string;
   mergeResults: MergeCandidate[];
   preview: MergePreview | null;
@@ -93,10 +94,10 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview }: 
   const [confirmed, setConfirmed] = useState(false);
   const hasHistory = snapshot.eventCount > 0;
   return (
-    <Card className="mt-6">
-      <section aria-label="Library maintenance" className="space-y-4">
+    <Card className="mt-6 scroll-mt-4">
+      <section id="library-maintenance" aria-label="Library maintenance" className="space-y-4">
         <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">Library maintenance</h2>
-        <details>
+        <details open={open === "remove" ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Remove from library…</summary>
           <Form method="post" className="mt-2 space-y-2 text-sm">
             <input type="hidden" name="intent" value="remove_work" />
@@ -113,7 +114,7 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview }: 
             <Button type="submit" variant="danger" disabled={hasHistory && !confirmed}>Remove</Button>
           </Form>
         </details>
-        <details open={mergeQ !== "" || preview !== null ? true : undefined}>
+        <details open={open === "merge" || mergeQ !== "" || preview !== null ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Merge into another book…</summary>
           <Form method="get" className="mt-2 flex flex-wrap items-center gap-2">
             <Input

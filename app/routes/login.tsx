@@ -23,7 +23,7 @@ export default function Login() {
     <div className="flex min-h-dvh items-center justify-center bg-gray-50 px-4 dark:bg-gray-950">
       <Card className="w-full max-w-sm">
         <Form method="post" className="space-y-4">
-          <h1 className="text-balance text-2xl font-bold text-gray-900 dark:text-gray-50">did-I-read-that</h1>
+          <h1 className="text-balance text-2xl font-serif font-semibold text-gray-900 dark:text-gray-50">did-I-read-that</h1>
           <Input type="password" name="password" autoFocus placeholder="Password" className="w-full" />
           <Button type="submit" className="w-full">Log in</Button>
           {data?.error ? <p className="text-sm text-red-600 dark:text-red-400">{data.error}</p> : null}

@@ -1,69 +1,114 @@
-import { Form, NavLink, Outlet } from "react-router";
-import { Bell, Download, Layers, LogOut, Library as LibraryIcon, Plus, Star, Upload, Users } from "lucide-react";
+import { useEffect } from "react";
+import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
+import { Download, LogOut, Plus, Search } from "lucide-react";
 import { cn } from "../lib/cn";
+import { isAddShortcut, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
 import { Badge } from "./Badge";
+import { RowMenu } from "./RowMenu";
 
-const LINKS = [
-  { to: "/", label: "Library", icon: LibraryIcon, end: true },
-  { to: "/series", label: "Series", icon: Layers, end: false },
-  { to: "/creators", label: "Creators", icon: Users, end: false },
-  { to: "/add", label: "Add", icon: Plus, end: false },
-  { to: "/import", label: "Import", icon: Upload, end: false },
-  { to: "/follows", label: "Follows", icon: Star, end: false },
-  { to: "/releases", label: "Releases", icon: Bell, end: false },
-] as const;
+const ITEM = "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors";
+const IDLE = "text-gray-600 hover:bg-gray-200/60 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100";
+const ACTIVE = "bg-white font-semibold text-gray-900 ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-50 dark:ring-gray-700";
+const MENU_ROW = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800";
+
+function ReleasesBadge({ item, count }: { item: NavItem; count: number }) {
+  return item.badge === "releases" && count > 0 ? <Badge tone="accent" className="ml-auto">{count}</Badge> : null;
+}
+
+/** Scan/Import links, then the Export download and the Log out form. Shared by the sidebar More menu and the phone menu. */
+export function MenuRows({ items }: { items: readonly NavItem[] }) {
+  return (
+    <>
+      {items.map(({ to, label, icon: Icon }) => (
+        <Link key={to} to={to} className={MENU_ROW}>
+          <Icon className="h-4 w-4" aria-hidden="true" />{label}
+        </Link>
+      ))}
+      <a href="/export?format=json" className={MENU_ROW}>
+        <Download className="h-4 w-4" aria-hidden="true" />Export
+      </a>
+      <Form method="post" action="/logout">
+        <button type="submit" className={MENU_ROW}>
+          <LogOut className="h-4 w-4" aria-hidden="true" />Log out
+        </button>
+      </Form>
+    </>
+  );
+}
 
 export function AppShell({ newReleases }: { newReleases: number }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isAddShortcut(e)) return;
+      e.preventDefault();
+      navigate("/add");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navigate]);
+
   return (
-    <div className="min-h-dvh bg-gray-50 dark:bg-gray-950">
-      <header className="sticky top-0 z-10 border-b border-gray-200/60 bg-white/80 backdrop-blur dark:border-gray-800/60 dark:bg-gray-950/80">
-        <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1 px-4 py-3">
-          {LINKS.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  "flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                  isActive
-                    ? "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300"
-                    : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
-                )
-              }
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              {label}
-              {to === "/releases" && newReleases > 0 ? <Badge tone="accent">{newReleases}</Badge> : null}
+    <div className="min-h-dvh bg-gray-50 md:flex dark:bg-gray-950">
+      <aside className="sticky top-0 hidden h-dvh w-44 shrink-0 flex-col gap-3 border-r border-gray-200 bg-gray-100 px-2 py-3 md:flex dark:border-gray-800 dark:bg-gray-900">
+        <Form method="get" action="/" role="search" className="relative">
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+          <input
+            name="q" type="search" placeholder="Search library…" aria-label="Search library"
+            className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-7 pr-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+          />
+        </Form>
+        <nav aria-label="Main" className="flex flex-col gap-0.5">
+          {SIDEBAR_ITEMS.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cn(ITEM, isActive ? ACTIVE : IDLE)}>
+              <item.icon className="h-4 w-4" aria-hidden="true" />
+              {item.label}
+              <ReleasesBadge item={item} count={newReleases} />
             </NavLink>
           ))}
-          <a
-            href="/export?format=json"
-            className={cn(
-              "ml-auto flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium",
-              "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
-            )}
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Export
-          </a>
-          <Form method="post" action="/logout">
-            <button
-              type="submit"
-              className={cn(
-                "flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium",
-                "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
-              )}
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              Log out
-            </button>
-          </Form>
         </nav>
-      </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">
+        <div className="mt-auto flex flex-col gap-0.5">
+          <Link to="/add" className={cn(ITEM, "font-semibold text-gray-900 hover:bg-gray-200/60 dark:text-gray-100 dark:hover:bg-gray-800")}>
+            <Plus className="h-4 w-4" aria-hidden="true" />Add book
+            <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-500 dark:border-gray-700">A</kbd>
+          </Link>
+          <RowMenu label="More" placement="above-left">
+            <MenuRows items={MENU_ITEMS} />
+          </RowMenu>
+        </div>
+      </aside>
+      <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95">
+        <span className="font-serif text-base font-semibold text-gray-900 dark:text-gray-50">did-I-read-that</span>
+        <RowMenu label="Menu">
+          <Link to="/add" className={MENU_ROW}>
+            <Plus className="h-4 w-4" aria-hidden="true" />Add book
+          </Link>
+          <MenuRows items={PHONE_MENU_ITEMS} />
+        </RowMenu>
+      </div>
+      <main className="mx-auto w-full max-w-5xl min-w-0 px-4 pt-6 pb-24 md:pb-6">
         <Outlet />
       </main>
+      <nav
+        aria-label="Tabs"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-gray-200 bg-gray-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95"
+      >
+        {TAB_ITEMS.map((item) => (
+          <NavLink
+            key={item.to} to={item.to} end={item.end}
+            className={({ isActive }) => cn(
+              "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs",
+              isActive ? "font-semibold text-orange-700 dark:text-orange-400" : "text-gray-500 dark:text-gray-400",
+            )}
+          >
+            <item.icon className="h-5 w-5" aria-hidden="true" />
+            {item.label}
+            {item.badge === "releases" && newReleases > 0 ? (
+              <Badge tone="accent" className="absolute right-[18%] top-1 px-1.5 py-0 text-[10px]">{newReleases}</Badge>
+            ) : null}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }

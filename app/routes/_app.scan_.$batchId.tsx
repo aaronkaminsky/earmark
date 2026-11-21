@@ -288,7 +288,7 @@ export default function ScanBatchPage() {
         })}
 
         {selectable.length ? (
-          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-orange-50 p-3 text-sm dark:bg-orange-900/20">
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-orange-50 md:bottom-0 p-3 text-sm dark:bg-orange-900/20">
             <span className="text-gray-600 dark:text-gray-300">
               {cost !== null ? `This scan cost ${formatUsd(cost)}. ` : ""}
               {formatUsd(spend.usd)} across {spend.scans} scan{spend.scans === 1 ? "" : "s"}.

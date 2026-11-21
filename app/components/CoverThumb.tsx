@@ -29,7 +29,7 @@ export function CoverThumb({
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-gray-100",
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-gray-100 shadow-sm",
         "outline outline-1 -outline-offset-1 outline-black/10 dark:bg-gray-800 dark:outline-white/10",
         SIZE_STYLES[size],
         className,

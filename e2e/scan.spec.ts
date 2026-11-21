@@ -60,6 +60,14 @@ test("login → scan → review → add", async ({ page }) => {
   // the fixture's unresolvable spine offers a search instead of a dead end
   await expect(page.locator("a", { hasText: "Search for it" }).first()).toBeVisible();
 
+  // On a phone, the sticky "Add books" bar must sit above the fixed tab bar, not under it.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 412, height: 500 });
+  const addBox = await page.locator("button:has-text('Add books')").boundingBox();
+  const tabsBox = await page.locator("nav[aria-label=Tabs]").boundingBox();
+  expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(tabsBox!.y);
+  await page.setViewportSize(desktop);
+
   const dune = page.locator("li", { hasText: "Dune" }).first();
   await dune.locator("select").selectOption("want_to_read");
 

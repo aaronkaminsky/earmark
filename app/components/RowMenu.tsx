@@ -2,7 +2,20 @@ import { useEffect, type ReactNode } from "react";
 
 const OPEN_MENUS = "details[data-row-menu][open]";
 
-export function RowMenu({ label, children }: { label: string; children: ReactNode }) {
+const PLACEMENT_STYLES = {
+  "below-right": "right-0 mt-1",
+  "above-left": "bottom-full left-0 mb-1",
+} as const;
+
+export function RowMenu({
+  label,
+  children,
+  placement = "below-right",
+}: {
+  label: string;
+  children: ReactNode;
+  placement?: keyof typeof PLACEMENT_STYLES;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -37,7 +50,11 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
       </summary>
       <div
         onSubmit={(e) => { e.currentTarget.closest("details")!.open = false; }}
-        className="absolute right-0 z-10 mt-1 w-max max-w-xs space-y-2 rounded-md border border-gray-200 bg-white p-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900"
+        onClick={(e) => {
+          // A layout's menu outlives navigation, so picking a link (or the Export download) must close it.
+          if (e.target instanceof Element && e.target.closest("a[href]")) e.currentTarget.closest("details")!.open = false;
+        }}
+        className={`absolute ${PLACEMENT_STYLES[placement]} z-10 w-max max-w-xs space-y-2 rounded-md border border-gray-200 bg-white p-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900`}
       >
         {children}
       </div>

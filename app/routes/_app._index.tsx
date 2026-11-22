@@ -12,6 +12,7 @@ import { requireAuth } from "../lib/auth.server";
 import { backupHealth } from "../lib/backup.server";
 import { nextUpWidget, readingNow, recentlyChanged, recentWantToRead } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
+import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
 import { addSeriesMember, CompareError } from "../lib/series-compare.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 
@@ -54,7 +55,10 @@ export async function action({ request }: Route.ActionArgs) {
     await addSeriesMember(db, source, seriesId, bookId, "want_to_read");
   } catch (e) {
     if (e instanceof CompareError) return data({ error: e.userFacing ? e.message : CANT_ADD }, { status: 400 });
-    throw e;
+    if (e instanceof Response) throw e;
+    // A row built from an old cache makes this a live Hardcover call: say what failed, as the series page does.
+    console.error("want_series_member failed:", e);
+    return data({ error: hardcoverErrorMessage(e) }, { status: 400 });
   }
   return { ok: true as const };
 }

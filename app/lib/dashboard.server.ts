@@ -72,7 +72,7 @@ export function recentWantToRead(db: Db, limit = 5) {
     `SELECT w.id workId, w.title, le.updated_at updatedAt
      FROM library_entry le JOIN work w ON w.id = le.work_id
      WHERE le.status = 'want_to_read'
-     ORDER BY le.updated_at DESC, le.id DESC LIMIT ?`,
+     ORDER BY datetime(le.updated_at) DESC, le.id DESC LIMIT ?`,
   ).all(limit) as { workId: number; title: string; updatedAt: string }[];
 }
 

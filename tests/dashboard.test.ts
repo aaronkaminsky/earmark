@@ -291,18 +291,27 @@ test("recentlyChanged orders mixed timestamp formats by real time", () => {
   const a = plainWork(db, "Added Late");
   const b = plainWork(db, "Updated Early");
   upsertLibraryEntry(db, a, { status: "want_to_read" });
-  upsertLibraryEntry(db, b, { status: "want_to_read" });
-  setStamps(db, b, "2026-11-22 08:00:00", "2026-11-22 08:00:00");
-  upsertLibraryEntry(db, b, { status: "read" }); // now an ISO stamp, which sorts after any same-day space stamp as text
-  const bAt = db.select().from(libraryEntry).where(eq(libraryEntry.workId, b)).get()!.updatedAt;
-  const later = new Date(Date.parse(bAt) + 3_600_000).toISOString().replace("T", " ").slice(0, 19);
-  setStamps(db, a, later, later);
-  expect(later < bAt).toBe(true); // a plain text ORDER BY would put b first
+  upsertLibraryEntry(db, b, { status: "read" });
+  // An insert's SQLite stamp, later in real time than an update's ISO stamp from the same day:
+  // as text, "2026-11-22 23:00:00" < "2026-11-22T10:00:00.000Z", so a plain ORDER BY puts b first.
+  setStamps(db, a, "2026-11-22 23:00:00", "2026-11-22 23:00:00");
+  setStamps(db, b, "2026-11-22 08:00:00", "2026-11-22T10:00:00.000Z");
   const rows = recentlyChanged(db);
   expect(rows.map((r) => [r.title, r.change, r.status])).toEqual([
     ["Added Late", "added", "want_to_read"], ["Updated Early", "updated", "read"],
   ]);
-  expect(rows[0].at).toBe(later);
+  expect(rows[0].at).toBe("2026-11-22 23:00:00");
+});
+
+test("recentWantToRead orders mixed timestamp formats by real time", () => {
+  const db = createTestDb();
+  const justAdded = plainWork(db, "Just Added");
+  const earlier = plainWork(db, "Changed Earlier");
+  upsertLibraryEntry(db, justAdded, { status: "want_to_read" });
+  upsertLibraryEntry(db, earlier, { status: "want_to_read" });
+  setStamps(db, justAdded, "2026-11-22 23:00:00", "2026-11-22 23:00:00");
+  setStamps(db, earlier, "2026-11-22 08:00:00", "2026-11-22T10:00:00.000Z");
+  expect(recentWantToRead(db).map((r) => r.title)).toEqual(["Just Added", "Changed Earlier"]);
 });
 
 test("newReleasesBySeries counts only new English-or-unknown releases per followed series", () => {

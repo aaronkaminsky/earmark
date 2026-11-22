@@ -621,7 +621,7 @@ test("remove_work with the confirmation deletes the work and redirects with a no
   const id = await seedWork("RM2", "Remove Confirmed", { events: 1 });
   const res = await postWork(id, { intent: "remove_work", confirmHistory: "1" });
   expect(res.status).toBe(302);
-  expect(res.headers.get("location")).toBe("/?removed=Remove%20Confirmed");
+  expect(res.headers.get("location")).toBe("/library?removed=Remove%20Confirmed");
   expect(await workExists(id)).toBe(false);
 });
 

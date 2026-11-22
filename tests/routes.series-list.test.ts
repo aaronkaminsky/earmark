@@ -64,3 +64,26 @@ test("series list loader treats a wildcard search term literally", async () => {
   const data = await (loader as any)({ request: await authedRequest("http://x/series?q=%25") });
   expect(data.rows).toEqual([]);
 });
+
+test("follow=next lists only followed series with something next", async () => {
+  const db = getDb();
+  const { series } = await import("../app/db/schema");
+  const { upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const { setSeriesFollowStatus } = await import("../app/lib/follows.server");
+  const seed = (name: string, readBoth: boolean) => {
+    const ids = ["1", "2"].map((n, i) => ingestCandidate(db, {
+      provider: "t", externalId: `${name}-${n}`, title: `${name} ${n}`, authors: [], isbns: [], seriesName: name, seriesPosition: i + 1,
+    }).workId);
+    upsertLibraryEntry(db, ids[0], { status: "read" });
+    if (readBoth) upsertLibraryEntry(db, ids[1], { status: "read" });
+    return db.select().from(series).all().find((s) => s.name === name)!.id;
+  };
+  setSeriesFollowStatus(db, seed("Next Alpha", false), "active");
+  setSeriesFollowStatus(db, seed("Next Beta", true), "active");
+  seed("Next Gamma", false);
+  const { loader } = await import("../app/routes/_app.series");
+  const data = await (loader as any)({ request: await authedRequest("http://x/series?follow=next&q=Next") });
+  expect(data.rows.map((r: any) => r.name)).toEqual(["Next Alpha"]);
+  const all = await (loader as any)({ request: await authedRequest("http://x/series?q=Next") });
+  expect(all.rows).toHaveLength(3);
+});

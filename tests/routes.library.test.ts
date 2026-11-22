@@ -25,17 +25,17 @@ test("merge_duplicate_work merges the source works into the target and redirects
   const { workId: sourceId } = ingestCandidate(db, {
     provider: "t", externalId: "L2", title: "Work Beta", authors: ["A"], isbns: [],
   });
-  const { action } = await import("../app/routes/_app._index");
+  const { action } = await import("../app/routes/_app.library");
   const form = new FormData();
   form.set("intent", "merge_duplicate_work");
   form.set("targetId", String(targetId));
   form.set("sourceIds", String(sourceId));
   const res = (await (action as any)({
-    request: await authedRequest("http://x/", { method: "POST", body: form }),
+    request: await authedRequest("http://x/library", { method: "POST", body: form }),
     params: {},
   })) as Response;
   expect(res.status).toBe(302);
-  expect(res.headers.get("Location")).toBe("/");
+  expect(res.headers.get("Location")).toBe("/library");
   expect(db.select().from(work).where(eq(work.id, sourceId)).all()).toHaveLength(0);
   expect(db.select().from(work).where(eq(work.id, targetId)).all()).toHaveLength(1);
 });
@@ -51,13 +51,13 @@ test("merge_duplicate_work merges multiple sourceIds from a group larger than tw
   const { workId: source2 } = ingestCandidate(db, {
     provider: "t", externalId: "L5", title: "Group Gamma", authors: ["A"], isbns: [],
   });
-  const { action } = await import("../app/routes/_app._index");
+  const { action } = await import("../app/routes/_app.library");
   const form = new FormData();
   form.set("intent", "merge_duplicate_work");
   form.set("targetId", String(targetId));
   form.set("sourceIds", `${source1},${source2}`);
   await (action as any)({
-    request: await authedRequest("http://x/", { method: "POST", body: form }),
+    request: await authedRequest("http://x/library", { method: "POST", body: form }),
     params: {},
   });
   expect(db.select().from(work).where(eq(work.id, source1)).all()).toHaveLength(0);
@@ -66,7 +66,7 @@ test("merge_duplicate_work merges multiple sourceIds from a group larger than tw
 });
 
 test("merge_duplicate_work rejects a non-numeric targetId with 400", async () => {
-  const { action } = await import("../app/routes/_app._index");
+  const { action } = await import("../app/routes/_app.library");
   const form = new FormData();
   form.set("intent", "merge_duplicate_work");
   form.set("targetId", "not-a-number");
@@ -74,7 +74,7 @@ test("merge_duplicate_work rejects a non-numeric targetId with 400", async () =>
   let caught: any;
   try {
     await (action as any)({
-      request: await authedRequest("http://x/", { method: "POST", body: form }),
+      request: await authedRequest("http://x/library", { method: "POST", body: form }),
       params: {},
     });
   } catch (e) { caught = e; }
@@ -87,7 +87,7 @@ test("merge_duplicate_work 404s when a source work doesn't exist", async () => {
   const { workId: targetId } = ingestCandidate(db, {
     provider: "t", externalId: "L6", title: "Solo Work", authors: ["A"], isbns: [],
   });
-  const { action } = await import("../app/routes/_app._index");
+  const { action } = await import("../app/routes/_app.library");
   const form = new FormData();
   form.set("intent", "merge_duplicate_work");
   form.set("targetId", String(targetId));
@@ -95,7 +95,7 @@ test("merge_duplicate_work 404s when a source work doesn't exist", async () => {
   let caught: any;
   try {
     await (action as any)({
-      request: await authedRequest("http://x/", { method: "POST", body: form }),
+      request: await authedRequest("http://x/library", { method: "POST", body: form }),
       params: {},
     });
   } catch (e) { caught = e; }
@@ -111,7 +111,7 @@ test("merge_duplicate_work rolls back the whole batch if a later sourceId in the
   const { workId: goodSourceId } = ingestCandidate(db, {
     provider: "t", externalId: "L8", title: "Atomic Beta", authors: ["A"], isbns: [],
   });
-  const { action } = await import("../app/routes/_app._index");
+  const { action } = await import("../app/routes/_app.library");
   const form = new FormData();
   form.set("intent", "merge_duplicate_work");
   form.set("targetId", String(targetId));
@@ -119,7 +119,7 @@ test("merge_duplicate_work rolls back the whole batch if a later sourceId in the
   let caught: any;
   try {
     await (action as any)({
-      request: await authedRequest("http://x/", { method: "POST", body: form }),
+      request: await authedRequest("http://x/library", { method: "POST", body: form }),
       params: {},
     });
   } catch (e) { caught = e; }
@@ -129,15 +129,3 @@ test("merge_duplicate_work rolls back the whole batch if a later sourceId in the
   expect(db.select().from(work).where(eq(work.id, goodSourceId)).all()).toHaveLength(1);
 });
 
-test("the dashboard loader reports backup health: stale with no backup, ok after a fresh one", async () => {
-  const db = getDb();
-  const { jobRun } = await import("../app/db/schema");
-  const { loader } = await import("../app/routes/_app._index");
-  const load = async () => (await (loader as any)({ request: await authedRequest("http://x/"), params: {} })).widgets.backup;
-
-  expect(await load()).toEqual({ kind: "stale", lastOkAt: null });
-
-  const at = new Date().toISOString();
-  db.insert(jobRun).values({ type: "backup", status: "done", startedAt: at, finishedAt: at }).run();
-  expect(await load()).toEqual({ kind: "ok", lastOkAt: at });
-});

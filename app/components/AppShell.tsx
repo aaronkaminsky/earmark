@@ -51,7 +51,7 @@ export function AppShell({ newReleases }: { newReleases: number }) {
   return (
     <div className="min-h-dvh bg-gray-50 md:flex dark:bg-gray-950">
       <aside className="sticky top-0 hidden h-dvh w-44 shrink-0 flex-col gap-3 border-r border-gray-200 bg-gray-100 px-2 py-3 md:flex dark:border-gray-800 dark:bg-gray-900">
-        <Form method="get" action="/" role="search" className="relative">
+        <Form method="get" action="/library" role="search" className="relative">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" aria-hidden="true" />
           <input
             name="q" type="search" placeholder="Search library…" aria-label="Search library"

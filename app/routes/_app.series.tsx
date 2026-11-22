@@ -12,9 +12,13 @@ import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { cn } from "../lib/cn";
+import { nextUpWidget } from "../lib/dashboard.server";
 import { listAllSeries } from "../lib/series.server";
+import { getSeriesSource } from "../providers/index.server";
 
 const FOLLOW_FILTERS = ["active", "archived", "none"] as const;
+/** Not a stored follow status: active follows that have a next book (Now's "See all"). */
+const UP_NEXT = "next";
 
 const FOLLOW_FILTER_LABELS: Record<(typeof FOLLOW_FILTERS)[number], string> = {
   active: "active",
@@ -32,7 +36,14 @@ export async function loader({ request }: Route.LoaderArgs) {
   const followParam = url.searchParams.get("follow");
   const followStatus = FOLLOW_FILTERS.includes(followParam as (typeof FOLLOW_FILTERS)[number])
     ? (followParam as (typeof FOLLOW_FILTERS)[number]) : undefined;
-  const rows = listAllSeries(getDb(), { q: url.searchParams.get("q") ?? undefined, followStatus, sort, dir });
+  const db = getDb();
+  const q = url.searchParams.get("q") ?? undefined;
+  if (followParam === UP_NEXT) {
+    // Followed series with something to read next: the same rows Now's Up next counts.
+    const ids = new Set((await nextUpWidget(db, getSeriesSource(db), Infinity)).map((r) => r.seriesId));
+    return { rows: listAllSeries(db, { q, followStatus: "active", sort, dir }).filter((r) => ids.has(r.id)) };
+  }
+  const rows = listAllSeries(db, { q, followStatus, sort, dir });
   return { rows };
 }
 
@@ -48,6 +59,7 @@ export default function SeriesList() {
           <Select name="follow" defaultValue={sp.get("follow") ?? ""} aria-label="Filter by follow status">
             <option value="">any follow status</option>
             {FOLLOW_FILTERS.map((f) => <option key={f} value={f}>{FOLLOW_FILTER_LABELS[f]}</option>)}
+            <option value={UP_NEXT}>up next</option>
           </Select>
           <Button type="submit">Search</Button>
         </Form>

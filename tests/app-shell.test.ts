@@ -29,7 +29,7 @@ const moreMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?
 
 test("sidebar nav links every section and marks only the current one", () => {
   const nav = mainNav(render("/series"));
-  for (const href of ["/", "/series", "/creators", "/follows", "/releases"]) {
+  for (const href of ["/", "/library", "/series", "/creators", "/follows", "/releases"]) {
     expect(nav).toContain(`href="${href}"`);
   }
   expect(nav).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/series"|<a [^>]*href="\/series"[^>]*aria-current="page"/);
@@ -68,17 +68,34 @@ test("the shell adds no h1, ol, or Search/Add button", () => {
 const tabsNav = (html: string) => section(html, /<nav aria-label="Tabs"/, "nav");
 const phoneMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?=<summary aria-label="Menu")/, "details");
 
-test("the tab bar links Library, Series, Releases and Scan", () => {
+test("the tab bar links exactly Now, Library, Releases and Scan", () => {
   const tabs = tabsNav(render("/", 3));
-  for (const href of ["/", "/series", "/releases", "/scan"]) expect(tabs).toContain(`href="${href}"`);
+  expect([...tabs.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["/", "/library", "/releases", "/scan"]);
   expect(tabs).toContain(">3<");
 });
 
 test("the phone menu holds the rest and is not a nav", () => {
   const html = render("/");
   const menu = phoneMenu(html);
-  for (const s of ['href="/creators"', 'href="/follows"', 'href="/add"', 'href="/import"', "/export?format=json", 'action="/logout"']) {
+  for (const s of ['href="/series"', 'href="/creators"', 'href="/follows"', 'href="/add"', 'href="/import"', "/export?format=json", 'action="/logout"']) {
     expect(menu).toContain(s);
   }
   expect(html.match(/<nav[\s>]/g)?.length).toBe(2);
+});
+
+const current = (nav: string, href: string) =>
+  new RegExp(`<a [^>]*aria-current="page"[^>]*href="${href}"|<a [^>]*href="${href}"[^>]*aria-current="page"`).test(nav);
+
+test("Now is current only on /, and Library only on /library", () => {
+  const onNow = mainNav(render("/"));
+  expect(onNow).toMatch(/href="\/"[^>]*>(<[^>]*>)*Now/);
+  expect(current(onNow, "/")).toBe(true);
+  expect(current(onNow, "/library")).toBe(false);
+  const onLibrary = mainNav(render("/library"));
+  expect(current(onLibrary, "/library")).toBe(true);
+  expect(current(onLibrary, "/")).toBe(false);
+});
+
+test("the sidebar search goes to /library", () => {
+  expect(render("/")).toMatch(/<form[^>]*action="\/library"[^>]*role="search"|<form[^>]*role="search"[^>]*action="\/library"/);
 });

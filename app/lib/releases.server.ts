@@ -593,6 +593,17 @@ export function newReleaseCount(db: Db): number {
   return row.n;
 }
 
+/** Per followed series, its new English-or-unknown releases: the same rule as newReleaseCount. */
+export function newReleasesBySeries(db: Db): Map<number, number> {
+  const rows = db.$client.prepare(
+    `SELECT f.target_id seriesId, count(*) n FROM release r
+     JOIN follow f ON f.id = r.follow_id AND f.target_type = 'series'
+     WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}
+     GROUP BY f.target_id`,
+  ).all() as { seriesId: number; n: number }[];
+  return new Map(rows.map((r) => [r.seriesId, r.n]));
+}
+
 export function latestNewReleases(db: Db, limit = 5) {
   return db.$client.prepare(
     `SELECT r.id, r.title, COALESCE(s.name, c.name, '(unknown)') targetName

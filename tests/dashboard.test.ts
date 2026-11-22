@@ -2,12 +2,12 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test, vi } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { consumptionEvent, creator, follow, release, series, work } from "../app/db/schema";
+import { consumptionEvent, creator, follow, libraryEntry, release, series, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { nextUpWidget, recentWantToRead } from "../app/lib/dashboard.server";
+import { nextUpWidget, readingNow, recentlyChanged, recentWantToRead } from "../app/lib/dashboard.server";
 import { setCreatorFollowStatus, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
-import { latestNewReleases, newReleaseCount, runReleaseCheck } from "../app/lib/releases.server";
+import { latestNewReleases, newReleaseCount, newReleasesBySeries, runReleaseCheck } from "../app/lib/releases.server";
 import type { GroupedMember, SeriesGrouping } from "../app/lib/series-groups";
 import type { SeriesMember, SeriesSource, WorkCandidate } from "../app/providers/types";
 
@@ -38,7 +38,10 @@ test("nextUpWidget returns next unread per active follow only", async () => {
   setSeriesFollowStatus(db, b, "active");
   setSeriesFollowStatus(db, c, "archived");
   const rows = await nextUpWidget(db, null);
-  expect(rows).toEqual([{ seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2", kind: "main", groupName: null }]);
+  expect(rows).toEqual([{
+    seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2", kind: "main", groupName: null,
+    bookId: null, status: null, read: 1, total: 2,
+  }]);
 });
 
 const hcMember = (id: string, title: string, position: number | null): SeriesMember =>
@@ -87,6 +90,8 @@ test("nextUpWidget lists main-series books first, then also-unread, even when se
   ]);
   expect(rows[1].workId).toBeNull();
   expect(rows[0].workId).toEqual(expect.any(Number));
+  expect([rows[0].bookId, rows[0].read, rows[0].total]).toEqual(["H-L2", 1, 2]);
+  expect([rows[1].bookId, rows[1].status, rows[1].read, rows[1].total]).toEqual(["H-DS", null, 0, 1]);
   expect(seen.length).toBeGreaterThan(0);
   expect(seen.every((o) => (o as { cacheOnly: boolean }).cacheOnly === true)).toBe(true);
 });
@@ -248,4 +253,67 @@ test("a source that throws for one series falls back to library progress for it;
   } finally {
     spy.mockRestore();
   }
+});
+
+test("nextUpWidget reports the next work's status", async () => {
+  const db = createTestDb();
+  const s = seedSeries(db, "Wanted Saga", ["W1", "W2"], 1);
+  const w2 = db.select().from(work).where(eq(work.title, "W2")).get()!.id;
+  upsertLibraryEntry(db, w2, { status: "want_to_read" });
+  setSeriesFollowStatus(db, s, "active");
+  const [row] = await nextUpWidget(db, null);
+  expect([row.title, row.status, row.read, row.total]).toEqual(["W2", "want_to_read", 1, 2]);
+});
+
+const plainWork = (db: ReturnType<typeof createTestDb>, title: string, extra: Partial<WorkCandidate> = {}) =>
+  ingestCandidate(db, { provider: "t", externalId: title, title, authors: [], isbns: [], ...extra }).workId;
+const setStamps = (db: ReturnType<typeof createTestDb>, workId: number, createdAt: string, updatedAt: string) =>
+  db.update(libraryEntry).set({ createdAt, updatedAt }).where(eq(libraryEntry.workId, workId)).run();
+
+test("readingNow lists in-progress books with series, newest change first", () => {
+  const db = createTestDb();
+  const solo = plainWork(db, "Solo Read");
+  const inSeries = plainWork(db, "Series Read", { seriesName: "Reading Saga", seriesPosition: 2 });
+  const done = plainWork(db, "Done Read");
+  upsertLibraryEntry(db, solo, { status: "in_progress" });
+  upsertLibraryEntry(db, inSeries, { status: "in_progress" });
+  upsertLibraryEntry(db, done, { status: "read" });
+  setStamps(db, solo, "2026-11-01 08:00:00", "2026-11-01 08:00:00");
+  setStamps(db, inSeries, "2026-11-01 08:00:00", "2026-11-02T08:00:00.000Z");
+  const rows = readingNow(db);
+  expect(rows.map((r) => r.title)).toEqual(["Series Read", "Solo Read"]);
+  expect(rows[0]).toMatchObject({ workId: inSeries, seriesName: "Reading Saga", position: 2, notes: null });
+  expect(rows[1]).toMatchObject({ seriesId: null, seriesName: null, position: null });
+});
+
+test("recentlyChanged orders mixed timestamp formats by real time", () => {
+  const db = createTestDb();
+  const a = plainWork(db, "Added Late");
+  const b = plainWork(db, "Updated Early");
+  upsertLibraryEntry(db, a, { status: "want_to_read" });
+  upsertLibraryEntry(db, b, { status: "want_to_read" });
+  setStamps(db, b, "2026-11-22 08:00:00", "2026-11-22 08:00:00");
+  upsertLibraryEntry(db, b, { status: "read" }); // now an ISO stamp, which sorts after any same-day space stamp as text
+  const bAt = db.select().from(libraryEntry).where(eq(libraryEntry.workId, b)).get()!.updatedAt;
+  const later = new Date(Date.parse(bAt) + 3_600_000).toISOString().replace("T", " ").slice(0, 19);
+  setStamps(db, a, later, later);
+  expect(later < bAt).toBe(true); // a plain text ORDER BY would put b first
+  const rows = recentlyChanged(db);
+  expect(rows.map((r) => [r.title, r.change, r.status])).toEqual([
+    ["Added Late", "added", "want_to_read"], ["Updated Early", "updated", "read"],
+  ]);
+  expect(rows[0].at).toBe(later);
+});
+
+test("newReleasesBySeries counts only new English-or-unknown releases per followed series", () => {
+  const db = createTestDb();
+  const sid = seedSeries(db, "Counted", ["C1"], 1);
+  setSeriesFollowStatus(db, sid, "active");
+  const [f] = db.select().from(follow).all();
+  const r = (ref: string, state: "new" | "seen", language: string | null) =>
+    ({ followId: f.id, provider: "stub", title: ref, providerRef: ref, matchKey: matchKey(ref), state, language });
+  db.insert(release).values([r("N-EN", "new", "en"), r("N-NULL", "new", null), r("S-EN", "seen", "en"), r("N-FR", "new", "fr")]).run();
+  const counts = newReleasesBySeries(db);
+  expect(counts.get(sid)).toBe(2);
+  expect(counts.size).toBe(1);
 });

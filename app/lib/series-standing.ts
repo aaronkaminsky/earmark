@@ -100,22 +100,45 @@ export function groupLabel(g: Pick<GroupedRows, "kind" | "name">): string {
   return "Other books in this world";
 }
 
+export type StandingRow = { row: CompareRow; group: GroupedRows };
+
 /**
  * main: the main series' next book (the first unread after the last read one, else the first unread).
  * also: once the main series is all done, the first unread book in the other groups, in their order.
+ * Each comes with the group it was found in.
  */
-export function seriesStanding(gc: GroupedComparison): NextUp {
+export function standingRows(gc: GroupedComparison): { main: StandingRow | null; also: StandingRow | null } {
   const live = (g: GroupedRows) => g.rows.filter((r) => r.kind !== "dismissed");
   const mainGroup = gc.groups.find((g) => g.kind === "main");
   const mainRows = mainGroup ? live(mainGroup) : [];
   const lastDone = mainRows.map(isDone).lastIndexOf(true);
   const next = mainRows.slice(lastDone + 1).find((r) => !isDone(r)) ?? mainRows.find((r) => !isDone(r));
-  if (next) return { main: ref(next), also: null };
+  if (next) return { main: { row: next, group: mainGroup! }, also: null };
   if (lastDone < 0) return { main: null, also: null };
   for (const g of gc.groups) {
     if (g.kind === "main") continue;
     const row = live(g).find((r) => !isDone(r));
-    if (row) return { main: null, also: { ...ref(row), groupName: groupLabel(g) } };
+    if (row) return { main: null, also: { row, group: g } };
   }
   return { main: null, also: null };
+}
+
+/** The standing as titles and work ids. */
+export function seriesStanding(gc: GroupedComparison): NextUp {
+  const { main, also } = standingRows(gc);
+  return {
+    main: main ? ref(main.row) : null,
+    also: also ? { ...ref(also.row), groupName: groupLabel(also.group) } : null,
+  };
+}
+
+/** A standing row's title and work id, as seriesStanding reports them. */
+export const standingRef = ref;
+
+/** The library status of the work a standing row points at, if any. */
+export function standingStatus(row: CompareRow): string | null {
+  if (row.kind === "owned" || row.kind === "assumed") return row.work.status;
+  if (row.kind === "duplicate") return row.works[0].status;
+  if (row.kind === "contained" || row.kind === "typed") return row.collection.status;
+  return null;
 }

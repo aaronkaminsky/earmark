@@ -1,0 +1,134 @@
+import bcrypt from "bcryptjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
+import { beforeAll, expect, test } from "vitest";
+
+beforeAll(() => {
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.SESSION_SECRET = "test-secret";
+  process.env.DATABASE_PATH = ":memory:";
+});
+
+let n = 0;
+async function makeWork(over: { authors?: string[]; seriesName?: string; seriesPosition?: number; year?: number } = {}) {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const id = ingestCandidate(db, {
+    provider: "t", externalId: `RENDER${++n}`, title: `Render Book ${n}`, authors: over.authors ?? ["A"], isbns: [],
+    seriesName: over.seriesName, seriesPosition: over.seriesPosition,
+  }).workId;
+  if (over.year) db.update(work).set({ firstPublicationYear: over.year }).where(eq(work.id, id)).run();
+  return id;
+}
+
+async function act(workId: number, fields: Record<string, string>) {
+  const { createSessionCookie } = await import("../app/lib/auth.server");
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  const request = new Request(`http://x/works/${workId}`, {
+    method: "POST", body: form, headers: { Cookie: (await createSessionCookie("pw"))! },
+  });
+  return (action as any)({ request, params: { id: String(workId) } });
+}
+
+async function render(workId: number, query = ""): Promise<string> {
+  const { createSessionCookie } = await import("../app/lib/auth.server");
+  const route = await import("../app/routes/_app.works.$id");
+  const request = new Request(`http://x/works/${workId}${query}`, { headers: { Cookie: (await createSessionCookie("pw"))! } });
+  const data = await (route.loader as any)({ request, params: { id: String(workId) } });
+  const Stub = createRoutesStub([{ id: "works", path: "/works/:id", Component: route.default as any, loader: () => data }]);
+  return renderToStaticMarkup(createElement(Stub, {
+    initialEntries: [`/works/${workId}${query}`], hydrationData: { loaderData: { works: data } },
+  }));
+}
+
+const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+/** The <details …> opening tag of the section headed `heading`. */
+const detailsTag = (html: string, heading: string) => {
+  const at = html.indexOf(`>${heading}</h2>`);
+  return at < 0 ? "" : (html.slice(at).match(/<details[^>]*>/)?.[0] ?? "");
+};
+
+test("status buttons mark the current status and rating and note show only with an entry", async () => {
+  const id = await makeWork();
+  await act(id, { intent: "set_status", status: "read" });
+  await act(id, { intent: "set_rating", rating: "4" });
+  const html = await render(id);
+  expect(button(html, "Read")).toContain('aria-pressed="true"');
+  expect(button(html, "Reading")).toContain('aria-pressed="false"');
+  expect(html).toContain('aria-label="4 stars"');
+  expect(html).toContain("Add a note…");
+
+  const none = await render(await makeWork());
+  expect(none).not.toContain('aria-pressed="true"');
+  expect(none).not.toContain('aria-label="1 star"');
+  expect(none).not.toContain("Add a note…");
+  expect(none).toContain("Choose a status to add a rating or note.");
+  expect(button(none, "Reading")).toContain('aria-pressed="false"');
+});
+
+test("excluded shows its own pressed button", async () => {
+  const id = await makeWork();
+  await act(id, { intent: "set_status", status: "excluded" });
+  expect(button(await render(id), "Excluded")).toContain('aria-pressed="true"');
+
+  const other = await makeWork();
+  await act(other, { intent: "set_status", status: "read" });
+  const html = await render(other);
+  expect(button(html, "Excluded")).toBe("");
+  expect(button(html, "Read")).toContain('aria-pressed="true"');
+});
+
+test("credit line and gaps read from the data", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { addCreatorToWork } = await import("../app/lib/creators.server");
+  const id = await makeWork({ authors: ["Jim Butcher"], seriesName: "Render Saga Gap" });
+  addCreatorToWork(getDb(), id, "Jim Butcher", "editor");
+  const html = await render(id);
+  for (const s of ["by", "Jim Butcher", "edited by", "#? set position", "No year"]) expect(html).toContain(s);
+
+  const tidy = await render(await makeWork({ seriesName: "Render Saga Tidy", seriesPosition: 2, year: 2016 }));
+  expect(tidy).toContain("#2");
+  expect(tidy).not.toContain("#? set position");
+  expect(tidy).not.toContain("No year");
+});
+
+test("edit sections are closed by default and a filter query opens its own section", async () => {
+  const id = await makeWork();
+  const closed = await render(id);
+  for (const h of ["Creators", "Series", "Details"]) {
+    expect(detailsTag(closed, h)).not.toBe("");
+    expect(detailsTag(closed, h)).not.toContain("open");
+  }
+  const creatorsAt = closed.indexOf(">Creators</h2>");
+  expect(closed.slice(creatorsAt, closed.indexOf(">Series</h2>"))).toContain('name="role"');
+
+  const byCreator = await render(id, "?creatorQ=x");
+  expect(detailsTag(byCreator, "Creators")).toContain('open=""');
+  expect(detailsTag(byCreator, "Details")).not.toContain("open");
+  expect(detailsTag(await render(id, "?seriesQ=x"), "Series")).toContain('open=""');
+});
+
+test("links out show for a read book", async () => {
+  const id = await makeWork();
+  await act(id, { intent: "set_status", status: "read" });
+  const html = await render(id);
+  for (const label of ["Wikipedia", "Goodreads", "Borrow", "Buy"]) expect(html).toMatch(new RegExp(`<a [^>]*target="_blank"[^>]*>(?:(?!</a>).)*${label}</a>`));
+});
+
+test("maintenance renders only when opened from the menu", async () => {
+  const id = await makeWork();
+  const plain = await render(id);
+  expect(plain).not.toContain('id="library-maintenance"');
+  expect(plain).toContain("?manage=remove");
+
+  const opened = await render(id, "?manage=remove");
+  expect(opened).toContain('id="library-maintenance"');
+  const removeAt = opened.indexOf("Remove from library…</summary>");
+  expect(opened.slice(0, removeAt).match(/<details[^>]*>(?!.*<details)/s)?.[0]).toContain("open");
+});

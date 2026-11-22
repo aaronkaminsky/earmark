@@ -30,10 +30,16 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
     return page.url();
   };
   const maintenance = () => page.getByRole("region", { name: "Library maintenance" });
+  // The ⋯ menu's links open the maintenance region with the chosen action already expanded.
+  const openAction = async (label: string) => {
+    await page.getByLabel("Book actions").click();
+    await page.getByRole("link", { name: label }).click();
+    await expect(maintenance()).toBeVisible();
+  };
 
   // Remove: read history makes the checkbox mandatory.
   const omnibusUrl = await openWork("Maint Omnibus");
-  await maintenance().getByText("Remove from library…").click();
+  await openAction("Remove from library…");
   const remove = maintenance().getByRole("button", { name: "Remove", exact: true });
   await expect(remove).toBeDisabled();
   await maintenance().getByLabel("I understand this book's read history will be deleted").check();
@@ -44,23 +50,19 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   expect((await page.goto(omnibusUrl))?.status()).toBe(404);
 
   // Set up the merge: Original drops to want-to-read, Copy (read) gets a rating of 4.
-  const saveStatus = async () => {
-    const statusForm = page.locator("form", { has: page.locator('select[name="status"]') });
-    await Promise.all([
-      page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/works/")),
-      statusForm.getByRole("button", { name: "Save" }).click(),
-    ]);
-  };
+  // Status and rating save in place; wait for the save itself, not just the pressed state.
+  const save = (button: ReturnType<typeof page.getByRole>) => Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/works/")),
+    button.click(),
+  ]);
   const originalUrl = await openWork("Maint Original");
-  await page.locator('select[name="status"]').selectOption("want_to_read");
-  await saveStatus();
+  await save(page.locator("main").getByRole("button", { name: "Want to read", exact: true }));
   const copyUrl = await openWork("Maint Copy");
-  await page.locator('input[name="rating"]').fill("4");
-  await saveStatus();
+  await save(page.locator("main").getByRole("button", { name: "4 stars" }));
 
   // Merge Copy into Original. Original has the lower id, so "Keep the other book" is the default;
   // toggle to "Keep this book" first to prove the preview and the posted keepId follow the radio.
-  await maintenance().getByText("Merge into another book…").click();
+  await openAction("Merge into another book…");
   await maintenance().getByLabel("Search your library by title or author").fill("Maint Original");
   await maintenance().getByRole("button", { name: "Search" }).click();
   await maintenance().getByRole("link", { name: "Maint Original" }).click();
@@ -80,7 +82,7 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
 
   await page.waitForURL(new RegExp(`${new URL(originalUrl).pathname}\\?merged=`));
   await expect(page.getByRole("status")).toContainText('Merged "Maint Copy" into this book.');
-  await expect(page.locator('select[name="status"]')).toHaveValue("read");
-  await expect(page.locator('input[name="rating"]')).toHaveValue("4");
+  await expect(page.locator("main").getByRole("button", { name: "Read", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("main").getByRole("button", { name: "4 stars" })).toHaveAttribute("aria-pressed", "true");
   expect((await page.goto(copyUrl))?.status()).toBe(404);
 });

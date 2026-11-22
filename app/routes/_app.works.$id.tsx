@@ -1,28 +1,30 @@
 import { eq } from "drizzle-orm";
-import { Library, ShoppingCart } from "lucide-react";
-import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { ExternalLink } from "lucide-react";
+import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
-import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
 import { CoverThumb } from "../components/CoverThumb";
+import { EditSection } from "../components/EditSection";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { RowMenu } from "../components/RowMenu";
 import { Select } from "../components/Select";
-import { Textarea } from "../components/Textarea";
+import { YourCopy } from "../components/YourCopy";
 import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
+import { cn } from "../lib/cn";
+import { isLibraryStatus } from "../lib/library-status";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
+import { creditGroups, externalLinks } from "../lib/work-page";
 import { searchLibrary } from "../lib/search.server";
 import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 
-const STATUSES = ["want_to_read", "in_progress", "read", "abandoned", "excluded"] as const;
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -179,155 +181,228 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(`/works/${keepId}?merged=${encodeURIComponent(other.title)}`);
   }
 
-  if (intent !== "update_status") throw new Response("bad intent", { status: 400 });
-  const rawStatus = String(form.get("status"));
-  if (!STATUSES.includes(rawStatus as (typeof STATUSES)[number])) {
-    throw new Response("bad status", { status: 400 });
+  // Single-field saves from the book page. Each writes only its own field, and a bad input is
+  // returned rather than thrown so a fetcher shows it instead of hitting the error boundary.
+  const id = Number(params.id);
+  if (intent === "set_status") {
+    const status = String(form.get("status"));
+    if (!isLibraryStatus(status)) return data({ error: "That isn't a status." }, { status: 400 });
+    upsertLibraryEntry(getDb(), id, { status, statusOverridden: true });
+    return { ok: true as const };
   }
-  const status = rawStatus as (typeof STATUSES)[number];
-  const rawRating = form.get("rating");
-  let rating: number | null = null;
-  if (rawRating !== null && rawRating !== "") {
-    const n = Number(rawRating);
-    if (!Number.isInteger(n) || n < 1 || n > 5) throw new Response("bad rating", { status: 400 });
-    rating = n;
+
+  if (intent === "set_rating" || intent === "set_notes") {
+    const db = getDb();
+    // library_entry.status defaults to "read", so creating an entry here would mark the book read.
+    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
+    if (!entry) return data({ error: "Choose a status first." }, { status: 400 });
+    if (intent === "set_notes") {
+      upsertLibraryEntry(db, id, { notes: String(form.get("notes") ?? "").trim() || null });
+      return { ok: true as const };
+    }
+    const raw = String(form.get("rating") ?? "");
+    let rating: number | null = null;
+    if (raw !== "") {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1 || n > 5) return data({ error: "Ratings are 1 to 5 stars." }, { status: 400 });
+      rating = n;
+    }
+    upsertLibraryEntry(db, id, { rating });
+    return { ok: true as const };
   }
-  upsertLibraryEntry(getDb(), Number(params.id), {
-    status,
-    rating,
-    notes: String(form.get("notes") ?? "") || null,
-    statusOverridden: true,
-  });
-  return null;
+
+  throw new Response("bad intent", { status: 400 });
 }
+
+const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes"]);
+
+/**
+ * The auto-saving fields post through fetchers. A dropped connection or a server error there
+ * would otherwise reach the root error boundary, replacing the page and discarding a typed
+ * note; return it as the field's error instead, so the note box stays open with its text.
+ * Every other intent keeps its existing behaviour.
+ */
+export async function clientAction({ request, serverAction }: Route.ClientActionArgs) {
+  const intent = String((await request.clone().formData()).get("intent"));
+  if (!AUTO_SAVE_INTENTS.has(intent)) return serverAction();
+  try {
+    return await serverAction();
+  } catch {
+    return { error: "Couldn't save. Check your connection and try again." };
+  }
+}
+
+const GAP = "rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 py-px text-xs text-orange-700 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300";
+const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 export default function WorkPage() {
   const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
+  const manage = sp.get("manage");
+  const maintenanceOpen = manage === "merge" || manage === "remove" ? manage : null;
+  const showMaintenance = maintenanceOpen !== null || mergeQ !== "" || sp.has("mergeWith");
   const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
-  // Title plus one creator: enough to disambiguate in a catalogue search without over-
-  // constraining it, and SJPL has no public API so this is a plain keyword query.
-  const borrowQuery = [w.title, creators[0]?.name].filter(Boolean).join(" ");
+  const groups = creditGroups(creators);
+  const rolesByCreator = new Map<number, { name: string; roles: string[] }>();
+  for (const c of creators) {
+    const r = rolesByCreator.get(c.id) ?? { name: c.name, roles: [] };
+    r.roles.push(c.role);
+    rolesByCreator.set(c.id, r);
+  }
+  const positionGap = <span className={GAP}>#? set position</span>;
+  const seriesLinks = seriesRows.map((s) => (
+    <span key={s.id} className="inline-flex items-center gap-1">
+      <Link to={`/series/${s.id}`} className={LINK}>{s.name}</Link>
+      {s.position !== null ? ` #${s.position}` : positionGap}
+    </span>
+  ));
+
   return (
     <div>
-      <PageHeader title={w.title} />
+      <PageHeader
+        title={w.title}
+        action={(
+          <RowMenu label="Book actions">
+            <Link to="?manage=merge#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Merge into another book…</Link>
+            <Link to="?manage=remove#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Remove from library…</Link>
+            <Form method="post">
+              <input type="hidden" name="intent" value="set_status" />
+              <button type="submit" name="status" value="excluded" className="w-full rounded px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800">Mark as excluded</button>
+            </Form>
+          </RowMenu>
+        )}
+      />
       {merged ? (
         <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
           Merged "{merged}" into this book.
         </p>
       ) : null}
-      <div className="mb-6 flex flex-wrap gap-4">
-        <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
-        <div className="flex-1 space-y-2 text-sm">
-          <p className="text-gray-600 dark:text-gray-400">{w.mediaType}
-            {w.firstPublicationYear ? ` · ${w.firstPublicationYear}` : ""}
+
+      <div className="mb-4 flex flex-wrap gap-5">
+        <div className="space-y-1">
+          <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
+          {coverUrl ? null : <span className={GAP}>No cover</span>}
+        </div>
+        <div className="min-w-64 flex-1 space-y-3">
+          <p className="text-sm text-gray-600 dark:text-gray-400">
+            {groups.length ? groups.map((g, i) => (
+              <span key={g.role}>
+                {i > 0 ? " · " : ""}{g.phrase}{" "}
+                {g.creators.map((c, j) => (
+                  <span key={c.id}>
+                    {j === 0 ? "" : j === g.creators.length - 1 ? " & " : ", "}
+                    <Link to={`/creators/${c.id}`} className={cn("font-medium text-gray-900 dark:text-gray-100", LINK)}>{c.name}</Link>
+                  </span>
+                ))}
+              </span>
+            )) : <span className={GAP}>No creators</span>}
           </p>
-          <ul className="space-y-1 text-sm">
-            {creators.map((c) => (
-              <li key={`${c.id}-${c.role}`} className="flex flex-wrap items-center gap-2">
-                <Link to={`/creators/${c.id}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{c.name}</Link>
-                <Form method="post" className="flex items-center gap-1">
-                  <input type="hidden" name="intent" value="set_creator_role" />
-                  <input type="hidden" name="creatorId" value={c.id} />
-                  <input type="hidden" name="fromRole" value={c.role} />
-                  <Select name="role" defaultValue={c.role} aria-label={`Role for ${c.name}`}>
-                    {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                  </Select>
-                  <Button type="submit" variant="secondary" size="sm">Set role</Button>
-                </Form>
-                <Form method="post">
-                  <input type="hidden" name="intent" value="remove_creator" />
-                  <input type="hidden" name="creatorId" value={c.id} />
-                  <input type="hidden" name="role" value={c.role} />
-                  <Button type="submit" variant="secondary" size="sm">Remove</Button>
-                </Form>
-              </li>
+          <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
+            {seriesLinks.length ? <>{seriesLinks.map((l, i) => <span key={i}>{i > 0 ? ", " : ""}{l}</span>)} · </> : null}
+            {w.mediaType} · {w.firstPublicationYear ?? <span className={GAP}>No year</span>}
+          </p>
+          <YourCopy key={w.id} entry={entry} />
+          <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
+            {externalLinks(w.title, creators[0]?.name).map((l) => (
+              <a key={l.label} href={l.href} target="_blank" rel="noreferrer" className={cn("inline-flex items-center gap-1 text-gray-600 dark:text-gray-400", LINK)}>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />{l.label}
+              </a>
             ))}
-            {creators.length === 0 ? (
-              <li className="text-xs text-gray-500 dark:text-gray-400">No creators yet.</li>
-            ) : null}
-          </ul>
-          <Form method="post" className="flex flex-wrap items-center gap-2 pt-1">
-            <input type="hidden" name="intent" value="add_creator" />
-            <Input name="name" placeholder="Creator name" className="min-w-40" list="creator-suggestions" />
-            <datalist id="creator-suggestions">
-              {addableCreators.rows.map((c) => <option key={c.id} value={c.name} />)}
-            </datalist>
-            <Select name="role" defaultValue="author" aria-label="Role">
-              {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-            </Select>
-            <Button type="submit" variant="secondary" size="sm">Add creator</Button>
-          </Form>
-          {addableCreators.truncated ? (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Showing the 50 most-credited matches. Type more to narrow the list.
-            </p>
-          ) : null}
-          <Form method="get" className="flex flex-wrap items-center gap-2 pt-1">
-            <Input
-              name="creatorQ" defaultValue={creatorQ} placeholder="Filter creators by name"
-              className="w-52" aria-label="Filter creators by name"
-            />
-            <Button type="submit" variant="secondary" size="sm">Filter</Button>
-          </Form>
-          {seriesRows.map((s) => (
-            <p key={s.id}>
-              <Link to={`/series/${s.id}`} className="hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>
-              {s.position ? ` #${s.position}` : ""}
-            </p>
-          ))}
-          {entry ? <Badge tone={entry.status}>{entry.status}</Badge> : null}
-          {/* Narrower than the series list's unread badge, on purpose: these links help you
-              GET a book, so they show only when you do not have it yet. A book you are
-              part-way through counts as unfinished there but is already in your hands, and a
-              borrow link on it would be noise. */}
-          {!entry || entry.status === "want_to_read" ? (
-            <span className="inline-flex items-center gap-2 pt-1">
-              <a
-                href={`https://sjpl.bibliocommons.com/v2/search?query=${encodeURIComponent(borrowQuery)}&searchType=keyword`}
-                target="_blank" rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-orange-600 dark:text-gray-400 dark:hover:text-orange-400"
-                aria-label={`Find ${w.title} in the San Jose Public Library catalogue`}
-              >
-                <Library className="h-3.5 w-3.5" aria-hidden="true" /> Borrow
-              </a>
-              <a
-                href={`https://www.google.com/search?tbm=bks&q=${encodeURIComponent(borrowQuery)}`}
-                target="_blank" rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-orange-600 dark:text-gray-400 dark:hover:text-orange-400"
-                aria-label={`Find ${w.title} on Google Books`}
-              >
-                <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" /> Buy
-              </a>
-            </span>
-          ) : null}
-          <Form method="get" className="flex flex-wrap items-center gap-2 pt-1">
-            <Input
-              name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"
-              className="w-52" aria-label="Filter series by name"
-            />
-            <Button type="submit" variant="secondary" size="sm">Filter</Button>
-          </Form>
-          {addableSeries.length ? (
-            <Form method="post" className="flex flex-wrap items-center gap-2 pt-1">
-              <input type="hidden" name="intent" value="add_to_series" />
-              <Select name="seriesId" className="min-w-40">
-                {addableSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </Select>
-              <Input name="position" type="number" step="any" placeholder="#" className="w-16" />
-              <Button type="submit" variant="secondary" size="sm">Add to series</Button>
-            </Form>
-          ) : (
-            <p className="pt-1 text-xs text-gray-500 dark:text-gray-400">
-              {seriesQ ? `No series matching "${seriesQ}".` : "No other series of this type to add this to."}
-            </p>
-          )}
+          </p>
         </div>
       </div>
 
-      <Card className="mb-6">
-        <h2 className="mb-3 text-sm font-semibold text-gray-500 dark:text-gray-400">Edit details</h2>
+      <EditSection
+        key={`creators-`} id="creators" heading="Creators" defaultOpen={creatorQ !== ""}
+        summary={creators.length ? (
+          <ul className="space-y-0.5">
+            {[...rolesByCreator].map(([cid, c]) => (
+              <li key={cid}><Link to={`/creators/${cid}`} className={LINK}>{c.name}</Link> <span className="text-gray-500 dark:text-gray-400">— {c.roles.join(", ")}</span></li>
+            ))}
+          </ul>
+        ) : <span className={GAP}>No creators</span>}
+      >
+        <ul className="space-y-1">
+          {creators.map((c) => (
+            <li key={`${c.id}-${c.role}`} className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{c.name}</span>
+              <Form method="post" className="flex items-center gap-1">
+                <input type="hidden" name="intent" value="set_creator_role" />
+                <input type="hidden" name="creatorId" value={c.id} />
+                <input type="hidden" name="fromRole" value={c.role} />
+                <Select name="role" defaultValue={c.role} aria-label={`Role for ${c.name}`}>
+                  {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </Select>
+                <Button type="submit" variant="secondary" size="sm">Set role</Button>
+              </Form>
+              <Form method="post">
+                <input type="hidden" name="intent" value="remove_creator" />
+                <input type="hidden" name="creatorId" value={c.id} />
+                <input type="hidden" name="role" value={c.role} />
+                <Button type="submit" variant="secondary" size="sm">Remove</Button>
+              </Form>
+            </li>
+          ))}
+        </ul>
+        <Form method="post" className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="intent" value="add_creator" />
+          <Input name="name" placeholder="Creator name" className="min-w-40" list="creator-suggestions" />
+          <datalist id="creator-suggestions">
+            {addableCreators.rows.map((c) => <option key={c.id} value={c.name} />)}
+          </datalist>
+          <Select name="role" defaultValue="author" aria-label="Role">
+            {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+          </Select>
+          <Button type="submit" variant="secondary" size="sm">Add creator</Button>
+        </Form>
+        {addableCreators.truncated ? (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Showing the 50 most-credited matches. Type more to narrow the list.
+          </p>
+        ) : null}
+        <Form method="get" className="flex flex-wrap items-center gap-2">
+          <Input
+            name="creatorQ" defaultValue={creatorQ} placeholder="Filter creators by name"
+            className="w-52" aria-label="Filter creators by name"
+          />
+          <Button type="submit" variant="secondary" size="sm">Filter</Button>
+        </Form>
+      </EditSection>
+
+      <EditSection
+        key={`series-`} id="series" heading="Series" defaultOpen={seriesQ !== ""}
+        summary={seriesRows.length ? (
+          <ul className="space-y-0.5">{seriesLinks.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        ) : <span className={GAP}>Not in a series</span>}
+      >
+        <Form method="get" className="flex flex-wrap items-center gap-2">
+          <Input
+            name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"
+            className="w-52" aria-label="Filter series by name"
+          />
+          <Button type="submit" variant="secondary" size="sm">Filter</Button>
+        </Form>
+        {addableSeries.length ? (
+          <Form method="post" className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="intent" value="add_to_series" />
+            <Select name="seriesId" className="min-w-40">
+              {addableSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+            <Input name="position" type="number" step="any" placeholder="#" className="w-16" />
+            <Button type="submit" variant="secondary" size="sm">Add to series</Button>
+          </Form>
+        ) : (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {seriesQ ? `No series matching "${seriesQ}".` : "No other series of this type to add this to."}
+          </p>
+        )}
+      </EditSection>
+
+      <EditSection
+        key={`details-`} id="details" heading="Details" defaultOpen={false}
+        summary={<span>{w.title} · {w.mediaType} · {w.firstPublicationYear ?? <span className={GAP}>No year</span>}</span>}
+      >
         <Form method="post" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="intent" value="edit_work" />
           <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
@@ -349,34 +424,19 @@ export default function WorkPage() {
           </label>
           <Button type="submit">Save</Button>
         </Form>
-      </Card>
+      </EditSection>
 
-      <Card className="mb-6">
-        <Form method="post" className="flex flex-wrap items-end gap-3">
-          <input type="hidden" name="intent" value="update_status" />
-          <label className="flex flex-col gap-1 text-sm">
-            Status
-            <Select name="status" defaultValue={entry?.status ?? "read"}>
-              {STATUSES.map((s) => <option key={s}>{s}</option>)}
-            </Select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Rating
-            <Input name="rating" type="number" min={1} max={5} defaultValue={entry?.rating ?? ""} placeholder="rating" className="w-20" />
-          </label>
-          <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
-            Notes
-            <Textarea name="notes" defaultValue={entry?.notes ?? ""} placeholder="notes" />
-          </label>
-          <Button type="submit">Save</Button>
-        </Form>
-      </Card>
+      <section aria-labelledby="history-heading" className="border-t border-gray-200 py-3 text-sm dark:border-gray-800">
+        <h2 id="history-heading" className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Editions &amp; history</h2>
+        <ul className="space-y-0.5 text-gray-600 dark:text-gray-400">
+          {editions.map((e) => <li key={`e${e.id}`}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}
+          {events.map((e) => <li key={`h${e.id}`}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}
+        </ul>
+      </section>
 
-      <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Editions</h2>
-      <ul className="mb-6 space-y-1 text-sm">{editions.map((e) => <li key={e.id}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}</ul>
-      <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">History</h2>
-      <ul className="space-y-1 text-sm">{events.map((e) => <li key={e.id}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}</ul>
-      <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} />
+      {showMaintenance ? (
+        <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} open={maintenanceOpen} />
+      ) : null}
     </div>
   );
 }

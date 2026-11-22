@@ -133,9 +133,12 @@ test("add a book to a series by author search, and filter both series pickers", 
   await page.goto(ownUrl);
   await page.locator("ol").getByRole("link", { name: "Dune", exact: true }).click();
   await page.waitForURL(/\/works\/\d+/);
+  // The series picker sits behind the Series section's Edit; the filter's GET keeps it open.
+  await page.getByLabel("Edit Series").click();
   const seriesFilterForm = page.locator("form", { has: page.locator('input[name="seriesQ"]') });
   await seriesFilterForm.locator('input[name="seriesQ"]').fill(TARGET);
   await seriesFilterForm.getByRole("button", { name: "Filter" }).click();
   await expect(page.locator("select[name=seriesId] option")).toHaveCount(1);
   await expect(page.locator("select[name=seriesId]")).toContainText(TARGET);
+  await expect(page.locator("select[name=seriesId]")).toBeVisible();
 });

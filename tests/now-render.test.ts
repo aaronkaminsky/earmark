@@ -74,3 +74,61 @@ test("Recently changed shows title, status and date", async () => {
   expect(html).toContain("2026-11-22");
   expect(html).toContain("changed");
 });
+
+const next = (seriesId: number, over: Record<string, unknown> = {}) => ({
+  seriesId, seriesName: `Saga ${seriesId}`, title: `Next ${seriesId}`, workId: null, kind: "main", groupName: null,
+  bookId: null, status: null, read: 1, total: 3, newCount: 0, ...over,
+});
+const upNext = (rows: ReturnType<typeof next>[], total = rows.length) => ({ upNext: { rows, total } });
+/** One Up next row's markup, from its series link up to the next row. */
+const rowOf = (html: string, seriesId: number) => {
+  const section = sectionOf(html, "Up next");
+  const at = section.indexOf(`href="/series/${seriesId}"`);
+  if (at < 0) return "";
+  const end = section.indexOf("</li>", at);
+  return section.slice(section.lastIndexOf("<li", at), end);
+};
+
+test("a library next book offers Start and Borrow; a Hardcover-only one offers Add to want to read and Borrow", async () => {
+  const html = await render(upNext([next(1, { workId: 5 }), next(2, { bookId: "HC-1" })]));
+  const library = rowOf(html, 1);
+  expect(library).toMatch(/<form[^>]*action="\/works\/5"/);
+  expect(library).toMatch(/<button[^>]*value="in_progress"[^>]*>Start<\/button>/);
+  expect(library).toMatch(/<a[^>]*href="https:\/\/sjpl\.bibliocommons\.com[^"]*"[^>]*>Borrow/);
+  const hardcover = rowOf(html, 2);
+  expect(hardcover).toContain('name="intent" value="want_series_member"');
+  expect(hardcover).toContain('name="bookId" value="HC-1"');
+  expect(hardcover).toContain(">Add to want to read</button>");
+  expect(hardcover).toContain("sjpl.bibliocommons.com");
+  expect(hardcover).not.toContain(">Start</button>");
+});
+
+test("a next book already in progress shows Reading, not Start", async () => {
+  const html = await render(upNext([next(1, { workId: 5, status: "in_progress" }), next(2, { workId: 6, status: "want_to_read" })]));
+  expect(rowOf(html, 2)).toContain(">Start</button>");
+  const reading = rowOf(html, 1);
+  expect(reading).toContain("Reading");
+  expect(reading).not.toContain(">Start</button>");
+});
+
+test("progress bar and new badge", async () => {
+  const html = await render(upNext([next(1, { read: 3, total: 7, newCount: 2 }), next(2, { newCount: 0 })]));
+  expect(rowOf(html, 1)).toContain('aria-label="3 of 7 read"');
+  expect(rowOf(html, 1)).toContain("2 new");
+  expect(rowOf(html, 2)).toContain('aria-label="1 of 3 read"');
+  expect(rowOf(html, 2)).not.toContain(" new<");
+});
+
+test("See all N appears only past 5", async () => {
+  const five = [1, 2, 3, 4, 5].map((i) => next(i));
+  expect(sectionOf(await render(upNext(five, 7)), "Up next")).toMatch(/href="\/series\?follow=next"[^>]*>See all 7/);
+  const html = sectionOf(await render(upNext(five, 5)), "Up next");
+  expect(html).toContain('href="/series/5"');
+  expect(html).not.toContain("See all");
+});
+
+test("with no followed series next, Up next says so", async () => {
+  const html = sectionOf(await render(upNext([])), "Up next");
+  expect(html).toContain("No followed series with something next.");
+  expect(html).toContain('href="/series"');
+});

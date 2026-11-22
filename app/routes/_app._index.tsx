@@ -1,16 +1,18 @@
 import type { ReactNode } from "react";
-import { Link, redirect, useLoaderData, useLocation } from "react-router";
+import { data, Link, redirect, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/_app._index";
 import { Badge } from "../components/Badge";
 import { BackupNotice } from "../components/BackupNotice";
 import { PageHeader } from "../components/PageHeader";
 import { ReadingList } from "../components/ReadingList";
 import { ReleaseCheckNotice } from "../components/ReleaseCheck";
+import { UpNextList } from "../components/UpNextList";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { backupHealth } from "../lib/backup.server";
-import { readingNow, recentlyChanged, recentWantToRead } from "../lib/dashboard.server";
-import { maybeStartBackgroundReleaseCheck, releaseCheckState } from "../lib/releases.server";
+import { nextUpWidget, readingNow, recentlyChanged, recentWantToRead } from "../lib/dashboard.server";
+import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
+import { addSeriesMember, CompareError } from "../lib/series-compare.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 
 /** The library page's own query params. Any of them on `/` is an old library link. */
@@ -21,8 +23,12 @@ export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   if (LIBRARY_QUERY_PARAMS.some((p) => url.searchParams.has(p))) throw redirect(`/library${url.search}`);
   const db = getDb();
-  maybeStartBackgroundReleaseCheck(db, getProviders(db), getSeriesSource(db));
+  const source = getSeriesSource(db);
+  maybeStartBackgroundReleaseCheck(db, getProviders(db), source);
+  const all = await nextUpWidget(db, source, Infinity);
+  const newCounts = newReleasesBySeries(db);
   return {
+    upNext: { rows: all.slice(0, 5).map((r) => ({ ...r, newCount: newCounts.get(r.seriesId) ?? 0 })), total: all.length },
     backup: backupHealth(db),
     releaseCheck: releaseCheckState(db),
     reading: readingNow(db),
@@ -31,13 +37,45 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
+const CANT_ADD = "That book can't be added.";
+
+/** Up next's "Add to want to read" for a book only Hardcover lists: the series page's add-missing path. */
+export async function action({ request }: Route.ActionArgs) {
+  await requireAuth(request);
+  const form = await request.formData();
+  if (String(form.get("intent")) !== "want_series_member") throw new Response("bad intent", { status: 400 });
+  const seriesId = Number(form.get("seriesId"));
+  const bookId = String(form.get("bookId") ?? "");
+  if (!Number.isInteger(seriesId) || seriesId <= 0 || !bookId) return data({ error: CANT_ADD }, { status: 400 });
+  const db = getDb();
+  const source = getSeriesSource(db);
+  if (!source) return data({ error: "Hardcover is not configured." }, { status: 400 });
+  try {
+    await addSeriesMember(db, source, seriesId, bookId, "want_to_read");
+  } catch (e) {
+    if (e instanceof CompareError) return data({ error: e.userFacing ? e.message : CANT_ADD }, { status: 400 });
+    throw e;
+  }
+  return { ok: true as const };
+}
+
+/** As on the book page: a dropped connection shows on the row instead of the error page. */
+export async function clientAction({ serverAction }: Route.ClientActionArgs) {
+  try {
+    return await serverAction();
+  } catch {
+    return { error: "Couldn't save. Check your connection and try again." };
+  }
+}
+
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 function Section({ id, title, action, children }: { id?: string; title: string; action?: ReactNode; children: ReactNode }) {
+  const headingId = `${id ?? title.toLowerCase().replace(/\s+/g, "-")}-heading`;
   return (
-    <section id={id} aria-labelledby={`${id ?? title}-heading`} className="mb-8">
+    <section id={id} aria-labelledby={headingId} className="mb-8">
       <div className="flex items-baseline justify-between border-b border-gray-200 pb-1.5 dark:border-gray-800">
-        <h2 id={`${id ?? title}-heading`} className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</h2>
+        <h2 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</h2>
         {action}
       </div>
       {children}
@@ -46,7 +84,7 @@ function Section({ id, title, action, children }: { id?: string; title: string; 
 }
 
 export default function Now() {
-  const { backup, releaseCheck, reading, onYourList, recent } = useLoaderData<typeof loader>();
+  const { backup, releaseCheck, reading, upNext, onYourList, recent } = useLoaderData<typeof loader>();
   const location = useLocation();
   return (
     <div className="max-w-3xl">
@@ -59,7 +97,7 @@ export default function Now() {
       </Section>
 
       <Section id="up-next" title="Up next">
-        {null}
+        <UpNextList rows={upNext.rows} total={upNext.total} />
       </Section>
 
       {onYourList.length ? (

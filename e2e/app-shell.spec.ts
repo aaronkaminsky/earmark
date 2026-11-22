@@ -49,7 +49,10 @@ test.describe("phone", () => {
     await expect(page.locator("nav[aria-label=Main]")).toBeHidden();
     const tabs = page.locator("nav[aria-label=Tabs]");
     await expect(tabs).toBeVisible();
-    await tabs.getByRole("link", { name: "Series" }).click();
+    await tabs.getByRole("link", { name: "Library" }).click();
+    await page.waitForURL("/library");
+    await page.getByLabel("Menu").click();
+    await page.getByRole("group").getByRole("link", { name: "Series" }).click();
     await page.waitForURL("/series");
     await page.getByLabel("Menu").click();
     await page.getByRole("link", { name: "Creators" }).click();

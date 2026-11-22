@@ -156,21 +156,20 @@ test("latestNewReleases returns new-state releases with series names", async () 
   expect(rows).toEqual([]);
 });
 
-test("dashboard loader returns widgets and existing rows", async () => {
+test("library loader returns rows and the remaining widgets", async () => {
   const db = getDb();
-  const sid = seedSeries(db, "LoaderSeries", ["L1", "L2"], 1);
-  setSeriesFollowStatus(db, sid, "active");
-  const { loader } = await import("../app/routes/_app._index");
+  seedSeries(db, "LoaderSeries", ["L1", "L2"], 1);
+  const { loader } = await import("../app/routes/_app.library");
   const { createSessionCookie } = await import("../app/lib/auth.server");
   const cookie = (await createSessionCookie("pw"))!;
   const data = await (loader as any)({
-    request: new Request("http://x/", { headers: { Cookie: cookie } }),
+    request: new Request("http://x/library", { headers: { Cookie: cookie } }),
   });
-  expect(Array.isArray(data.rows)).toBe(true);
-  expect(data.widgets.nextUp.map((n: any) => n.title)).toContain("L2");
+  expect(data.rows.map((r: any) => r.title)).toContain("L1");
   expect(typeof data.widgets.releases.count).toBe("number");
   expect(Array.isArray(data.widgets.suggestions)).toBe(true);
-  expect(Array.isArray(data.widgets.wantToRead)).toBe(true);
+  expect(data.widgets).not.toHaveProperty("nextUp");
+  expect(data.widgets).not.toHaveProperty("wantToRead");
 });
 
 test("latestNewReleases surfaces directly inserted new releases", () => {

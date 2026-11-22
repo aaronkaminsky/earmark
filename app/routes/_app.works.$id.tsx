@@ -161,7 +161,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       throw new Response("Tick the confirmation to delete read history", { status: 400 });
     }
     deleteWork(db, id);
-    return redirect(`/?removed=${encodeURIComponent(snap.title)}`);
+    return redirect(`/library?removed=${encodeURIComponent(snap.title)}`);
   }
 
   if (intent === "merge_work") {

@@ -4,6 +4,7 @@ import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "reac
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
 import { Button } from "../components/Button";
+import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
 import { Input } from "../components/Input";
@@ -305,6 +306,7 @@ export default function WorkPage() {
         <div className="space-y-1">
           <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
           {coverUrl ? null : <span className={GAP}>No cover</span>}
+          <ChangeCover workId={w.id} coverSource={w.coverSource} />
         </div>
         <div className="min-w-64 flex-1 space-y-3">
           <p className="text-sm text-gray-600 dark:text-gray-400">

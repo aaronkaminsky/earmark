@@ -131,3 +131,25 @@ test("edit sections open on demand", async ({ page }) => {
   await copy(page).getByLabel("Edit Details").click();
   await expect(copy(page).getByRole("textbox", { name: "Title" })).toBeVisible();
 });
+
+test("a pasted cover link shows, and Remove my cover brings back the found cover", async ({ page }) => {
+  await openDuneMessiah(page);
+  const link = new URL("/favicon.svg", page.url()).href;
+  const mine = copy(page).locator(`img[src="${link}"]`);
+  try {
+    await copy(page).getByText("Change cover").click();
+    await copy(page).getByLabel("Cover image link").fill(link);
+    await Promise.all([saveOf(page, "intent=set_cover_link"), copy(page).getByRole("button", { name: "Use link" }).click()]);
+    await expect(mine).toHaveCount(1);
+
+    await Promise.all([saveOf(page, "intent=remove_cover"), copy(page).getByRole("button", { name: "Remove my cover" }).click()]);
+    await expect(mine).toHaveCount(0);
+  } finally {
+    await page.reload();
+    const remove = copy(page).getByRole("button", { name: "Remove my cover" });
+    if (await remove.count()) {
+      await copy(page).getByText("Change cover").click();
+      await Promise.all([saveOf(page, "intent=remove_cover"), remove.click()]);
+    }
+  }
+});

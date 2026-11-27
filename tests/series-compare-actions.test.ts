@@ -637,3 +637,26 @@ test("addAllMissing refuses an unknown group key without writing", async () => {
     .rejects.toMatchObject({ userFacing: true, message: STALE });
   expect(db.select().from(work).all()).toHaveLength(before);
 });
+
+const coveredSource: SeriesSource = {
+  ...source,
+  async listMembers() { return MEMBERS.map((m) => ({ ...m, coverUrl: `https://hc/${m.externalId}.jpg` })); },
+};
+
+test("adding from Hardcover saves the cover", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const workId = await addSeriesMember(db, coveredSource, id, "HB2", "want_to_read");
+  const w = db.select().from(work).where(eq(work.id, workId)).get()!;
+  expect([w.coverUrl, w.coverSource]).toEqual(["https://hc/HB2.jpg", "hardcover"]);
+});
+
+test("adding from Hardcover never replaces an existing cover", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const existing = ownedElsewhere(db, "Act Two", "read");
+  db.update(work).set({ coverUrl: "https://mine.jpg", coverSource: "link" }).where(eq(work.id, existing)).run();
+  expect(await addSeriesMember(db, coveredSource, id, "HB2", "want_to_read")).toBe(existing);
+  const w = db.select().from(work).where(eq(work.id, existing)).get()!;
+  expect([w.coverUrl, w.coverSource]).toEqual(["https://mine.jpg", "link"]);
+});

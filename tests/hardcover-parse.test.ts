@@ -20,3 +20,18 @@ test("parseSeriesEntries maps a captured Dragaera response, with other membershi
 test("parseSeriesEntries returns null for a missing series", () => {
   expect(parseSeriesEntries("1", { series_by_pk: null })).toBeNull();
 });
+
+const oneBook = (book: Record<string, unknown>) => ({ series_by_pk: { id: 1, book_series: [{ position: 1, book: {
+  id: 7, title: "Covered", release_year: 2001, release_date: null, compilation: false, users_count: 3,
+  contributions: [], book_series: [], ...book,
+} }] } });
+
+test("parseSeriesEntries maps a book's image to coverUrl", () => {
+  const [e] = parseSeriesEntries("1", oneBook({ image: { url: "https://assets.hardcover.app/x.jpg" } }))!;
+  expect(e.book.coverUrl).toBe("https://assets.hardcover.app/x.jpg");
+});
+
+test("an entry without an image has a null cover", () => {
+  expect(parseSeriesEntries("1", oneBook({}))![0].book.coverUrl).toBeNull();
+  expect(parseSeriesEntries("1", oneBook({ image: null }))![0].book.coverUrl).toBeNull();
+});

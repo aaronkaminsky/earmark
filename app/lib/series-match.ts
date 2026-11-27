@@ -5,6 +5,8 @@ export type RawSeriesEntry = {
     compilation: boolean; usersCount: number; authors: string[];
     /** The book's other series (the series being listed is excluded). */
     memberships: { seriesId: string; name: string; position: number | null }[];
+    /** The book's cover image; absent in payloads cached before covers were fetched. */
+    coverUrl?: string | null;
   };
 };
 

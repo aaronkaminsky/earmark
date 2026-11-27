@@ -85,7 +85,7 @@ function toMember(e: Entry, position: number | null): SeriesMember {
   const b = e.raw.book;
   return {
     externalId: String(b.id), title: b.title, authors: b.authors,
-    position, releaseDate: b.releaseDate, releaseYear: b.releaseYear,
+    position, releaseDate: b.releaseDate, releaseYear: b.releaseYear, coverUrl: b.coverUrl ?? null,
   };
 }
 

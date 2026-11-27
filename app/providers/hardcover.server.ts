@@ -21,7 +21,7 @@ export function hardcoverAuthRejected(): boolean {
 const BOOK_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w, limit: 1) {
   book { id book_series { series { id name slug } } } } }`;
 const SERIES_MEMBERS = `query ($id: Int!) { series_by_pk(id: $id) { id book_series {
-  position book { id title release_year release_date compilation users_count
+  position book { id title release_year release_date compilation users_count image { url }
     contributions { contribution author { name } }
     book_series { position series { id name } } } } } }`;
 const SERIES_BY_SLUG = `query ($slug: String!) { series(where: { slug: { _eq: $slug } }, limit: 1) { id name slug } }`;
@@ -66,6 +66,7 @@ async function gql<T>(db: Db, query: string, variables: Record<string, unknown>,
 type GqlSeriesBook = {
   id: number; title: string; release_year: number | null; release_date: string | null;
   compilation: boolean | null; users_count: number | null;
+  image?: { url: string | null } | null;
   contributions: { contribution: string | null; author: { name: string } | null }[] | null;
   book_series: { position: number | null; series: { id: number; name: string } | null }[] | null;
 };
@@ -80,6 +81,7 @@ export function parseSeriesEntries(seriesId: string, data: { series_by_pk: unkno
     book: {
       id: bs.book.id, title: bs.book.title, releaseYear: bs.book.release_year, releaseDate: bs.book.release_date,
       compilation: !!bs.book.compilation, usersCount: bs.book.users_count ?? 0,
+      coverUrl: bs.book.image?.url ?? null,
       // contributions also lists translators and illustrators; only authors identify the book.
       authors: (bs.book.contributions ?? [])
         .filter((c) => c.contribution == null || c.contribution === "Author")

@@ -541,3 +541,11 @@ test("shown does not change the representative", () => {
   expect(reason(g, "Third Reprint")).toBe("other edition");
   expect(titles(g, "other")).toEqual([]);
 });
+
+test("groupSeries carries coverUrl onto the member", () => {
+  const entries = load("9980");
+  entries.find((e) => e.book.title === "Jhereg")!.book.coverUrl = "https://assets.hardcover.app/jhereg.jpg";
+  const g = groupSeries("9980", entries, "volumes");
+  expect(member(g, "Jhereg").coverUrl).toBe("https://assets.hardcover.app/jhereg.jpg");
+  expect(member(g, "Yendi").coverUrl ?? null).toBeNull();
+});

@@ -132,6 +132,43 @@ test("edit sections open on demand", async ({ page }) => {
   await expect(copy(page).getByRole("textbox", { name: "Title" })).toBeVisible();
 });
 
+test("an uploaded PNG with a transparent background is stored on white, not black", async ({ page }) => {
+  await openDuneMessiah(page);
+  const png = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 40;
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  try {
+    await copy(page).getByText("Change cover").click();
+    await copy(page).getByLabel("Cover image", { exact: true }).setInputFiles({ name: "clear.png", mimeType: "image/png", buffer: Buffer.from(png) });
+    await copy(page).getByRole("button", { name: "Upload" }).click();
+    const uploaded = copy(page).locator('img[src^="/covers/"]');
+    await expect(uploaded).toHaveCount(1);
+    const src = await uploaded.getAttribute("src");
+    const [r, g, b] = await page.evaluate(async (url) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    }, src!);
+    expect(Math.min(r, g, b)).toBeGreaterThan(240);
+  } finally {
+    await page.reload();
+    const remove = copy(page).getByRole("button", { name: "Remove my cover" });
+    if (await remove.count()) {
+      await copy(page).getByText("Change cover").click();
+      await Promise.all([saveOf(page, "intent=remove_cover"), remove.click()]);
+    }
+  }
+});
+
 test("a pasted cover link shows, and Remove my cover brings back the found cover", async ({ page }) => {
   await openDuneMessiah(page);
   const link = new URL("/favicon.svg", page.url()).href;

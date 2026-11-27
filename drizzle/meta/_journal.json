@@ -113,6 +113,13 @@
       "when": 1794449071128,
       "tag": "0015_treat_as_collection",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1795805729000,
+      "tag": "0016_library_entry_change",
+      "breakpoints": true
     }
   ]
 }

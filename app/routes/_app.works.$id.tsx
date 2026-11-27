@@ -15,6 +15,7 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
+import { displayCover } from "../lib/covers.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
@@ -54,7 +55,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const mergeWith = Number(url.searchParams.get("mergeWith"));
   const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   return {
-    w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
+    w, cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
     snapshot: workSnapshot(db, id)!,
@@ -236,13 +237,13 @@ const GAP = "rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
+  const { w, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
   const maintenanceOpen = manage === "merge" || manage === "remove" ? manage : null;
   const showMaintenance = maintenanceOpen !== null || mergeQ !== "" || sp.has("mergeWith");
-  const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
+  const coverUrl = cover;
   const groups = creditGroups(creators);
   const rolesByCreator = new Map<number, { name: string; roles: string[] }>();
   for (const c of creators) {

@@ -120,6 +120,13 @@
       "when": 1795805729000,
       "tag": "0016_library_entry_change",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1795900000000,
+      "tag": "0017_work_cover",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import type { Db } from "../db/client.server";
+import { coverSql } from "./covers.server";
 
 export type LibraryRow = {
   workId: number; title: string; authors: string[]; seriesName: string | null;
@@ -51,8 +52,7 @@ export function searchLibrary(
             COALESCE(json_group_array(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '[]') authors,
             MIN(c.name) authorsSort,
             MIN(s.name) seriesName, MIN(s.id) seriesId,
-            (SELECT e2.cover_url FROM edition e2 WHERE e2.work_id = w.id AND e2.cover_url IS NOT NULL
-             ORDER BY e2.id LIMIT 1) coverUrl
+            ${coverSql("w")} coverUrl
      FROM library_entry le
      JOIN work w ON w.id = le.work_id
      LEFT JOIN work_creator wc ON wc.work_id = w.id

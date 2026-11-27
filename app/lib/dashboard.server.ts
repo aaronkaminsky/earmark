@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow } from "../db/schema";
 import type { SeriesSource } from "../providers/types";
+import { coverSql, displayCover } from "./covers.server";
 import type { LibraryStatus } from "./import.server";
 import { loadComparison } from "./series-compare.server";
 import { groupLabel, standingRef, standingRows, standingStatus } from "./series-standing";
@@ -67,10 +68,9 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
   const rank = (r: Omit<NextUpRow, "coverUrl">) => (r.kind === "main" ? 0 : 1);
   rows.sort((a, b) => rank(a) - rank(b)
     || (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : a.seriesName.localeCompare(b.seriesName)));
-  const cover = db.$client.prepare("SELECT MIN(cover_url) coverUrl FROM edition WHERE work_id = ?");
   return rows.slice(0, limit).map(({ sortKey: _sk, ...r }) => ({
     ...r,
-    coverUrl: r.workId == null ? null : (cover.get(r.workId) as { coverUrl: string | null }).coverUrl,
+    coverUrl: r.workId == null ? null : displayCover(db, r.workId),
   }));
 }
 
@@ -86,7 +86,7 @@ export type ReadingRow = {
 export function readingNow(db: Db): ReadingRow[] {
   return db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType,
-            (SELECT MIN(e.cover_url) FROM edition e WHERE e.work_id = w.id) coverUrl,
+            ${coverSql("w")} coverUrl,
             sw.series_id seriesId, s.name seriesName, sw.position, le.notes
      FROM library_entry le
      JOIN work w ON w.id = le.work_id

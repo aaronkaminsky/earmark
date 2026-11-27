@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow } from "../db/schema";
 import type { SeriesSource } from "../providers/types";
+import type { LibraryStatus } from "./import.server";
 import { loadComparison } from "./series-compare.server";
 import { groupLabel, standingRef, standingRows, standingStatus } from "./series-standing";
 import { seriesProgress } from "./series.server";
@@ -15,6 +16,8 @@ export type NextUpRow = {
   status: string | null;
   /** Done (read, abandoned, excluded) and total books in the row's group, or the whole series. */
   read: number; total: number;
+  /** The next work's cover; null for a book only Hardcover lists. */
+  coverUrl: string | null;
 };
 
 const DONE = new Set(["read", "abandoned", "excluded"]);
@@ -27,7 +30,7 @@ const DONE = new Set(["read", "abandoned", "excluded"]);
 export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 5): Promise<NextUpRow[]> {
   const active = db.select().from(follow)
     .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
-  const rows: (NextUpRow & { sortKey: string })[] = [];
+  const rows: (Omit<NextUpRow, "coverUrl"> & { sortKey: string })[] = [];
   for (const f of active) {
     const p = seriesProgress(db, f.targetId);
     const last = p.works.find((w) => w.workId === p.lastReadWorkId);
@@ -61,19 +64,14 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
       read: p.works.filter((w) => w.status != null && DONE.has(w.status)).length, total: p.works.length,
     });
   }
-  const rank = (r: NextUpRow) => (r.kind === "main" ? 0 : 1);
+  const rank = (r: Omit<NextUpRow, "coverUrl">) => (r.kind === "main" ? 0 : 1);
   rows.sort((a, b) => rank(a) - rank(b)
     || (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : a.seriesName.localeCompare(b.seriesName)));
-  return rows.slice(0, limit).map(({ sortKey: _sk, ...r }) => r);
-}
-
-export function recentWantToRead(db: Db, limit = 5) {
-  return db.$client.prepare(
-    `SELECT w.id workId, w.title, le.updated_at updatedAt
-     FROM library_entry le JOIN work w ON w.id = le.work_id
-     WHERE le.status = 'want_to_read'
-     ORDER BY datetime(le.updated_at) DESC, le.id DESC LIMIT ?`,
-  ).all(limit) as { workId: number; title: string; updatedAt: string }[];
+  const cover = db.$client.prepare("SELECT MIN(cover_url) coverUrl FROM edition WHERE work_id = ?");
+  return rows.slice(0, limit).map(({ sortKey: _sk, ...r }) => ({
+    ...r,
+    coverUrl: r.workId == null ? null : (cover.get(r.workId) as { coverUrl: string | null }).coverUrl,
+  }));
 }
 
 export type ReadingRow = {
@@ -100,15 +98,30 @@ export function readingNow(db: Db): ReadingRow[] {
   ).all() as ReadingRow[];
 }
 
-export type RecentRow = { workId: number; title: string; status: string; change: "added" | "updated"; at: string };
+/** "changed" is a book whose changes predate the change log: only its entry timestamps say anything. */
+export type ChangeKind = "added" | "status" | "rating" | "note" | "changed";
 
-/** The latest library entry changes, newest first by real time (see readingNow on the two formats). */
+export type RecentRow = {
+  workId: number; title: string; status: LibraryStatus; kind: ChangeKind;
+  fromStatus: LibraryStatus | null; rating: number | null;
+  /** UTC, "YYYY-MM-DD HH:MM:SS". */
+  at: string;
+};
+
+/**
+ * One row per book, its latest change, newest first. The latest change is the book's last
+ * library_entry_change row (by id, so same-second changes keep their order); a book with none
+ * falls back to its entry timestamps (see readingNow on their two formats).
+ */
 export function recentlyChanged(db: Db, limit = 8): RecentRow[] {
   return db.$client.prepare(
     `SELECT w.id workId, w.title, le.status,
-            CASE WHEN datetime(le.created_at) = datetime(le.updated_at) THEN 'added' ELSE 'updated' END change,
-            le.updated_at at
-     FROM library_entry le JOIN work w ON w.id = le.work_id
-     ORDER BY datetime(le.updated_at) DESC, le.id DESC LIMIT ?`,
+            COALESCE(c.kind, CASE WHEN datetime(le.created_at) = datetime(le.updated_at) THEN 'added' ELSE 'changed' END) kind,
+            c.from_status fromStatus, c.rating, COALESCE(c.at, datetime(le.updated_at)) at
+     FROM library_entry le
+     JOIN work w ON w.id = le.work_id
+     LEFT JOIN library_entry_change c
+       ON c.id = (SELECT MAX(id) FROM library_entry_change WHERE work_id = le.work_id)
+     ORDER BY datetime(COALESCE(c.at, le.updated_at)) DESC, c.id IS NULL, c.id DESC, le.id DESC LIMIT ?`,
   ).all(limit) as RecentRow[];
 }

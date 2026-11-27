@@ -2,9 +2,9 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test, vi } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { consumptionEvent, creator, follow, libraryEntry, release, series, work } from "../app/db/schema";
-import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { nextUpWidget, readingNow, recentlyChanged, recentWantToRead } from "../app/lib/dashboard.server";
+import { consumptionEvent, creator, edition, follow, libraryEntry, release, series, work } from "../app/db/schema";
+import { deleteWork, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { nextUpWidget, readingNow, recentlyChanged } from "../app/lib/dashboard.server";
 import { setCreatorFollowStatus, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import { latestNewReleases, newReleaseCount, newReleasesBySeries, runReleaseCheck } from "../app/lib/releases.server";
@@ -40,7 +40,7 @@ test("nextUpWidget returns next unread per active follow only", async () => {
   const rows = await nextUpWidget(db, null);
   expect(rows).toEqual([{
     seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2", kind: "main", groupName: null,
-    bookId: null, status: null, read: 1, total: 2,
+    bookId: null, status: null, read: 1, total: 2, coverUrl: null,
   }]);
 });
 
@@ -89,6 +89,7 @@ test("nextUpWidget lists main-series books first, then also-unread, even when se
     ["also", "Unread Story", "Done Saga", "Short stories & novellas"],
   ]);
   expect(rows[1].workId).toBeNull();
+  expect(rows[1].coverUrl).toBeNull();
   expect(rows[0].workId).toEqual(expect.any(Number));
   expect([rows[0].bookId, rows[0].read, rows[0].total]).toEqual(["H-L2", 1, 2]);
   expect([rows[1].bookId, rows[1].status, rows[1].read, rows[1].total]).toEqual(["H-DS", null, 0, 1]);
@@ -135,14 +136,6 @@ test("nextUpWidget orders each kind by last read, most recent first", async () =
   expect(rows.map((r) => [r.kind, r.seriesName])).toEqual([
     ["main", "B New Main"], ["main", "A Old Main"], ["also", "D New Done"], ["also", "C Old Done"],
   ]);
-});
-
-test("recentWantToRead lists newest want_to_read entries", () => {
-  const db = createTestDb();
-  const { workId } = ingestCandidate(db, { provider: "t", externalId: "W1", title: "Wanted", authors: [], isbns: [] });
-  upsertLibraryEntry(db, workId, { status: "want_to_read" });
-  const rows = recentWantToRead(db);
-  expect(rows.map((r) => r.title)).toEqual(["Wanted"]);
 });
 
 test("latestNewReleases returns new-state releases with series names", async () => {
@@ -296,24 +289,76 @@ test("recentlyChanged orders mixed timestamp formats by real time", () => {
   // as text, "2026-11-22 23:00:00" < "2026-11-22T10:00:00.000Z", so a plain ORDER BY puts b first.
   setStamps(db, a, "2026-11-22 23:00:00", "2026-11-22 23:00:00");
   setStamps(db, b, "2026-11-22 08:00:00", "2026-11-22T10:00:00.000Z");
+  db.$client.prepare("DELETE FROM library_entry_change").run();
   const rows = recentlyChanged(db);
-  expect(rows.map((r) => [r.title, r.change, r.status])).toEqual([
-    ["Added Late", "added", "want_to_read"], ["Updated Early", "updated", "read"],
+  expect(rows.map((r) => [r.title, r.kind, r.status])).toEqual([
+    ["Added Late", "added", "want_to_read"], ["Updated Early", "changed", "read"],
   ]);
   expect(rows[0].at).toBe("2026-11-22 23:00:00");
 });
 
-test("recentWantToRead orders mixed timestamp formats by real time", () => {
+const stampChanges = (db: ReturnType<typeof createTestDb>, workId: number, at: string) =>
+  db.$client.prepare("UPDATE library_entry_change SET at = ? WHERE work_id = ?").run(at, workId);
+
+test("recentlyChanged shows each book's latest change", () => {
   const db = createTestDb();
-  const justAdded = plainWork(db, "Just Added");
-  const earlier = plainWork(db, "Changed Earlier");
-  upsertLibraryEntry(db, justAdded, { status: "want_to_read" });
-  upsertLibraryEntry(db, earlier, { status: "want_to_read" });
-  setStamps(db, justAdded, "2026-11-22 23:00:00", "2026-11-22 23:00:00");
-  setStamps(db, earlier, "2026-11-22 08:00:00", "2026-11-22T10:00:00.000Z");
-  expect(recentWantToRead(db).map((r) => r.title)).toEqual(["Just Added", "Changed Earlier"]);
+  const started = plainWork(db, "Started");
+  const rated = plainWork(db, "Rated");
+  upsertLibraryEntry(db, started, { status: "want_to_read" });
+  upsertLibraryEntry(db, started, { status: "in_progress" });
+  upsertLibraryEntry(db, rated, { status: "read" });
+  upsertLibraryEntry(db, rated, { rating: 4 });
+  stampChanges(db, started, "2026-11-20 09:00:00");
+  stampChanges(db, rated, "2026-11-21 09:00:00");
+  const rows = recentlyChanged(db);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toMatchObject({ title: "Rated", kind: "rating", rating: 4, status: "read", at: "2026-11-21 09:00:00" });
+  expect(rows[1]).toMatchObject({ title: "Started", kind: "status", fromStatus: "want_to_read", status: "in_progress" });
 });
 
+test("latest change is the last written within the same second", () => {
+  const db = createTestDb();
+  const w = plainWork(db, "Busy");
+  upsertLibraryEntry(db, w, { status: "want_to_read" });
+  upsertLibraryEntry(db, w, { status: "in_progress" });
+  upsertLibraryEntry(db, w, { notes: "started it" });
+  stampChanges(db, w, "2026-11-22 12:00:00");
+  expect(recentlyChanged(db).map((r) => r.kind)).toEqual(["note"]);
+});
+
+test("books with no change rows fall back to the entry timestamps", () => {
+  const db = createTestDb();
+  const logged = plainWork(db, "Logged");
+  const legacy = plainWork(db, "Legacy");
+  upsertLibraryEntry(db, logged, { status: "read" });
+  stampChanges(db, logged, "2026-11-20 10:00:00");
+  upsertLibraryEntry(db, legacy, { status: "read" });
+  db.$client.prepare("DELETE FROM library_entry_change WHERE work_id = ?").run(legacy);
+  setStamps(db, legacy, "2026-11-01 08:00:00", "2026-11-21T10:00:00.000Z");
+  const rows = recentlyChanged(db);
+  expect(rows.map((r) => [r.title, r.kind])).toEqual([["Legacy", "changed"], ["Logged", "added"]]);
+  expect(rows[0].at).toBe("2026-11-21 10:00:00");
+});
+
+test("a removed work never shows", () => {
+  const db = createTestDb();
+  const kept = plainWork(db, "Stays");
+  const gone = plainWork(db, "Goes");
+  upsertLibraryEntry(db, kept, { status: "read" });
+  upsertLibraryEntry(db, gone, { status: "read" });
+  deleteWork(db, gone);
+  expect(recentlyChanged(db).map((r) => r.title)).toEqual(["Stays"]);
+});
+
+test("nextUpWidget gives a library next book its cover", async () => {
+  const db = createTestDb();
+  const s = seedSeries(db, "Covered Saga", ["C1", "C2"], 1);
+  const c2 = db.select().from(work).where(eq(work.title, "C2")).get()!.id;
+  db.insert(edition).values({ workId: c2, coverUrl: "https://img.example/c2.jpg" }).run();
+  setSeriesFollowStatus(db, s, "active");
+  const [row] = await nextUpWidget(db, null);
+  expect([row.title, row.coverUrl]).toEqual(["C2", "https://img.example/c2.jpg"]);
+});
 test("newReleasesBySeries counts only new English-or-unknown releases per followed series", () => {
   const db = createTestDb();
   const sid = seedSeries(db, "Counted", ["C1"], 1);

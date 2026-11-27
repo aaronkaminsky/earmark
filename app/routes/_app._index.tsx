@@ -10,7 +10,7 @@ import { UpNextList } from "../components/UpNextList";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { backupHealth } from "../lib/backup.server";
-import { nextUpWidget, readingNow, recentlyChanged, recentWantToRead } from "../lib/dashboard.server";
+import { nextUpWidget, readingNow, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
 import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
 import { addSeriesMember, CompareError } from "../lib/series-compare.server";
@@ -33,7 +33,6 @@ export async function loader({ request }: Route.LoaderArgs) {
     backup: backupHealth(db),
     releaseCheck: releaseCheckState(db),
     reading: readingNow(db),
-    onYourList: recentWantToRead(db),
     recent: recentlyChanged(db),
   };
 }
@@ -88,7 +87,7 @@ function Section({ id, title, action, children }: { id?: string; title: string; 
 }
 
 export default function Now() {
-  const { backup, releaseCheck, reading, upNext, onYourList, recent } = useLoaderData<typeof loader>();
+  const { backup, releaseCheck, reading, upNext, recent } = useLoaderData<typeof loader>();
   const location = useLocation();
   return (
     <div className="max-w-3xl">
@@ -104,21 +103,6 @@ export default function Now() {
         <UpNextList rows={upNext.rows} total={upNext.total} />
       </Section>
 
-      {onYourList.length ? (
-        <Section
-          title="On your list"
-          action={<Link to="/library?status=want_to_read" className={`text-xs text-gray-500 dark:text-gray-400 ${LINK}`}>See all</Link>}
-        >
-          <ul className="divide-y divide-gray-200 text-sm dark:divide-gray-800">
-            {onYourList.map((w) => (
-              <li key={w.workId} className="py-2">
-                <Link to={`/works/${w.workId}`} className={`font-serif ${LINK}`}>{w.title}</Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
       <Section title="Recently changed">
         {recent.length ? (
           <ul className="divide-y divide-gray-200 text-sm dark:divide-gray-800">
@@ -127,7 +111,7 @@ export default function Now() {
                 <Link to={`/works/${r.workId}`} className={`font-serif ${LINK}`}>{r.title}</Link>
                 <Badge tone={r.status}>{r.status}</Badge>
                 <span className="ml-auto text-xs text-gray-500 tabular-nums dark:text-gray-400">
-                  {r.change === "added" ? "added" : "changed"} {r.at.slice(0, 10)}
+                  {r.kind === "added" ? "added" : "changed"} {r.at.slice(0, 10)}
                 </span>
               </li>
             ))}

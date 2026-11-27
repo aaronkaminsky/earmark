@@ -74,7 +74,7 @@ test("nextUpWidget lists main-series books first, then also-unread, even when se
   setSeriesFollowStatus(db, done, "active");
   setSeriesFollowStatus(db, live, "active");
   const d1 = hcMember("H-D1", "D1", 1);
-  const story = hcMember("H-DS", "Unread Story", null);
+  const story = { ...hcMember("H-DS", "Unread Story", null), coverUrl: "https://hc/story.jpg" };
   const l1 = hcMember("H-L1", "L1", 1);
   const l2 = hcMember("H-L2", "L2", 2);
   const seen: unknown[] = [];
@@ -89,7 +89,8 @@ test("nextUpWidget lists main-series books first, then also-unread, even when se
     ["also", "Unread Story", "Done Saga", "Short stories & novellas"],
   ]);
   expect(rows[1].workId).toBeNull();
-  expect(rows[1].coverUrl).toBeNull();
+  // A Hardcover-only next book shows Hardcover's cover.
+  expect(rows[1].coverUrl).toBe("https://hc/story.jpg");
   expect(rows[0].workId).toEqual(expect.any(Number));
   expect([rows[0].bookId, rows[0].read, rows[0].total]).toEqual(["H-L2", 1, 2]);
   expect([rows[1].bookId, rows[1].status, rows[1].read, rows[1].total]).toEqual(["H-DS", null, 0, 1]);

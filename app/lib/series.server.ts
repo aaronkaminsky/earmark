@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
+import { coverSql } from "./covers.server";
 import { normalizeSeriesName } from "./normalize";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
@@ -258,7 +259,7 @@ export function seriesProgress(db: Db, seriesId: number) {
     .all(seriesId) as { name: string; mediaType: string }[];
   const works = db.$client.prepare(
     `SELECT w.id workId, w.title, sw.position, le.status,
-            ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, MIN(e.cover_url) coverUrl
+            ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
@@ -266,7 +267,6 @@ export function seriesProgress(db: Db, seriesId: number) {
        SELECT work_id, max(occurred_at) max_occurred, max(source_ordinal) max_ordinal
        FROM consumption_event GROUP BY work_id
      ) ce ON ce.work_id = w.id
-     LEFT JOIN edition e ON e.work_id = w.id
      WHERE sw.series_id = ?
      GROUP BY w.id
      ORDER BY sw.position IS NULL, sw.position,

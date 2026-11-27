@@ -754,3 +754,48 @@ test("loader merge search caps results at 10 and leaves out the current work", a
   expect(res.mergeResults.map((m: { workId: number }) => m.workId)).not.toContain(current);
   for (const m of res.mergeResults) expect(others).toContain(m.workId);
 });
+
+async function coverOf(workId: number) {
+  const { getDb } = await import("../app/db/client.server");
+  const { displayCover } = await import("../app/lib/covers.server");
+  return displayCover(getDb(), workId);
+}
+
+test("set_cover_link then remove_cover", async () => {
+  const workId = await freshWork();
+  expect(await post(workId, { intent: "set_cover_link", url: "https://mine/c.jpg" })).toEqual({ ok: true });
+  expect(await coverOf(workId)).toBe("https://mine/c.jpg");
+  const bad = await post(workId, { intent: "set_cover_link", url: "javascript:alert(1)" });
+  expect(bad.init?.status).toBe(400);
+  expect(bad.data.error).toBe("That isn't an image link.");
+  expect(await coverOf(workId)).toBe("https://mine/c.jpg");
+  expect(await post(workId, { intent: "remove_cover" })).toEqual({ ok: true });
+  expect(await coverOf(workId)).toBeNull();
+});
+
+test("a body declaring more than the cover limit is refused before it is read", async () => {
+  const workId = await freshWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "set_cover_link");
+  form.set("url", "https://mine/never.jpg");
+  const request = await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form });
+  const big = new Request(request, { headers: { ...Object.fromEntries(request.headers), "content-length": String(10 * 1024 * 1024) } });
+  const res = await (action as any)({ request: big, params: { id: String(workId) } });
+  expect(res.init?.status).toBe(413);
+  expect(await coverOf(workId)).toBeNull();
+});
+
+test("set_cover_upload with a small JPEG", async () => {
+  const workId = await freshWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "set_cover_upload");
+  form.set("image", new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "cover.jpg", { type: "image/jpeg" }));
+  const res = await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+  expect(res).toEqual({ ok: true });
+  expect(await coverOf(workId)).toMatch(new RegExp(`^/covers/${workId}\\?v=\\d+$`));
+});

@@ -28,6 +28,8 @@ export interface SeriesMember {
   position: number | null;
   releaseDate: string | null;
   releaseYear: number | null;
+  /** The source's cover image for the book, when it has one. */
+  coverUrl?: string | null;
 }
 
 export interface SeriesMatch { externalId: string; name: string; slug: string }

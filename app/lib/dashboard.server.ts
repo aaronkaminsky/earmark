@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow } from "../db/schema";
 import type { SeriesSource } from "../providers/types";
+import { coverSql, displayCover } from "./covers.server";
 import type { LibraryStatus } from "./import.server";
 import { loadComparison } from "./series-compare.server";
 import { groupLabel, standingRef, standingRows, standingStatus } from "./series-standing";
@@ -30,7 +31,8 @@ const DONE = new Set(["read", "abandoned", "excluded"]);
 export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 5): Promise<NextUpRow[]> {
   const active = db.select().from(follow)
     .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
-  const rows: (Omit<NextUpRow, "coverUrl"> & { sortKey: string })[] = [];
+  // sourceCover: the series source's cover, shown only for a next book with no library work.
+  const rows: (Omit<NextUpRow, "coverUrl"> & { sortKey: string; sourceCover: string | null })[] = [];
   for (const f of active) {
     const p = seriesProgress(db, f.targetId);
     const last = p.works.find((w) => w.workId === p.lastReadWorkId);
@@ -52,7 +54,7 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
         ...base, ...standingRef(pick.row), kind: main ? "main" : "also",
         groupName: main ? null : groupLabel(pick.group),
         bookId: pick.row.member.externalId, status: standingStatus(pick.row),
-        read: pick.group.read, total: pick.group.total,
+        read: pick.group.read, total: pick.group.total, sourceCover: pick.row.member.coverUrl ?? null,
       });
       continue;
     }
@@ -62,15 +64,15 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
       ...base, workId: next.workId, title: next.title, kind: "main", groupName: null,
       bookId: null, status: next.status,
       read: p.works.filter((w) => w.status != null && DONE.has(w.status)).length, total: p.works.length,
+      sourceCover: null,
     });
   }
   const rank = (r: Omit<NextUpRow, "coverUrl">) => (r.kind === "main" ? 0 : 1);
   rows.sort((a, b) => rank(a) - rank(b)
     || (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : a.seriesName.localeCompare(b.seriesName)));
-  const cover = db.$client.prepare("SELECT MIN(cover_url) coverUrl FROM edition WHERE work_id = ?");
-  return rows.slice(0, limit).map(({ sortKey: _sk, ...r }) => ({
+  return rows.slice(0, limit).map(({ sortKey: _sk, sourceCover, ...r }) => ({
     ...r,
-    coverUrl: r.workId == null ? null : (cover.get(r.workId) as { coverUrl: string | null }).coverUrl,
+    coverUrl: r.workId == null ? sourceCover : displayCover(db, r.workId),
   }));
 }
 
@@ -86,7 +88,7 @@ export type ReadingRow = {
 export function readingNow(db: Db): ReadingRow[] {
   return db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType,
-            (SELECT MIN(e.cover_url) FROM edition e WHERE e.work_id = w.id) coverUrl,
+            ${coverSql("w")} coverUrl,
             sw.series_id seriesId, s.name seriesName, sw.position, le.notes
      FROM library_entry le
      JOIN work w ON w.id = le.work_id

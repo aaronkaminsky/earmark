@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
@@ -14,7 +14,20 @@ export const work = sqliteTable("work", {
   description: text("description"),
   subjects: text("subjects").notNull().default("[]"),
   treatAsCollection: integer("treat_as_collection", { mode: "boolean" }).notNull().default(false),
+  /** The user's own cover (upload or link). See app/lib/covers.server.ts. */
+  coverUrl: text("cover_url"),
+  coverSource: text("cover_source", { enum: ["upload", "link"] }),
+  /** Hardcover's cover, kept apart so removing the user's cover can fall back to it. */
+  hardcoverCoverUrl: text("hardcover_cover_url"),
   ...timestamps,
+});
+
+/** The bytes of an uploaded cover, served at /covers/:workId. */
+export const workCoverImage = sqliteTable("work_cover_image", {
+  workId: integer("work_id").primaryKey().references(() => work.id),
+  mime: text("mime").notNull(),
+  bytes: blob("bytes", { mode: "buffer" }).notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
 export const edition = sqliteTable("edition", {

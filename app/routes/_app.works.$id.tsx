@@ -4,6 +4,7 @@ import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "reac
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
 import { Button } from "../components/Button";
+import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
 import { Input } from "../components/Input";
@@ -15,6 +16,7 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
+import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
@@ -54,7 +56,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const mergeWith = Number(url.searchParams.get("mergeWith"));
   const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   return {
-    w, creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
+    w, cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
     snapshot: workSnapshot(db, id)!,
@@ -66,6 +68,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export async function action({ request, params }: Route.ActionArgs) {
   await requireAuth(request);
+  // Only a cover upload is ever large; refuse an oversized body before buffering it.
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_COVER_BYTES + 64 * 1024) {
+    return data({ error: "That image is too large (2 MB at most)." }, { status: 413 });
+  }
   const form = await request.formData();
   const intent = String(form.get("intent"));
 
@@ -211,10 +217,27 @@ export async function action({ request, params }: Route.ActionArgs) {
     return { ok: true as const };
   }
 
+  if (intent === "set_cover_link" || intent === "set_cover_upload" || intent === "remove_cover") {
+    const db = getDb();
+    try {
+      if (intent === "set_cover_link") setLinkCover(db, id, String(form.get("url") ?? ""));
+      else if (intent === "remove_cover") clearUserCover(db, id);
+      else {
+        const image = form.get("image");
+        if (!(image instanceof File)) return data({ error: "Choose an image first." }, { status: 400 });
+        setUploadCover(db, id, Buffer.from(await image.arrayBuffer()), image.type);
+      }
+    } catch (e) {
+      if (e instanceof CoverError) return data({ error: e.message }, { status: 400 });
+      throw e;
+    }
+    return { ok: true as const };
+  }
+
   throw new Response("bad intent", { status: 400 });
 }
 
-const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes"]);
+const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover"]);
 
 /**
  * The auto-saving fields post through fetchers. A dropped connection or a server error there
@@ -236,13 +259,13 @@ const GAP = "rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 export default function WorkPage() {
-  const { w, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
+  const { w, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
   const maintenanceOpen = manage === "merge" || manage === "remove" ? manage : null;
   const showMaintenance = maintenanceOpen !== null || mergeQ !== "" || sp.has("mergeWith");
-  const coverUrl = editions.find((e) => e.coverUrl)?.coverUrl ?? null;
+  const coverUrl = cover;
   const groups = creditGroups(creators);
   const rolesByCreator = new Map<number, { name: string; roles: string[] }>();
   for (const c of creators) {
@@ -283,6 +306,7 @@ export default function WorkPage() {
         <div className="space-y-1">
           <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
           {coverUrl ? null : <span className={GAP}>No cover</span>}
+          <ChangeCover workId={w.id} coverSource={w.coverSource} />
         </div>
         <div className="min-w-64 flex-1 space-y-3">
           <p className="text-sm text-gray-600 dark:text-gray-400">

@@ -132,3 +132,28 @@ test("maintenance renders only when opened from the menu", async () => {
   const removeAt = opened.indexOf("Remove from library…</summary>");
   expect(opened.slice(0, removeAt).match(/<details[^>]*>(?!.*<details)/s)?.[0]).toContain("open");
 });
+
+test("the book page offers Change cover", async () => {
+  const html = await render(await makeWork());
+  expect(html).toContain(">Change cover</summary>");
+  expect(html).toMatch(/name="intent" value="set_cover_upload"/);
+  expect(html).toMatch(/name="intent" value="set_cover_link"/);
+  expect(html).toMatch(/<input[^>]*type="url"[^>]*name="url"|<input[^>]*name="url"[^>]*type="url"/);
+  expect(html).toMatch(/<input[^>]*type="file"/);
+});
+
+test("Remove my cover shows only for a user cover", async () => {
+  const plain = await makeWork();
+  expect(await render(plain)).not.toContain("Remove my cover");
+  const hc = await makeWork();
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  getDb().update(work).set({ hardcoverCoverUrl: "https://hc/x.jpg" }).where(eq(work.id, hc)).run();
+  expect(await render(hc)).not.toContain("Remove my cover");
+  const mine = await makeWork();
+  await act(mine, { intent: "set_cover_link", url: "https://mine/x.jpg" });
+  const html = await render(mine);
+  expect(html).toContain(">Remove my cover</button>");
+  expect(html).toMatch(/name="intent" value="remove_cover"/);
+});

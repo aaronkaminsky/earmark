@@ -12,6 +12,7 @@ import { anthropicApiKey, defaultVisionModel, fixtureVision } from "../lib/confi
 import { processBatch } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
 import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend } from "../lib/scan.server";
+import { resizeToJpeg, type Resized } from "../lib/resize-image";
 import { PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel, type VisionModel } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
 import { extractBooks, VisionError, type ImageMediaType, type VisionErrorKind } from "../providers/vision.server";
@@ -147,30 +148,6 @@ export async function action({ request }: Route.ActionArgs) {
 const MAX_EDGE = 2576;
 const JPEG_QUALITY = 0.85;
 
-type Resized = { blob: Blob; width: number; height: number };
-
-async function resizeToJpeg(file: File): Promise<Resized> {
-  // from-image so a phone's EXIF rotation is baked in — a sideways shelf reads badly.
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-  const width = Math.round(bitmap.width * scale);
-  const height = Math.round(bitmap.height * scale);
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("this browser could not prepare the photo");
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY),
-  );
-  if (!blob) throw new Error("this browser could not encode the photo");
-  return { blob, width, height };
-}
-
 export default function ScanPage() {
   const { configured, defaultModel, models, spend } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
@@ -202,7 +179,7 @@ export default function ScanPage() {
     if (!file) return;
     setPrepError(null);
     try {
-      const out = await resizeToJpeg(file);
+      const out = await resizeToJpeg(file, MAX_EDGE, JPEG_QUALITY);
       resized.current = out;
       setPreview((old) => {
         if (old) URL.revokeObjectURL(old.url);

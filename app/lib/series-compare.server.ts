@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { collectionContent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
@@ -138,6 +138,13 @@ function addMemberNow(db: Db, s: NonNullable<ReturnType<typeof matchedSeries>>, 
   // the identity link either way.
   const { workId, created } = ingestCandidate(db, candidate);
   db.insert(seriesWork).values({ seriesId: s.id, workId, position: member.position }).onConflictDoNothing().run();
+  // Hardcover's list has no ISBN, so this may be the only cover the book ever gets. Kept in its own
+  // slot (never over an earlier one), so it outlives a user cover being set and removed; user and
+  // edition covers outrank it on display.
+  if (member.coverUrl) {
+    db.update(work).set({ hardcoverCoverUrl: member.coverUrl })
+      .where(and(eq(work.id, workId), isNull(work.hardcoverCoverUrl))).run();
+  }
   // A work that already exists (found by link or title, e.g. it is also in another series) and
   // already has a library entry is the user's record: never overwrite its status or add a read event.
   const hasEntry = !created && !!db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();

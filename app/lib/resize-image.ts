@@ -16,6 +16,9 @@ export async function resizeToJpeg(file: File, maxEdge: number, quality: number)
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("this browser could not prepare the photo");
+  // JPEG has no transparency; without a fill, a PNG's clear areas encode as black.
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
 

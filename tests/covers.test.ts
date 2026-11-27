@@ -183,6 +183,30 @@ test("merge moves the dropped book's upload when the kept book has no user cover
   expect(imageOf(db, dropped)).toBeUndefined();
 });
 
+test("merge of two uploads keeps the kept book's bytes and drops the other", () => {
+  const db = createTestDb();
+  const kept = book(db, "Kept Upload");
+  const dropped = book(db, "Dropped Upload Too");
+  const keptBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01]);
+  setUploadCover(db, kept, keptBytes, "image/jpeg", 11);
+  setUploadCover(db, dropped, jpeg, "image/jpeg", 12);
+  mergeWorks(db, kept, dropped);
+  expect(displayCover(db, kept)).toBe(`/covers/${kept}?v=11`);
+  expect(imageOf(db, kept)).toMatchObject({ mime: "image/jpeg", bytes: keptBytes });
+  expect(db.select().from(workCoverImage).all()).toHaveLength(1);
+});
+
+test("merge moves the dropped book's link onto a kept book with no cover", () => {
+  const db = createTestDb();
+  const kept = book(db, "Kept Nothing");
+  const dropped = book(db, "Dropped Link Only");
+  setLinkCover(db, dropped, "https://mine/only.jpg");
+  mergeWorks(db, kept, dropped);
+  expect(displayCover(db, kept)).toBe("https://mine/only.jpg");
+  clearUserCover(db, kept);
+  expect(displayCover(db, kept)).toBeNull();
+});
+
 test("merge fills a kept book with no cover from the dropped book's Hardcover cover", () => {
   const db = createTestDb();
   const kept = book(db, "Kept Bare");

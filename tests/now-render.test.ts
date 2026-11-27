@@ -52,32 +52,45 @@ test("with nothing in progress, Reading says so and points at Up next", async ()
   expect(html).toContain('href="#up-next"');
 });
 
-test("On your list links each book and See all to /library?status=want_to_read", async () => {
-  const html = sectionOf(await render({ onYourList: [{ workId: 9, title: "Wanted", updatedAt: "2026-11-22" }] }), "On your list");
-  expect(html).toContain('href="/works/9"');
-  expect(html).toContain("Wanted");
-  expect(html).toMatch(/href="\/library\?status=want_to_read"[^>]*>See all/);
+test("Now has no On your list section", async () => {
+  expect(await render({})).not.toContain(">On your list</h2>");
 });
 
-test("On your list is left out when empty", async () => {
-  expect(await render({ onYourList: [] })).not.toContain(">On your list</h2>");
-  expect(await render({ onYourList: [{ workId: 9, title: "Wanted", updatedAt: "x" }] })).toContain(">On your list</h2>");
+const recent = (workId: number, over: Record<string, unknown> = {}) => ({
+  workId, title: `Changed ${workId}`, status: "in_progress", kind: "changed", fromStatus: null, rating: null,
+  at: "2026-11-22 23:14:00", ...over,
 });
+/** One Recently changed row's markup, from its title link to the end of its li. */
+const recentRowOf = (html: string, workId: number) => {
+  const section = sectionOf(html, "Recently changed");
+  const at = section.indexOf(`href="/works/${workId}"`);
+  if (at < 0) return "";
+  return section.slice(section.lastIndexOf("<li", at), section.indexOf("</li>", at));
+};
 
-test("Recently changed shows title, status and date", async () => {
+test("Recently changed says a status change in words", async () => {
   const html = sectionOf(await render({
-    recent: [{ workId: 4, title: "Dune", status: "read", change: "updated", at: "2026-11-22T10:00:00.000Z" }],
+    recent: [recent(4, { title: "Dune", kind: "status", fromStatus: "want_to_read" })],
   }), "Recently changed");
   expect(html).toContain('href="/works/4"');
   expect(html).toContain("Dune");
-  expect(html).toContain(">read<");
-  expect(html).toContain("2026-11-22");
-  expect(html).toContain("changed");
+  expect(html).toContain("Want to read →");
+  expect(html).toContain(">In progress<");
+  expect(html).toMatch(/<time[^>]*datetime="2026-11-22T23:14:00.000Z"/i);
+  expect(html).toMatch(/<time[^>]*title="[^"]*2026[^"]*"/);
+});
+
+test("Recently changed rating and note rows have no badge", async () => {
+  const html = await render({ recent: [recent(1, { kind: "rating", rating: 3 }), recent(2, { kind: "note" })] });
+  expect(recentRowOf(html, 1)).toContain("rated ★★★");
+  expect(recentRowOf(html, 1)).not.toContain(">In progress<");
+  expect(recentRowOf(html, 2)).toContain("note edited");
+  expect(recentRowOf(html, 2)).not.toContain(">In progress<");
 });
 
 const next = (seriesId: number, over: Record<string, unknown> = {}) => ({
   seriesId, seriesName: `Saga ${seriesId}`, title: `Next ${seriesId}`, workId: null, kind: "main", groupName: null,
-  bookId: null, status: null, read: 1, total: 3, newCount: 0, ...over,
+  bookId: null, status: null, read: 1, total: 3, coverUrl: null, newCount: 0, ...over,
 });
 const upNext = (rows: ReturnType<typeof next>[], total = rows.length) => ({ upNext: { rows, total } });
 /** One Up next row's markup, from its series link up to the next row. */
@@ -101,6 +114,23 @@ test("a library next book offers Start and Borrow; a Hardcover-only one offers A
   expect(hardcover).toContain(">Add to want to read</button>");
   expect(hardcover).toContain("sjpl.bibliocommons.com");
   expect(hardcover).not.toContain(">Start</button>");
+});
+
+test("an Up next row puts the title first and its actions right under it", async () => {
+  const row = rowOf(await render(upNext([next(1, { workId: 5 })])), 1);
+  const title = row.indexOf("Next 1");
+  const series = row.indexOf('href="/series/1"');
+  const start = row.indexOf(">Start</button>");
+  expect(title).toBeGreaterThan(-1);
+  expect(title).toBeLessThan(series);
+  expect(series).toBeLessThan(start);
+  expect(row).not.toContain("Next:");
+});
+
+test("an Up next row shows the library cover, else the placeholder", async () => {
+  const html = await render(upNext([next(1, { workId: 5, coverUrl: "https://img/x.jpg" }), next(2, { bookId: "HC-1" })]));
+  expect(rowOf(html, 1)).toContain('src="https://img/x.jpg"');
+  expect(rowOf(html, 2)).not.toContain("<img");
 });
 
 test("a next book already in progress shows Reading, not Start", async () => {

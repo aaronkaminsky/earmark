@@ -67,6 +67,8 @@ test.describe("desktop", () => {
       await page.reload();
       await expect(section(page, "Reading").getByText("Dune Messiah")).toHaveCount(0);
       await expect(section(page, "Recently changed").getByRole("link", { name: "Dune Messiah" })).toBeVisible();
+      // The note was the last change, so the row says so rather than the status move before it.
+      await expect(section(page, "Recently changed").locator("li", { hasText: "Dune Messiah" })).toContainText("note edited");
     } finally {
       await restore(page);
     }

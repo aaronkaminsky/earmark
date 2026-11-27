@@ -13,6 +13,9 @@ import { backupHealth } from "../lib/backup.server";
 import { nextUpWidget, readingNow, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
 import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
+import { STATUS_LABEL } from "../lib/merge-entries";
+import { describeChange } from "../lib/now";
+import { formatWhen } from "../lib/when";
 import { addSeriesMember, CompareError } from "../lib/series-compare.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 
@@ -106,15 +109,23 @@ export default function Now() {
       <Section title="Recently changed">
         {recent.length ? (
           <ul className="divide-y divide-gray-200 text-sm dark:divide-gray-800">
-            {recent.map((r) => (
-              <li key={r.workId} className="flex flex-wrap items-center gap-2 py-2">
-                <Link to={`/works/${r.workId}`} className={`font-serif ${LINK}`}>{r.title}</Link>
-                <Badge tone={r.status}>{r.status}</Badge>
-                <span className="ml-auto text-xs text-gray-500 tabular-nums dark:text-gray-400">
-                  {r.kind === "added" ? "added" : "changed"} {r.at.slice(0, 10)}
-                </span>
-              </li>
-            ))}
+            {recent.map((r) => {
+              const { text, badge } = describeChange(r);
+              const when = formatWhen(r.at);
+              return (
+                <li key={r.workId} className="flex flex-wrap items-center gap-2 py-2">
+                  <Link to={`/works/${r.workId}`} className={`font-serif ${LINK}`}>{r.title}</Link>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">{text}</span>
+                  {badge ? <Badge tone={r.status}>{STATUS_LABEL[r.status]}</Badge> : null}
+                  <time
+                    dateTime={when.iso} title={when.full} suppressHydrationWarning
+                    className="ml-auto text-xs text-gray-500 tabular-nums dark:text-gray-400"
+                  >
+                    {when.short}
+                  </time>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="py-3 text-sm text-gray-500 dark:text-gray-400">Nothing yet.</p>

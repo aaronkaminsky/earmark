@@ -4,7 +4,9 @@ import { beforeAll, expect, test } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
 import { edition, series, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { displayCover } from "../app/lib/covers.server";
+import { clearUserCover, CoverError, displayCover, setLinkCover, setUploadCover } from "../app/lib/covers.server";
+import { deleteWork, mergeWorks } from "../app/lib/catalog.server";
+import { workCoverImage } from "../app/db/schema";
 import { nextUpWidget, readingNow } from "../app/lib/dashboard.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { searchLibrary } from "../app/lib/search.server";
@@ -99,4 +101,97 @@ test("the book page loader uses the display rule", async () => {
   const request = new Request(`http://x/works/${id}`, { headers: { Cookie: (await createSessionCookie("pw"))! } });
   const data = await (loader as any)({ request, params: { id: String(id) } });
   expect(data.cover).toBe("https://mine/cover.jpg");
+});
+
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const imageOf = (db: Db, workId: number) =>
+  db.select().from(workCoverImage).where(eq(workCoverImage.workId, workId)).get();
+
+test("setLinkCover saves a link that beats an edition cover", () => {
+  const db = createTestDb();
+  const id = book(db, "Linked");
+  editionCover(db, id, "https://e/1.jpg");
+  setLinkCover(db, id, "https://mine/link.jpg");
+  expect(displayCover(db, id)).toBe("https://mine/link.jpg");
+});
+
+test("set_cover_link refuses a non-http link", () => {
+  const db = createTestDb();
+  const id = book(db, "Refused");
+  for (const bad of ["javascript:alert(1)", "data:image/png;base64,x", "not a url", "ftp://x/y.jpg"]) {
+    expect(() => setLinkCover(db, id, bad)).toThrow(CoverError);
+  }
+  expect(displayCover(db, id)).toBeNull();
+});
+
+test("setUploadCover stores the bytes and points the cover at the route", () => {
+  const db = createTestDb();
+  const id = book(db, "Uploaded");
+  setUploadCover(db, id, jpeg, "image/jpeg", 123);
+  expect(displayCover(db, id)).toBe(`/covers/${id}?v=123`);
+  expect(imageOf(db, id)).toMatchObject({ mime: "image/jpeg", bytes: jpeg });
+});
+
+test("an upload over 2 MB, empty, or of another type is refused", () => {
+  const db = createTestDb();
+  const id = book(db, "Too Big");
+  expect(() => setUploadCover(db, id, Buffer.alloc(2 * 1024 * 1024 + 1), "image/jpeg")).toThrow(CoverError);
+  expect(() => setUploadCover(db, id, Buffer.alloc(0), "image/jpeg")).toThrow(CoverError);
+  expect(() => setUploadCover(db, id, jpeg, "image/svg+xml")).toThrow(CoverError);
+  expect(imageOf(db, id)).toBeUndefined();
+  expect(displayCover(db, id)).toBeNull();
+});
+
+test("clearUserCover falls back to the found cover and leaves a Hardcover cover alone", () => {
+  const db = createTestDb();
+  const mine = book(db, "Clear Mine");
+  editionCover(db, mine, "https://e/found.jpg");
+  setUploadCover(db, mine, jpeg, "image/jpeg", 1);
+  clearUserCover(db, mine);
+  expect(displayCover(db, mine)).toBe("https://e/found.jpg");
+  expect(imageOf(db, mine)).toBeUndefined();
+  const hc = book(db, "Clear Hardcover");
+  ownCover(db, hc, "https://hc/1.jpg", "hardcover");
+  clearUserCover(db, hc);
+  expect(displayCover(db, hc)).toBe("https://hc/1.jpg");
+});
+
+test("merge keeps the kept book's user cover", () => {
+  const db = createTestDb();
+  const kept = book(db, "Kept Cover");
+  const dropped = book(db, "Dropped Cover");
+  setLinkCover(db, kept, "https://mine/kept.jpg");
+  setUploadCover(db, dropped, jpeg, "image/jpeg", 5);
+  mergeWorks(db, kept, dropped);
+  expect(displayCover(db, kept)).toBe("https://mine/kept.jpg");
+  expect(db.select().from(workCoverImage).all()).toEqual([]);
+});
+
+test("merge moves the dropped book's upload when the kept book has no user cover", () => {
+  const db = createTestDb();
+  const kept = book(db, "Kept Plain");
+  const dropped = book(db, "Dropped Upload");
+  ownCover(db, kept, "https://hc/kept.jpg", "hardcover");
+  setUploadCover(db, dropped, jpeg, "image/jpeg", 7);
+  mergeWorks(db, kept, dropped);
+  expect(displayCover(db, kept)).toMatch(new RegExp(`^/covers/${kept}\\?v=\\d+$`));
+  expect(imageOf(db, kept)).toMatchObject({ mime: "image/jpeg", bytes: jpeg });
+  expect(imageOf(db, dropped)).toBeUndefined();
+});
+
+test("merge fills a kept book with no cover from the dropped book's Hardcover cover", () => {
+  const db = createTestDb();
+  const kept = book(db, "Kept Bare");
+  const dropped = book(db, "Dropped Hardcover");
+  ownCover(db, dropped, "https://hc/dropped.jpg", "hardcover");
+  mergeWorks(db, kept, dropped);
+  expect(displayCover(db, kept)).toBe("https://hc/dropped.jpg");
+});
+
+test("deleting a work deletes its uploaded cover", () => {
+  const db = createTestDb();
+  const id = book(db, "Deleted Upload");
+  setUploadCover(db, id, jpeg, "image/jpeg", 9);
+  deleteWork(db, id);
+  expect(imageOf(db, id)).toBeUndefined();
 });

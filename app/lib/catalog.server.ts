@@ -2,8 +2,9 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import {
   collectionContent, consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
-  series, seriesWork, work, workCreator,
+  series, seriesWork, work, workCoverImage, workCreator,
 } from "../db/schema";
+import { mergeCovers } from "./covers.server";
 import type { WorkCandidate } from "../providers/types";
 import type { LibraryStatus } from "./import.server";
 import { combineEntries } from "./merge-entries";
@@ -207,6 +208,7 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     }
     // Undoing a merge does not move typed stories back.
     db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
+    mergeCovers(db, targetId, sourceId);
 
     db.delete(work).where(eq(work.id, sourceId)).run();
   });
@@ -234,6 +236,7 @@ export function deleteWork(db: Db, workId: number): void {
     db.delete(externalId).where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).run();
     db.delete(libraryEntry).where(eq(libraryEntry.workId, workId)).run();
     db.update(importItem).set({ workId: null }).where(eq(importItem.workId, workId)).run();
+    db.delete(workCoverImage).where(eq(workCoverImage.workId, workId)).run();
     db.delete(work).where(eq(work.id, workId)).run();
   });
 }

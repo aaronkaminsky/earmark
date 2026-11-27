@@ -15,7 +15,7 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
-import { displayCover } from "../lib/covers.server";
+import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
@@ -67,6 +67,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export async function action({ request, params }: Route.ActionArgs) {
   await requireAuth(request);
+  // Only a cover upload is ever large; refuse an oversized body before buffering it.
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_COVER_BYTES + 64 * 1024) {
+    return data({ error: "That image is too large (2 MB at most)." }, { status: 413 });
+  }
   const form = await request.formData();
   const intent = String(form.get("intent"));
 
@@ -212,10 +216,27 @@ export async function action({ request, params }: Route.ActionArgs) {
     return { ok: true as const };
   }
 
+  if (intent === "set_cover_link" || intent === "set_cover_upload" || intent === "remove_cover") {
+    const db = getDb();
+    try {
+      if (intent === "set_cover_link") setLinkCover(db, id, String(form.get("url") ?? ""));
+      else if (intent === "remove_cover") clearUserCover(db, id);
+      else {
+        const image = form.get("image");
+        if (!(image instanceof File)) return data({ error: "Choose an image first." }, { status: 400 });
+        setUploadCover(db, id, Buffer.from(await image.arrayBuffer()), image.type);
+      }
+    } catch (e) {
+      if (e instanceof CoverError) return data({ error: e.message }, { status: 400 });
+      throw e;
+    }
+    return { ok: true as const };
+  }
+
   throw new Response("bad intent", { status: 400 });
 }
 
-const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes"]);
+const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover"]);
 
 /**
  * The auto-saving fields post through fetchers. A dropped connection or a server error there

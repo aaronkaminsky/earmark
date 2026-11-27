@@ -14,9 +14,11 @@ export const work = sqliteTable("work", {
   description: text("description"),
   subjects: text("subjects").notNull().default("[]"),
   treatAsCollection: integer("treat_as_collection", { mode: "boolean" }).notNull().default(false),
-  /** The book's own cover: the user's (upload or link) or Hardcover's. See app/lib/covers.server.ts. */
+  /** The user's own cover (upload or link). See app/lib/covers.server.ts. */
   coverUrl: text("cover_url"),
-  coverSource: text("cover_source", { enum: ["upload", "link", "hardcover"] }),
+  coverSource: text("cover_source", { enum: ["upload", "link"] }),
+  /** Hardcover's cover, kept apart so removing the user's cover can fall back to it. */
+  hardcoverCoverUrl: text("hardcover_cover_url"),
   ...timestamps,
 });
 

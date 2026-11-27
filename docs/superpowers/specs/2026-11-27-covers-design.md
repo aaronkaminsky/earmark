@@ -78,7 +78,7 @@ Books go without a cover in two ways:
 ## Design
 
 - **Data:**
-  - `work` gains `cover_url` (text, nullable) and `cover_source` (`'upload' | 'link' | 'hardcover'`, nullable).
+  - `work` gains `cover_url` and `cover_source` (`'upload' | 'link'`, nullable) for the user's cover, and `hardcover_cover_url` for Hardcover's, in its own slot so removing the user's cover falls back to it (changed after the final review).
   - A new `work_cover_image` table holds upload bytes: `work_id` (primary key, references work), `mime`, `bytes` (blob), `created_at`.
   - For an upload, `cover_url` is the app's own route, e.g. `/covers/<workId>?v=<n>`, with a version so browsers refetch after a change.
 - **One display rule,** in one SQL expression or helper used by every query that shows a cover today (`readingNow`, `nextUpWidget`, `seriesProgress`, search, the book page, the library table):

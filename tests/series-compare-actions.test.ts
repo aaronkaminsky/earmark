@@ -648,15 +648,16 @@ test("adding from Hardcover saves the cover", async () => {
   const id = seed(db);
   const workId = await addSeriesMember(db, coveredSource, id, "HB2", "want_to_read");
   const w = db.select().from(work).where(eq(work.id, workId)).get()!;
-  expect([w.coverUrl, w.coverSource]).toEqual(["https://hc/HB2.jpg", "hardcover"]);
+  expect([w.hardcoverCoverUrl, w.coverUrl, w.coverSource]).toEqual(["https://hc/HB2.jpg", null, null]);
 });
 
 test("adding from Hardcover never replaces an existing cover", async () => {
   const db = createTestDb();
   const id = seed(db);
   const existing = ownedElsewhere(db, "Act Two", "read");
-  db.update(work).set({ coverUrl: "https://mine.jpg", coverSource: "link" }).where(eq(work.id, existing)).run();
+  db.update(work).set({ coverUrl: "https://mine.jpg", coverSource: "link", hardcoverCoverUrl: "https://hc/earlier.jpg" })
+    .where(eq(work.id, existing)).run();
   expect(await addSeriesMember(db, coveredSource, id, "HB2", "want_to_read")).toBe(existing);
   const w = db.select().from(work).where(eq(work.id, existing)).get()!;
-  expect([w.coverUrl, w.coverSource]).toEqual(["https://mine.jpg", "link"]);
+  expect([w.coverUrl, w.coverSource, w.hardcoverCoverUrl]).toEqual(["https://mine.jpg", "link", "https://hc/earlier.jpg"]);
 });

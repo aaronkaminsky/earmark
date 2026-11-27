@@ -149,7 +149,7 @@ test("Remove my cover shows only for a user cover", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { work } = await import("../app/db/schema");
   const { eq } = await import("drizzle-orm");
-  getDb().update(work).set({ coverUrl: "https://hc/x.jpg", coverSource: "hardcover" }).where(eq(work.id, hc)).run();
+  getDb().update(work).set({ hardcoverCoverUrl: "https://hc/x.jpg" }).where(eq(work.id, hc)).run();
   expect(await render(hc)).not.toContain("Remove my cover");
   const mine = await makeWork();
   await act(mine, { intent: "set_cover_link", url: "https://mine/x.jpg" });

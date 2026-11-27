@@ -138,11 +138,12 @@ function addMemberNow(db: Db, s: NonNullable<ReturnType<typeof matchedSeries>>, 
   // the identity link either way.
   const { workId, created } = ingestCandidate(db, candidate);
   db.insert(seriesWork).values({ seriesId: s.id, workId, position: member.position }).onConflictDoNothing().run();
-  // Hardcover's list has no ISBN, so this is the only cover the book may ever get. Never over a
-  // cover already set (the user's, or an earlier Hardcover one); edition covers outrank it on display.
+  // Hardcover's list has no ISBN, so this may be the only cover the book ever gets. Kept in its own
+  // slot (never over an earlier one), so it outlives a user cover being set and removed; user and
+  // edition covers outrank it on display.
   if (member.coverUrl) {
-    db.update(work).set({ coverUrl: member.coverUrl, coverSource: "hardcover" })
-      .where(and(eq(work.id, workId), isNull(work.coverUrl))).run();
+    db.update(work).set({ hardcoverCoverUrl: member.coverUrl })
+      .where(and(eq(work.id, workId), isNull(work.hardcoverCoverUrl))).run();
   }
   // A work that already exists (found by link or title, e.g. it is also in another series) and
   // already has a library entry is the user's record: never overwrite its status or add a read event.

@@ -25,7 +25,11 @@ const book = (db: Db, title: string, extra: Record<string, unknown> = {}) =>
 const editionCover = (db: Db, workId: number, url: string) =>
   db.insert(edition).values({ workId, coverUrl: url }).run();
 const ownCover = (db: Db, workId: number, url: string, source: "upload" | "link" | "hardcover") =>
-  db.update(work).set({ coverUrl: url, coverSource: source }).where(eq(work.id, workId)).run();
+  source === "hardcover" ? hardcoverCover(db, workId, url)
+    : db.update(work).set({ coverUrl: url, coverSource: source }).where(eq(work.id, workId)).run();
+/** Hardcover's cover for a work, set the way adding from Hardcover and the backfill set it. */
+const hardcoverCover = (db: Db, workId: number, url: string) =>
+  db.$client.prepare("UPDATE work SET hardcover_cover_url = ? WHERE id = ?").run(url, workId);
 
 /** A work with an edition cover and a user link over it. */
 function linked(db: Db, title: string, extra: Record<string, unknown> = {}) {
@@ -186,6 +190,31 @@ test("merge fills a kept book with no cover from the dropped book's Hardcover co
   ownCover(db, dropped, "https://hc/dropped.jpg", "hardcover");
   mergeWorks(db, kept, dropped);
   expect(displayCover(db, kept)).toBe("https://hc/dropped.jpg");
+});
+
+test("removing your cover brings back the Hardcover cover it replaced", () => {
+  const db = createTestDb();
+  const id = book(db, "Hardcover Then Mine");
+  hardcoverCover(db, id, "https://hc/orig.jpg");
+  setLinkCover(db, id, "https://mine/try.jpg");
+  expect(displayCover(db, id)).toBe("https://mine/try.jpg");
+  clearUserCover(db, id);
+  expect(displayCover(db, id)).toBe("https://hc/orig.jpg");
+  setUploadCover(db, id, jpeg, "image/jpeg", 3);
+  clearUserCover(db, id);
+  expect(displayCover(db, id)).toBe("https://hc/orig.jpg");
+});
+
+test("merge keeps the kept book's Hardcover cover under a moved user cover", () => {
+  const db = createTestDb();
+  const kept = book(db, "Kept Hardcover");
+  const dropped = book(db, "Dropped Link");
+  hardcoverCover(db, kept, "https://hc/kept.jpg");
+  setLinkCover(db, dropped, "https://mine/dropped.jpg");
+  mergeWorks(db, kept, dropped);
+  expect(displayCover(db, kept)).toBe("https://mine/dropped.jpg");
+  clearUserCover(db, kept);
+  expect(displayCover(db, kept)).toBe("https://hc/kept.jpg");
 });
 
 test("deleting a work deletes its uploaded cover", () => {

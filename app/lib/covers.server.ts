@@ -48,7 +48,8 @@ export function clearUserCover(db: Db, workId: number): void {
 
 /**
  * On merge, before the dropped work is deleted: the kept work's own user cover wins, then the
- * dropped work's (its upload moves over); a Hardcover cover only fills a kept work with none.
+ * dropped work's (its upload moves over). Each Hardcover cover slot is kept, or filled from the
+ * dropped work when empty.
  */
 export function mergeCovers(db: Db, keptId: number, droppedId: number, now = Date.now()): void {
   const [kept] = db.select().from(work).where(eq(work.id, keptId)).all();
@@ -62,21 +63,22 @@ export function mergeCovers(db: Db, keptId: number, droppedId: number, now = Dat
     } else {
       db.update(work).set({ coverUrl: dropped.coverUrl, coverSource: "link" }).where(eq(work.id, keptId)).run();
     }
-  } else if (kept.coverUrl == null && dropped.coverSource === "hardcover") {
-    db.update(work).set({ coverUrl: dropped.coverUrl, coverSource: "hardcover" }).where(eq(work.id, keptId)).run();
+  }
+  if (kept.hardcoverCoverUrl == null && dropped.hardcoverCoverUrl != null) {
+    db.update(work).set({ hardcoverCoverUrl: dropped.hardcoverCoverUrl }).where(eq(work.id, keptId)).run();
   }
   db.delete(workCoverImage).where(eq(workCoverImage.workId, droppedId)).run();
 }
 
 /**
  * The cover a work shows, as a SQL expression over the `work` row aliased `w`: the user's own
- * cover (upload or link) first, then the first found edition cover, then a Hardcover cover.
+ * cover (upload or link) first, then the first found edition cover, then Hardcover's cover.
  * Automatic sources never beat a user cover; Hardcover never beats an edition cover.
  */
 export function coverSql(w: string): string {
   return `CASE WHEN ${w}.cover_source IN ('upload','link') THEN ${w}.cover_url
     ELSE COALESCE((SELECT e.cover_url FROM edition e WHERE e.work_id = ${w}.id AND e.cover_url IS NOT NULL
-                   ORDER BY e.id LIMIT 1), ${w}.cover_url) END`;
+                   ORDER BY e.id LIMIT 1), ${w}.hardcover_cover_url) END`;
 }
 
 export function displayCover(db: Db, workId: number): string | null {

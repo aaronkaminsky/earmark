@@ -15,17 +15,18 @@ if (!token) throw new Error("HARDCOVER_API_TOKEN is not set");
 const authorization = /^bearer /i.test(token) ? token : `Bearer ${token}`;
 const db = getDb();
 
-// Linked to Hardcover, no edition cover, and no cover of its own.
+// Linked to Hardcover, no edition cover, and no Hardcover cover yet. A merged work can carry two
+// Hardcover links; its second row then logs "no image" (the first already filled it).
 const rows = db.$client.prepare(
   `SELECT w.id workId, w.title, x.value bookId
    FROM work w JOIN external_id x ON x.entity_type = 'work' AND x.entity_id = w.id AND x.provider = 'hardcover'
-   WHERE w.cover_url IS NULL
+   WHERE w.hardcover_cover_url IS NULL
      AND NOT EXISTS (SELECT 1 FROM edition e WHERE e.work_id = w.id AND e.cover_url IS NOT NULL)
    ORDER BY w.id`,
 ).all() as { workId: number; title: string; bookId: string }[];
 
 const update = db.$client.prepare(
-  `UPDATE work SET cover_url = ?, cover_source = 'hardcover' WHERE id = ? AND cover_url IS NULL`,
+  `UPDATE work SET hardcover_cover_url = ? WHERE id = ? AND hardcover_cover_url IS NULL`,
 );
 const QUERY = `query ($ids: [Int!]) { books(where: { id: { _in: $ids } }) { id image { url } } }`;
 

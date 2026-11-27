@@ -4,6 +4,7 @@ import type { NextUpRow } from "../lib/dashboard.server";
 import { externalLinks } from "../lib/work-page";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { CoverThumb } from "./CoverThumb";
 import { SaveFeedback, type SaveResult } from "./NoteField";
 
 export type UpNextRow = NextUpRow & { newCount: number };
@@ -15,24 +16,28 @@ function UpNextItem({ row }: { row: UpNextRow }) {
   const borrow = externalLinks(row.title, undefined).find((l) => l.label === "Borrow")!.href;
   const pct = row.total ? Math.round((row.read / row.total) * 100) : 0;
   return (
-    <li className="space-y-1.5 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link to={`/series/${row.seriesId}`} className={`font-medium ${LINK}`}>{row.seriesName}</Link>
-        {row.newCount > 0 ? <Badge tone="accent">{row.newCount} new</Badge> : null}
-        <div
-          role="img" aria-label={`${row.read} of ${row.total} read`}
-          className="ml-auto h-1.5 w-24 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800"
-        >
-          <div className="h-full rounded-full bg-gray-500 dark:bg-gray-400" style={{ width: `${pct}%` }} />
+    <li className="flex gap-3 py-3">
+      <CoverThumb coverUrl={row.coverUrl} mediaType="book" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div>
+          {row.workId != null
+            ? <Link to={`/works/${row.workId}`} className={`font-serif font-medium ${LINK}`}>{row.title}</Link>
+            : <span className="font-serif font-medium">{row.title}</span>}
+          {row.groupName ? <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">({row.groupName})</span> : null}
         </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-gray-500 dark:text-gray-400">Next:</span>
-        {row.workId != null
-          ? <Link to={`/works/${row.workId}`} className={`font-serif ${LINK}`}>{row.title}</Link>
-          : <span className="font-serif">{row.title}</span>}
-        {row.groupName ? <span className="text-xs text-gray-500 dark:text-gray-400">({row.groupName})</span> : null}
-        <span className="ml-auto flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+          <Link to={`/series/${row.seriesId}`} className={LINK}>{row.seriesName}</Link>
+          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="tabular-nums">{row.read} of {row.total} read</span>
+          <div
+            role="img" aria-label={`${row.read} of ${row.total} read`}
+            className="h-1.5 w-16 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800"
+          >
+            <div className="h-full rounded-full bg-gray-500 dark:bg-gray-400" style={{ width: `${pct}%` }} />
+          </div>
+          {row.newCount > 0 ? <Badge tone="accent">{row.newCount} new</Badge> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-0.5">
           {row.status === "in_progress" ? (
             <span className="text-sm text-gray-500 dark:text-gray-400">Reading</span>
           ) : row.workId != null ? (
@@ -52,7 +57,7 @@ function UpNextItem({ row }: { row: UpNextRow }) {
             Borrow<ExternalLink className="h-3 w-3" aria-hidden="true" />
           </a>
           <SaveFeedback fetcher={save} />
-        </span>
+        </div>
       </div>
     </li>
   );

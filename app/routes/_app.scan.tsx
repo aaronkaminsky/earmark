@@ -18,9 +18,9 @@ import { getProviders } from "../providers/index.server";
 import { extractBooks, VisionError, type ImageMediaType, type VisionErrorKind } from "../providers/vision.server";
 
 const MODEL_LABELS: Record<VisionModel, string> = {
-  "claude-opus-5": "Opus 5",
-  "claude-sonnet-5": "Sonnet 5",
-  "claude-haiku-4-5": "Haiku 4.5",
+  "claude-opus-5-5": "Opus 5.5",
+  "claude-sonnet-5-5": "Sonnet 5.5",
+  "claude-haiku-5-5": "Haiku 5.5",
 };
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -144,7 +144,7 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(`/scan/${batchId}?status=${status}`);
 }
 
-/** Matches Opus 5's high-resolution ceiling, so stored pixels are what the model saw. */
+/** Matches the models' high-resolution ceiling, so stored pixels are what the model saw. */
 const MAX_EDGE = 2576;
 const JPEG_QUALITY = 0.85;
 

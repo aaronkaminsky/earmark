@@ -6,7 +6,7 @@ export type ExtractedBook = { title: string; authors: string[] };
 export type ImageMediaType = "image/jpeg" | "image/png" | "image/gif" | "image/webp";
 /**
  * `model` is whichever model actually served the response — usually the one
- * requested, but a server-side fallback (Opus 5 only, see extractBooks) can serve
+ * requested, but a server-side fallback (Opus and Sonnet only, see extractBooks) can serve
  * from a different model. When that served model isn't one of ours to price,
  * `model` is undefined and `servedBy` carries its name for the record.
  */
@@ -125,7 +125,7 @@ const FIXTURE_BOOKS: ExtractedBook[] = [
 
 /**
  * Attributes usage to whichever model actually served the response — usually the
- * one requested, but a server-side fallback (Opus 5 only) can serve from a
+ * one requested, but a server-side fallback (Opus and Sonnet only) can serve from a
  * different model. A served model outside our allowlist has no price to attach.
  */
 function usageFrom(res: {
@@ -157,22 +157,12 @@ export async function extractBooks(
 
   const client = new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 1 });
 
-  // Server-side refusal fallback is specified around Opus-tier models, and the
-  // requested model must have the fallback in its allowed_fallback_models. There is
-  // no documented fallback routing for claude-sonnet-5 or claude-haiku-4-5, so these
-  // params are sent only for Opus 5 rather than risk a 400 that would misread as a
-  // generic bad_response.
-  const fallbackParams = opts.model === "claude-opus-5"
-    ? { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const }
-    : {};
-
-  // output_config.effort errors on claude-haiku-4-5 — it's supported on the Opus/Sonnet
-  // 5 tier, not Haiku. `format` is still required for all three models: structured
-  // outputs are supported on Haiku 4.5 too, and the JSON schema is what makes the
-  // response parseable.
-  const effortParams = opts.model === "claude-opus-5" || opts.model === "claude-sonnet-5"
-    ? { effort: "low" as const }
-    : {};
+  // Server-side refusal fallback ("default" routing) is documented for Opus 5.5 and
+  // Sonnet 5.5. Haiku 5.5 has none: "default" does nothing there and a model list is a
+  // 400, which would misread as a generic bad_response, so it is not sent for Haiku.
+  const fallbackParams = opts.model === "claude-haiku-5-5"
+    ? {}
+    : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
 
   let res;
   try {
@@ -180,7 +170,8 @@ export async function extractBooks(
       model: opts.model,
       max_tokens: 4096,
       ...fallbackParams,
-      output_config: { ...effortParams, format: { type: "json_schema", schema: SCHEMA } },
+      // All three models think adaptively and take effort; reading a shelf needs little.
+      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
       system: SYSTEM,
       messages: [{
         role: "user",

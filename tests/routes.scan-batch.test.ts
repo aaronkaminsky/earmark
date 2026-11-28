@@ -164,7 +164,7 @@ test("reports this scan's cost when one was recorded", async () => {
   const { loader } = await import("../app/routes/_app.scan_.$batchId");
 
   recordVisionUsage(
-    getDb(), { model: "claude-sonnet-5", inputTokens: 4784, outputTokens: 900 }, 4, batchId,
+    getDb(), { model: "claude-sonnet-5-5", inputTokens: 4784, outputTokens: 900 }, 4, batchId,
   );
 
   const data: any = await (loader as any)({

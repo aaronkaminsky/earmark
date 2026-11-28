@@ -107,12 +107,12 @@ test("a library next book offers Start and Borrow; a Hardcover-only one offers A
   const library = rowOf(html, 1);
   expect(library).toMatch(/<form[^>]*action="\/works\/5"/);
   expect(library).toMatch(/<button[^>]*value="in_progress"[^>]*>Start<\/button>/);
-  expect(library).toMatch(/<a[^>]*href="https:\/\/sjpl\.bibliocommons\.com[^"]*"[^>]*>Borrow/);
+  expect(library).toMatch(/<a[^>]*href="https:\/\/search\.worldcat\.org\/search\?q=[^"]*"[^>]*>Borrow/);
   const hardcover = rowOf(html, 2);
   expect(hardcover).toContain('name="intent" value="want_series_member"');
   expect(hardcover).toContain('name="bookId" value="HC-1"');
   expect(hardcover).toContain(">Add to want to read</button>");
-  expect(hardcover).toContain("sjpl.bibliocommons.com");
+  expect(hardcover).toContain("search.worldcat.org");
   expect(hardcover).not.toContain(">Start</button>");
 });
 

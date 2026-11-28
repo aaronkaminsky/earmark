@@ -1,4 +1,4 @@
-export const VISION_MODELS = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"] as const;
+export const VISION_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
 export type VisionModel = (typeof VISION_MODELS)[number];
 
 export function isVisionModel(v: string): v is VisionModel {
@@ -6,24 +6,23 @@ export function isVisionModel(v: string): v is VisionModel {
 }
 
 /**
- * List prices in USD per million tokens, as of 2026-08-13.
+ * List prices in USD per million tokens, as of 2026-11-28.
  * https://platform.claude.com/docs/en/pricing
  *
- * Deliberately NOT Claude Sonnet 5's promotional $2/$10, which lapses 2026-08-31:
- * an estimate that reads low the moment a promotion ends is worse than one that
- * reads slightly high throughout.
+ * Haiku 5.5's rate is for prompts of 100K tokens or fewer ($0.50/$2.50 above); a scan
+ * is one image and a short prompt, far below that.
  */
 export const PRICES: Record<VisionModel, { input: number; output: number }> = {
-  "claude-opus-5": { input: 5, output: 25 },
-  "claude-sonnet-5": { input: 3, output: 15 },
-  "claude-haiku-4-5": { input: 1, output: 5 },
+  "claude-opus-5-5": { input: 4, output: 20 },
+  "claude-sonnet-5-5": { input: 2, output: 10 },
+  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
 };
 
-/** Opus 5 and Sonnet 5 accept high-resolution images; Haiku 4.5 is not in that tier. */
+/** All three are in the high-resolution tier (Claude 4.7 and later): 2576px, 4784 tokens. */
 const IMAGE_TOKEN_CAP: Record<VisionModel, number> = {
-  "claude-opus-5": 4784,
-  "claude-sonnet-5": 4784,
-  "claude-haiku-4-5": 1600,
+  "claude-opus-5-5": 4784,
+  "claude-sonnet-5-5": 4784,
+  "claude-haiku-5-5": 4784,
 };
 
 const PIXELS_PER_TOKEN = 750;

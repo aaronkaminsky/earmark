@@ -76,19 +76,19 @@ test("loader offers exactly the three allowlisted models with their prices", asy
   const data: any = await (loader as any)({ request: await authedRequest("http://x/scan") });
 
   expect(data.models.map((m: any) => m.id))
-    .toEqual(["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"]);
+    .toEqual(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
   for (const m of data.models) {
     expect(m.prices).toEqual(PRICES[m.id as keyof typeof PRICES]);
     expect(typeof m.label).toBe("string");
   }
-  expect(data.defaultModel).toBe("claude-opus-5");
+  expect(data.defaultModel).toBe("claude-opus-5-5");
 });
 
 test("loader honours VISION_MODEL as the default", async () => {
-  process.env.VISION_MODEL = "claude-haiku-4-5";
+  process.env.VISION_MODEL = "claude-haiku-5-5";
   const { loader } = await import("../app/routes/_app.scan");
   const data: any = await (loader as any)({ request: await authedRequest("http://x/scan") });
-  expect(data.defaultModel).toBe("claude-haiku-4-5");
+  expect(data.defaultModel).toBe("claude-haiku-5-5");
 });
 
 test("loader reports the running spend", async () => {
@@ -96,7 +96,7 @@ test("loader reports the running spend", async () => {
   const { recordVisionUsage } = await import("../app/lib/scan.server");
   const { loader } = await import("../app/routes/_app.scan");
 
-  recordVisionUsage(getDb(), { model: "claude-haiku-4-5", inputTokens: 1600, outputTokens: 400 }, 2);
+  recordVisionUsage(getDb(), { model: "claude-haiku-5-5", inputTokens: 1600, outputTokens: 400 }, 2);
 
   const data: any = await (loader as any)({ request: await authedRequest("http://x/scan") });
   expect(data.spend.scans).toBe(1);
@@ -120,7 +120,7 @@ function scanForm(over: Record<string, string> = {}) {
   form.set("image", new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], "s.jpg", { type: "image/jpeg" }));
   form.set("width", "2576");
   form.set("height", "1932");
-  form.set("model", "claude-sonnet-5");
+  form.set("model", "claude-sonnet-5-5");
   form.set("status", "read");
   for (const [k, v] of Object.entries(over)) form.set(k, v);
   return form;
@@ -241,7 +241,7 @@ test("zero books creates no batch but still records the spend", async () => {
 
   vision.impl = async () => ({
     books: [],
-    usage: { model: "claude-sonnet-5", inputTokens: 4784, outputTokens: 100 },
+    usage: { model: "claude-sonnet-5-5", inputTokens: 4784, outputTokens: 100 },
   });
 
   const before = getDb().select().from(importBatch).all().length;
@@ -291,7 +291,7 @@ test("a charged failure still records its usage", async () => {
 
   vision.impl = async () => {
     throw new VisionError("truncated", "cut off", {
-      usage: { model: "claude-opus-5", inputTokens: 4784, outputTokens: 4096 },
+      usage: { model: "claude-opus-5-5", inputTokens: 4784, outputTokens: 4096 },
     });
   };
 

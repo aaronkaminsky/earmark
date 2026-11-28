@@ -11,9 +11,9 @@ export type UpNextRow = NextUpRow & { newCount: number };
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
-function UpNextItem({ row }: { row: UpNextRow }) {
+function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
   const save = useFetcher<SaveResult>();
-  const borrow = externalLinks(row.title, undefined).find((l) => l.label === "Borrow")!.href;
+  const borrow = externalLinks(row.title, undefined, borrowUrl).find((l) => l.label === "Borrow")!.href;
   const pct = row.total ? Math.round((row.read / row.total) * 100) : 0;
   return (
     <li className="flex gap-3 py-3">
@@ -64,7 +64,7 @@ function UpNextItem({ row }: { row: UpNextRow }) {
 }
 
 /** Followed series with something next: the first rows, then See all past 5. */
-export function UpNextList({ rows, total }: { rows: UpNextRow[]; total: number }) {
+export function UpNextList({ rows, total, borrowUrl }: { rows: UpNextRow[]; total: number; borrowUrl: string }) {
   if (!rows.length) {
     return (
       <p className="py-3 text-sm text-gray-500 dark:text-gray-400">
@@ -75,7 +75,7 @@ export function UpNextList({ rows, total }: { rows: UpNextRow[]; total: number }
   return (
     <>
       <ul className="divide-y divide-gray-200 dark:divide-gray-800">
-        {rows.map((r) => <UpNextItem key={r.seriesId} row={r} />)}
+        {rows.map((r) => <UpNextItem key={r.seriesId} row={r} borrowUrl={borrowUrl} />)}
       </ul>
       {total > 5 ? (
         <Link to="/series?follow=next" className={`mt-1 inline-block text-sm text-gray-600 dark:text-gray-300 ${LINK}`}>See all {total}</Link>

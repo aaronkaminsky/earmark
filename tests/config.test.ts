@@ -14,6 +14,16 @@ afterEach(() => {
   delete process.env.BACKUP_KEEP_DAILY;
   delete process.env.BACKUP_KEEP_MONTHLY;
   delete process.env.HARDCOVER_API_TOKEN;
+  delete process.env.BORROW_SEARCH_URL;
+});
+
+test("borrowSearchUrl defaults to WorldCat and honours an override, treating empty as unset", async () => {
+  const { borrowSearchUrl } = await import("../app/lib/config.server");
+  expect(borrowSearchUrl()).toBe("https://search.worldcat.org/search?q={query}");
+  process.env.BORROW_SEARCH_URL = "";
+  expect(borrowSearchUrl()).toBe("https://search.worldcat.org/search?q={query}");
+  process.env.BORROW_SEARCH_URL = "https://sjpl.bibliocommons.com/v2/search?query={query}&searchType=keyword";
+  expect(borrowSearchUrl()).toBe("https://sjpl.bibliocommons.com/v2/search?query={query}&searchType=keyword");
 });
 
 test("databasePath defaults to data/app.db", async () => {
@@ -72,18 +82,18 @@ test("anthropicApiKey treats an empty string as unset", async () => {
   expect(anthropicApiKey()).toBeUndefined();
 });
 
-test("defaultVisionModel defaults to Opus 5 and honours a valid override", async () => {
+test("defaultVisionModel defaults to Opus 5.5 and honours a valid override", async () => {
   const { defaultVisionModel } = await import("../app/lib/config.server");
-  expect(defaultVisionModel()).toBe("claude-opus-5");
-  process.env.VISION_MODEL = "claude-sonnet-5";
-  expect(defaultVisionModel()).toBe("claude-sonnet-5");
+  expect(defaultVisionModel()).toBe("claude-opus-5-5");
+  process.env.VISION_MODEL = "claude-sonnet-5-5";
+  expect(defaultVisionModel()).toBe("claude-sonnet-5-5");
 });
 
 test("defaultVisionModel falls back rather than throwing on an unknown model", async () => {
   // Starting the whole app must not fail because of a typo in an optional env var.
   process.env.VISION_MODEL = "claude-3-opus-20240229";
   const { defaultVisionModel } = await import("../app/lib/config.server");
-  expect(defaultVisionModel()).toBe("claude-opus-5");
+  expect(defaultVisionModel()).toBe("claude-opus-5-5");
 });
 
 test("fixtureVision is true only for exactly \"1\"", async () => {

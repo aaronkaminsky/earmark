@@ -78,7 +78,7 @@ export function AppShell({ newReleases }: { newReleases: number }) {
         </div>
       </aside>
       <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95">
-        <span className="font-serif text-base font-semibold text-gray-900 dark:text-gray-50">did-I-read-that</span>
+        <span className="font-serif text-base font-semibold text-gray-900 dark:text-gray-50">Earmark</span>
         <RowMenu label="Menu">
           <Link to="/add" className={MENU_ROW}>
             <Plus className="h-4 w-4" aria-hidden="true" />Add book

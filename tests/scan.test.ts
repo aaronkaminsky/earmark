@@ -60,41 +60,41 @@ test("createBatchFromPhoto refuses an empty extraction", () => {
 
 test("recordVisionUsage stores the price snapshot alongside the tokens", () => {
   const db = createTestDb();
-  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 4784, outputTokens: 1102 }, 14);
+  recordVisionUsage(db, { model: "claude-opus-5-5", inputTokens: 4784, outputTokens: 1102 }, 14);
   const [run] = db.select().from(jobRun).all();
   expect(run.type).toBe("vision_scan");
   expect(run.status).toBe("done");
   expect(JSON.parse(run.summary!)).toEqual({
-    model: "claude-opus-5",
+    model: "claude-opus-5-5",
     inputTokens: 4784,
     outputTokens: 1102,
-    inputPricePerMTok: 5,
-    outputPricePerMTok: 25,
+    inputPricePerMTok: 4,
+    outputPricePerMTok: 20,
     books: 14,
   });
 });
 
 test("totalVisionSpend sums using each run's own recorded prices", () => {
   const db = createTestDb();
-  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
-  recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-haiku-5-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
 
   // Mutate the live price table after recording, so a buggy implementation that priced
   // from PRICES instead of the row's own snapshot would be caught: it would blend in
   // these new rates instead of returning the total at the recorded rates.
-  const originalOpus = PRICES["claude-opus-5"];
-  const originalHaiku = PRICES["claude-haiku-4-5"];
+  const originalOpus = PRICES["claude-opus-5-5"];
+  const originalHaiku = PRICES["claude-haiku-5-5"];
   try {
-    PRICES["claude-opus-5"] = { input: 999, output: 999 };
-    PRICES["claude-haiku-4-5"] = { input: 999, output: 999 };
+    PRICES["claude-opus-5-5"] = { input: 999, output: 999 };
+    PRICES["claude-haiku-5-5"] = { input: 999, output: 999 };
 
     const total = totalVisionSpend(db);
     expect(total.scans).toBe(2);
-    expect(total.usd).toBeCloseTo(6, 10); // $5 at Opus rates + $1 at Haiku rates, unaffected by the mutation
+    expect(total.usd).toBeCloseTo(4.1, 10); // $4 at Opus rates + $0.10 at Haiku rates, unaffected by the mutation
     expect(total.since).not.toBeNull();
   } finally {
-    PRICES["claude-opus-5"] = originalOpus;
-    PRICES["claude-haiku-4-5"] = originalHaiku;
+    PRICES["claude-opus-5-5"] = originalOpus;
+    PRICES["claude-haiku-5-5"] = originalHaiku;
   }
 });
 
@@ -112,36 +112,36 @@ test("recordVisionUsage stores an off-allowlist served model honestly, with no p
 
 test("totalVisionSpend skips a run served by an off-allowlist model without corrupting the total", () => {
   const db = createTestDb();
-  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
   // A server-side fallback that landed on a model outside PRICES: recordVisionUsage stores
   // it with model set from servedBy and no price fields, so this exercises the same
   // structural-incompleteness guard as the "{}" case above, via the real recording path.
   recordVisionUsage(db, { servedBy: "claude-opus-4-1", inputTokens: 1_000_000, outputTokens: 1_000_000 }, 1);
-  recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-haiku-5-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
 
   const total = totalVisionSpend(db);
   expect(total.scans).toBe(2); // the off-allowlist run is skipped, not counted
   expect(Number.isFinite(total.usd)).toBe(true);
-  expect(total.usd).toBeCloseTo(6, 10); // $5 at Opus rates + $1 at Haiku rates only
+  expect(total.usd).toBeCloseTo(4.1, 10); // $4 at Opus rates + $0.10 at Haiku rates only
 });
 
 test("totalVisionSpend ignores an unparseable summary rather than throwing", () => {
   const db = createTestDb();
-  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
   db.insert(jobRun).values({ type: "vision_scan", status: "done", summary: "{not json" }).run();
   const total = totalVisionSpend(db);
   expect(total.scans).toBe(1);
-  expect(total.usd).toBeCloseTo(5, 10);
+  expect(total.usd).toBeCloseTo(4, 10);
 });
 
 test("totalVisionSpend ignores a structurally incomplete summary rather than emitting NaN", () => {
   const db = createTestDb();
-  recordVisionUsage(db, { model: "claude-opus-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
+  recordVisionUsage(db, { model: "claude-opus-5-5", inputTokens: 1_000_000, outputTokens: 0 }, 1);
   db.insert(jobRun).values({ type: "vision_scan", status: "done", summary: "{}" }).run();
   const total = totalVisionSpend(db);
   expect(total.scans).toBe(1);
   expect(Number.isFinite(total.usd)).toBe(true);
-  expect(total.usd).toBeCloseTo(5, 10);
+  expect(total.usd).toBeCloseTo(4, 10);
 });
 
 test("totalVisionSpend is zero on a fresh database", () => {
@@ -346,12 +346,12 @@ test("scanCost prices the run recorded against a batch", async () => {
   );
   recordVisionUsage(
     db,
-    { model: "claude-sonnet-5", inputTokens: 4784, outputTokens: 900 },
+    { model: "claude-sonnet-5-5", inputTokens: 4784, outputTokens: 900 },
     1,
     batchId,
   );
 
-  const prices = PRICES["claude-sonnet-5"];
+  const prices = PRICES["claude-sonnet-5-5"];
   const expected = (4784 / 1e6) * prices.input + (900 / 1e6) * prices.output;
   expect(scanCost(db, batchId)).toBeCloseTo(expected, 10);
   expect(totalVisionSpend(db).usd).toBeCloseTo(expected, 10);
@@ -367,7 +367,7 @@ test("scanCost is null for a batch with no recorded run", async () => {
 
 test("a scan recorded without a batch still counts toward the total", async () => {
   const db = createTestDb();
-  recordVisionUsage(db, { model: "claude-haiku-4-5", inputTokens: 1600, outputTokens: 400 }, 0);
+  recordVisionUsage(db, { model: "claude-haiku-5-5", inputTokens: 1600, outputTokens: 400 }, 0);
   expect(totalVisionSpend(db).scans).toBe(1);
   expect(scanCost(db, 999)).toBeNull();
 });

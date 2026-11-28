@@ -27,13 +27,18 @@ export function anthropicApiKey(): string | undefined {
   return process.env.ANTHROPIC_API_KEY || undefined;
 }
 
+/** The "Borrow" link's catalogue search; `{query}` is replaced by the encoded title and author. */
+export function borrowSearchUrl(): string {
+  return process.env.BORROW_SEARCH_URL || "https://search.worldcat.org/search?q={query}";
+}
+
 /**
  * Falls back rather than throwing on an unrecognised value: a typo in an optional
  * env var must not stop the whole app from starting.
  */
 export function defaultVisionModel(): VisionModel {
   const v = process.env.VISION_MODEL;
-  return v && isVisionModel(v) ? v : "claude-opus-5";
+  return v && isVisionModel(v) ? v : "claude-opus-5-5";
 }
 
 export function fixtureVision(): boolean {

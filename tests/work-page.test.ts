@@ -21,13 +21,12 @@ test("joinNames uses & before the last name", () => {
 });
 
 test("externalLinks builds the four searches with encoded queries", () => {
-  const links = externalLinks("Shadowed Souls", "Jim Butcher");
+  const borrow = "https://lib.example/search?query={query}&searchType=keyword";
+  const links = externalLinks("Shadowed Souls", "Jim Butcher", borrow);
   expect(links.map((l) => l.label)).toEqual(["Wikipedia", "Goodreads", "Borrow", "Buy"]);
   expect(links[0].href).toBe("https://en.wikipedia.org/w/index.php?search=Shadowed%20Souls");
-  expect(links[2].href).toBe(
-    "https://sjpl.bibliocommons.com/v2/search?query=Shadowed%20Souls%20Jim%20Butcher&searchType=keyword",
-  );
-  expect(externalLinks("Shadowed Souls", undefined)[1].href.endsWith("q=Shadowed%20Souls")).toBe(true);
+  expect(links[2].href).toBe("https://lib.example/search?query=Shadowed%20Souls%20Jim%20Butcher&searchType=keyword");
+  expect(externalLinks("Shadowed Souls", undefined, borrow)[1].href.endsWith("q=Shadowed%20Souls")).toBe(true);
 });
 
 test("STATUS_BUTTONS lists the four chooseable statuses", () => {

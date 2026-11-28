@@ -20,6 +20,7 @@ import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
+import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
 import { creditGroups, externalLinks } from "../lib/work-page";
@@ -63,6 +64,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     mergeQ,
     mergeResults,
     mergePreview: preview,
+    borrowUrl: borrowSearchUrl(),
   };
 }
 
@@ -259,7 +261,7 @@ const GAP = "rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 export default function WorkPage() {
-  const { w, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview } = useLoaderData<typeof loader>();
+  const { w, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
@@ -328,7 +330,7 @@ export default function WorkPage() {
           </p>
           <YourCopy key={w.id} entry={entry} />
           <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
-            {externalLinks(w.title, creators[0]?.name).map((l) => (
+            {externalLinks(w.title, creators[0]?.name, borrowUrl).map((l) => (
               <a key={l.label} href={l.href} target="_blank" rel="noreferrer" className={cn("inline-flex items-center gap-1 text-gray-600 dark:text-gray-400", LINK)}>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />{l.label}
               </a>

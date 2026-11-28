@@ -37,13 +37,13 @@ export function joinNames(names: string[]): string {
 
 export type ExternalLink = { label: "Wikipedia" | "Goodreads" | "Borrow" | "Buy"; href: string };
 
-export function externalLinks(title: string, firstCreator: string | undefined): ExternalLink[] {
+export function externalLinks(title: string, firstCreator: string | undefined, borrowUrl: string): ExternalLink[] {
   // Title plus one creator: enough to disambiguate a catalogue search without over-constraining it.
   const q = encodeURIComponent([title, firstCreator].filter(Boolean).join(" "));
   return [
     { label: "Wikipedia", href: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(title)}` },
     { label: "Goodreads", href: `https://www.goodreads.com/search?q=${q}` },
-    { label: "Borrow", href: `https://sjpl.bibliocommons.com/v2/search?query=${q}&searchType=keyword` },
+    { label: "Borrow", href: borrowUrl.replaceAll("{query}", q) },
     { label: "Buy", href: `https://www.google.com/search?tbm=bks&q=${q}` },
   ];
 }

@@ -12,6 +12,7 @@ FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 ENV DATABASE_PATH=/data/app.db
+ENV SCANS_DIR=/data/scans
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
 COPY --from=build /app/drizzle ./drizzle

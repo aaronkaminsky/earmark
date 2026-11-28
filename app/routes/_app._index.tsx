@@ -10,6 +10,7 @@ import { UpNextList } from "../components/UpNextList";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { backupHealth } from "../lib/backup.server";
+import { borrowSearchUrl } from "../lib/config.server";
 import { nextUpWidget, readingNow, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
 import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
@@ -37,6 +38,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     releaseCheck: releaseCheckState(db),
     reading: readingNow(db),
     recent: recentlyChanged(db),
+    borrowUrl: borrowSearchUrl(),
   };
 }
 
@@ -90,7 +92,7 @@ function Section({ id, title, action, children }: { id?: string; title: string; 
 }
 
 export default function Now() {
-  const { backup, releaseCheck, reading, upNext, recent } = useLoaderData<typeof loader>();
+  const { backup, releaseCheck, reading, upNext, recent, borrowUrl } = useLoaderData<typeof loader>();
   const location = useLocation();
   return (
     <div className="max-w-3xl">
@@ -103,7 +105,7 @@ export default function Now() {
       </Section>
 
       <Section id="up-next" title="Up next">
-        <UpNextList rows={upNext.rows} total={upNext.total} />
+        <UpNextList rows={upNext.rows} total={upNext.total} borrowUrl={borrowUrl} />
       </Section>
 
       <Section title="Recently changed">

@@ -15,13 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t did-i-read-that .
+      - run: docker build -t earmark .
       - name: Smoke test
         run: |
           docker run -d --name app -p 3000:3000 \
             -e APP_PASSWORD_HASH='$2b$10$4bzztOsIJkNx27DnGQhukuPgCrQVY9cqXX2xu57zQyeDIxTH2N5GC' \
             -e SESSION_SECRET=ci-smoke-secret \
-            did-i-read-that
+            earmark
           for i in $(seq 1 20); do
             curl -sfo /dev/null http://localhost:3000/login && break
             sleep 2

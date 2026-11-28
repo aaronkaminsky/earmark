@@ -1,4 +1,4 @@
-# Did I Read That Already?
+# Earmark
 
 A single-user reading-history tracker: import your library's borrowing
 history, let it resolve items against OpenLibrary/Google Books, and search

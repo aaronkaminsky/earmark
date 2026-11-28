@@ -39,7 +39,7 @@ export class ProviderAuthError extends ProviderUnavailableError {
 }
 
 const AUTH_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-const USER_AGENT = "did-I-read-that (personal tracker)";
+const USER_AGENT = "Earmark (+https://github.com/aaronkaminsky/earmark)";
 
 type RequestOpts = {
   ttlSeconds?: number;

@@ -33,7 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **UX/UI refresh, slices 4–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–3 are done (see Done below).
+- **UX/UI refresh, slices 5–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 are done (see Done below).
   - **Slice 5, Library and Series cleanup:** Library loses the widgets above its table; Series absorbs Follows, gains new-release badges, and gets a restyled header and menu. This should also settle two items raised from using the app:
     - On the library page, search is awkward: typing changes the results below the dashboard boxes, which are sometimes off screen, so it looks like nothing happened.
     - On the series page, edit controls have the same visual weight as the information (the book page half of this was fixed by slice 2).

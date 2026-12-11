@@ -29,7 +29,8 @@ async function badgeCount(link: ReturnType<Page["locator"]>): Promise<number> {
 }
 
 test.describe("desktop", () => {
-  test.use({ viewport: { width: 1280, height: 800 } });
+  // Short viewport so the page must scroll to reach the item, whatever other specs left in the DB.
+  test.use({ viewport: { width: 1280, height: 300 } });
 
   test("the sidebar count leads to Tidy up and Ignore keeps the list open", async ({ page }) => {
     await login(page);
@@ -50,6 +51,7 @@ test.describe("desktop", () => {
     await expect(item).toBeVisible();
     await item.scrollIntoViewIfNeeded();
     const scrollBefore = await page.evaluate(() => window.scrollY);
+    expect(scrollBefore).toBeGreaterThan(100);
 
     await item.getByRole("button", { name: "Ignore" }).click();
 

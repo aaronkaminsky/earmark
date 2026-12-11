@@ -99,8 +99,13 @@ export async function backupDatabase(opts: {
   try {
     try {
       mkdirSync(opts.destDir, { recursive: true });
-      await source.backup(partial);
+      // One read transaction around both, so the counts and the copy come from the same
+      // snapshot even while the app writes. The counts run first because a deferred BEGIN
+      // only fixes its snapshot at the first read.
+      source.exec("BEGIN");
       counts = countRows(source);
+      await source.backup(partial);
+      source.exec("COMMIT");
     } finally {
       source.close();
     }

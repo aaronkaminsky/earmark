@@ -1,7 +1,9 @@
 import Database from "better-sqlite3";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { backupDatabase, selectKeep, snapshotName, verifySnapshot } from "../app/lib/backup.server";
 
@@ -94,6 +96,59 @@ test("the snapshot includes writes still in the WAL and is one self-contained fi
   handles.push(snap);
   expect(snap.pragma("journal_mode", { simple: true })).toBe("delete");
   expect((snap.prepare("SELECT COUNT(*) AS n FROM work").get() as { n: number }).n).toBe(50);
+});
+
+/**
+ * Inserts into `work` from a second thread, as fast as it can, until stopped. A thread rather
+ * than a timer: backupDatabase's backup-then-count runs without yielding to this event loop, so
+ * only a writer outside it can land a commit between the two.
+ */
+async function startWriter(path: string): Promise<() => Promise<void>> {
+  const stop = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(
+    `const { workerData, parentPort } = require("node:worker_threads");
+     const Database = require(workerData.driver);
+     const db = new Database(workerData.path);
+     db.pragma("busy_timeout = 5000");
+     const insert = db.prepare("INSERT INTO work DEFAULT VALUES");
+     insert.run();
+     parentPort.postMessage("ready");
+     while (Atomics.load(workerData.stop, 0) === 0) insert.run();
+     db.close();`,
+    { eval: true, workerData: { path, stop, driver: createRequire(import.meta.url).resolve("better-sqlite3") } },
+  );
+  await new Promise((resolve, reject) => {
+    worker.once("message", resolve);
+    worker.once("error", reject);
+  });
+  return async () => {
+    Atomics.store(stop, 0, 1);
+    await new Promise((resolve) => worker.once("exit", resolve));
+  };
+}
+
+test("a write landing during the backup does not fail verification", async () => {
+  const src = walSource(50);
+  // About 500 pages, so each backup takes several of better-sqlite3's 100-page steps with the
+  // writer committing between them, as it would against the real library.
+  const pad = handles[0];
+  pad.exec("CREATE TABLE padding (b BLOB)");
+  const insertPad = pad.prepare("INSERT INTO padding VALUES (zeroblob(4000))");
+  for (let i = 0; i < 500; i++) insertPad.run();
+  const dest = join(dir, "backups");
+  const stopWriter = await startWriter(src);
+  const failures: string[] = [];
+  try {
+    for (let i = 0; i < 20; i++) {
+      await backupDatabase({ dbPath: src, destDir: dest, retention, now: new Date(2026, 9, 19, 3, 0, i) }).catch(
+        (error: Error) => failures.push(error.message),
+      );
+    }
+  } finally {
+    await stopWriter();
+  }
+
+  expect(failures).toEqual([]);
 });
 
 test("pruning deletes exactly what selectKeep excludes and leaves other files alone", async () => {

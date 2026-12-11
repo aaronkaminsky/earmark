@@ -234,3 +234,19 @@ test("empty sections still render with Nothing here.", async () => {
   }
   expect(html.match(/Nothing here\./g)!.length).toBeGreaterThanOrEqual(3);
 });
+
+test.each([
+  { name: "with releases", over: {} },
+  { name: "empty", over: { releases: { groups: [] } } },
+])("summaries hold only the heading, and the release controls sit in the body ($name)", async ({ over }) => {
+  const html = await render(over);
+  const summaries = [...html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)].map((m) => m[1]);
+  const releaseSummary = summaries.find((s) => s.includes("New releases"));
+  expect(releaseSummary).toBeDefined();
+  for (const s of summaries) {
+    expect(s).not.toMatch(/<form|<a |<details|<button/);
+  }
+  const body = html.slice(html.indexOf("New releases"), html.indexOf("Suggested follows"));
+  expect(body).toContain('name="intent" value="check"');
+  expect(body).toContain('href="/releases"');
+});

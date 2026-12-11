@@ -64,9 +64,11 @@ function Section({ title, count, aside, children }: {
         <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
           {title} <Badge tone="accent">{count}</Badge>
         </h2>
-        {aside}
       </summary>
-      <div className="mt-3">{count === 0 ? <Nothing /> : children}</div>
+      <div className="mt-3">
+        {aside}
+        {count === 0 ? <Nothing /> : children}
+      </div>
     </details>
   );
 }
@@ -133,10 +135,10 @@ export default function Tidy() {
         title="New releases"
         count={releaseCount}
         aside={
-          <span className="ml-auto flex flex-wrap items-center gap-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <ReleaseCheckControl state={checkState} />
             <Link to="/releases" className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400">Full view</Link>
-          </span>
+          </div>
         }
       >
         <ReleasesInbox groups={releases.groups} />

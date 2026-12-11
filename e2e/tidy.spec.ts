@@ -16,8 +16,10 @@ async function seed(page: Page) {
   await page.fill('textarea[name="jsonl"]', jsonl);
   await page.click("text=Stage import");
   await page.waitForURL(/\/import\/\d+/);
+  const batchId = page.url().match(/\/import\/(\d+)/)![1];
   await page.goBack();
-  await page.click("text=Process");
+  await page.locator("tr", { has: page.locator(`a[href="/import/${batchId}"]`) })
+    .getByRole("button", { name: "Process" }).click();
   await page.waitForURL(/\/import\/\d+/);
 }
 

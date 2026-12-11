@@ -70,7 +70,7 @@ export function ReleaseCheckControl({ state }: { state: ReleaseCheckState }) {
   const starting = navigation.state !== "idle" && navigation.formData?.get("intent") === "check";
   return (
     <div className="flex flex-col items-end gap-1">
-      <Form method="post" className="flex items-center gap-2">
+      <Form method="post" preventScrollReset className="flex items-center gap-2">
         <input type="hidden" name="intent" value="check" />
         {state.kind === "running" ? (
           <Button type="button" variant="secondary" disabled aria-live="polite">{progressText(state)}</Button>

@@ -115,7 +115,7 @@ export default function Tidy() {
               {g.works.map((w) => (
                 <div key={w.id} className="flex items-center justify-between gap-2">
                   <Link to={`/works/${w.id}`} className={LINK}>{w.title}</Link>
-                  <Form method="post">
+                  <Form method="post" preventScrollReset>
                     <input type="hidden" name="intent" value="merge_duplicate_work" />
                     <input type="hidden" name="targetId" value={w.id} />
                     <input
@@ -152,7 +152,7 @@ export default function Tidy() {
                 <Link to={`/series/${s.seriesId}`} className={`font-medium ${LINK}`}>{s.name}</Link>
                 {" "}<span className="text-gray-500 dark:text-gray-400">({s.readCount} read)</span>
               </div>
-              <Form method="post" className="flex gap-1">
+              <Form method="post" preventScrollReset className="flex gap-1">
                 <input type="hidden" name="seriesId" value={s.seriesId} />
                 <Button name="intent" value="follow" type="submit" variant="secondary" size="sm">Follow</Button>
                 <Button name="intent" value="dismiss" type="submit" variant="secondary" size="sm">Dismiss</Button>

@@ -109,7 +109,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
-- 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav.
+- 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).
 - 2026-11-27 — **Covers:** Change cover (upload or link) and Remove my cover on the book page; Hardcover covers carried into Up next and Hardcover-added books, with a one-off backfill (PR #84, #85). `docs/superpowers/specs/2026-11-27-covers-design.md`
 - 2026-11-27 — **Now polish, phase 1:** Up next rows lead with the next book's cover; Recently changed says what changed, from `library_entry_change` triggers (PR #83). `docs/superpowers/specs/2026-11-27-now-polish-design.md`
 - 2026-11-22 — **UI refresh slice 3, Now:** `/` is the Now page, library moved to `/library`; resolves the "recent activity widget" idea (PR #82).

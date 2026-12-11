@@ -11,8 +11,8 @@ const IDLE = "text-gray-600 hover:bg-gray-200/60 hover:text-gray-900 dark:text-g
 const ACTIVE = "bg-white font-semibold text-gray-900 ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-50 dark:ring-gray-700";
 const MENU_ROW = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800";
 
-function ReleasesBadge({ item, count }: { item: NavItem; count: number }) {
-  return item.badge === "releases" && count > 0 ? <Badge tone="accent" className="ml-auto">{count}</Badge> : null;
+function TidyBadge({ item, count }: { item: NavItem; count: number }) {
+  return item.badge === "tidy" && count > 0 ? <Badge tone="accent" className="ml-auto">{count}</Badge> : null;
 }
 
 /** Scan/Import links, then the Export download and the Log out form. Shared by the sidebar More menu and the phone menu. */
@@ -36,7 +36,7 @@ export function MenuRows({ items }: { items: readonly NavItem[] }) {
   );
 }
 
-export function AppShell({ newReleases }: { newReleases: number }) {
+export function AppShell({ tidyCount }: { tidyCount: number }) {
   const navigate = useNavigate();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -63,7 +63,7 @@ export function AppShell({ newReleases }: { newReleases: number }) {
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cn(ITEM, isActive ? ACTIVE : IDLE)}>
               <item.icon className="h-4 w-4" aria-hidden="true" />
               {item.label}
-              <ReleasesBadge item={item} count={newReleases} />
+              <TidyBadge item={item} count={tidyCount} />
             </NavLink>
           ))}
         </nav>
@@ -103,8 +103,8 @@ export function AppShell({ newReleases }: { newReleases: number }) {
           >
             <item.icon className="h-5 w-5" aria-hidden="true" />
             {item.label}
-            {item.badge === "releases" && newReleases > 0 ? (
-              <Badge tone="accent" className="absolute right-[18%] top-1 px-1.5 py-0 text-[10px]">{newReleases}</Badge>
+            {item.badge === "tidy" && tidyCount > 0 ? (
+              <Badge tone="accent" className="absolute right-[18%] top-1 px-1.5 py-0 text-[10px]">{tidyCount}</Badge>
             ) : null}
           </NavLink>
         ))}

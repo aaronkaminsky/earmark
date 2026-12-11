@@ -89,7 +89,7 @@ export function ReleaseCheckControl({ state }: { state: ReleaseCheckState }) {
 }
 
 /** The dashboard's one-line version: shown only while a check runs or when the last one had
- *  failures, linking to /releases for the details. */
+ *  failures, linking to /tidy for the details. */
 export function ReleaseCheckNotice({ state }: { state: ReleaseCheckState }) {
   useRefreshWhileChecking(state);
   let text: string | null = null;
@@ -105,7 +105,7 @@ export function ReleaseCheckNotice({ state }: { state: ReleaseCheckState }) {
     <p aria-live="polite" className="mb-4 text-sm text-gray-600 dark:text-gray-400">
       {text}{" "}
       {state.kind === "idle" ? (
-        <Link to="/releases" className="font-medium text-orange-600 hover:underline dark:text-orange-400">Details</Link>
+        <Link to="/tidy" className="font-medium text-orange-600 hover:underline dark:text-orange-400">Details</Link>
       ) : null}
     </p>
   );

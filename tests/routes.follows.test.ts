@@ -54,10 +54,10 @@ test("follows loader lists follows; status action updates them", async () => {
   expect(caught.status).toBe(400);
 });
 
-test("app layout loader exposes new-release count", async () => {
+test("app layout loader exposes the Tidy up count", async () => {
   const { loader } = await import("../app/routes/_app");
   const data = await (loader as any)({ request: await authedRequest("http://x/") });
-  expect(typeof data.newReleases).toBe("number");
+  expect(typeof data.tidyCount).toBe("number");
 });
 
 test("the follows page lists creator follows alongside series follows", async () => {

@@ -1,6 +1,5 @@
-import { eq } from "drizzle-orm";
 import { Search } from "lucide-react";
-import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { Form, Link, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.library";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -13,10 +12,10 @@ import { Select } from "../components/Select";
 import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
-import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { findDuplicateWorkGroups, mergeWorks } from "../lib/catalog.server";
-import { setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../lib/follows.server";
+import { findDuplicateWorkGroups } from "../lib/catalog.server";
+import { handleCleanupAction } from "../lib/cleanup-actions.server";
+import { suggestedFollows } from "../lib/follows.server";
 import { lastReleaseCheckAt, latestNewReleases, newReleaseCount } from "../lib/releases.server";
 import { searchLibrary } from "../lib/search.server";
 
@@ -48,33 +47,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 export async function action({ request }: Route.ActionArgs) {
   await requireAuth(request);
   const form = await request.formData();
-  const intent = String(form.get("intent"));
   const db = getDb();
-
-  if (intent === "merge_duplicate_work") {
-    const targetId = Number(form.get("targetId"));
-    const sourceIds = String(form.get("sourceIds") ?? "").split(",").map(Number);
-    if (!Number.isInteger(targetId) || !sourceIds.length || sourceIds.some((n) => !Number.isInteger(n))) {
-      throw new Response("bad work", { status: 400 });
-    }
-    try {
-      db.transaction(() => {
-        for (const sourceId of sourceIds) mergeWorks(db, targetId, sourceId);
-      });
-    } catch {
-      throw new Response("work not found", { status: 404 });
-    }
-    return redirect("/library");
-  }
-
-  const seriesId = Number(form.get("seriesId"));
-  if (!Number.isInteger(seriesId)) throw new Response("bad series", { status: 400 });
-  const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
-  if (!s) throw new Response("series not found", { status: 404 });
-  if (intent === "follow") setSeriesFollowStatus(db, seriesId, "active");
-  else if (intent === "dismiss") suppressSeriesSuggestion(db, seriesId);
-  else throw new Response("bad intent", { status: 400 });
-  return redirect("/library");
+  const response = handleCleanupAction(db, form, "/library");
+  if (!response) throw new Response("bad intent", { status: 400 });
+  return response;
 }
 
 export default function Library() {

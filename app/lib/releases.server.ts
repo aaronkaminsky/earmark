@@ -9,7 +9,7 @@ import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFol
 import { containedBookIds } from "./collection-contents.server";
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
-import { resolveCandidateLanguage } from "./language";
+import { isNonEnglish, resolveCandidateLanguage } from "./language";
 import type { FollowFailure, ReleaseCheckState } from "./release-check";
 import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
@@ -647,4 +647,31 @@ export function listInboxCandidates(db: Db): InboxCandidate[] {
      ORDER BY r.publication_date IS NULL, r.publication_date DESC,
               r.created_at DESC, r.id DESC`,
   ).all() as InboxCandidate[];
+}
+
+export type InboxGroup = {
+  followId: number; targetType: "series" | "creator"; targetId: number;
+  targetName: string; rows: InboxCandidate[];
+};
+
+export function inboxGroups(db: Db, opts: { showAll: boolean }): { groups: InboxGroup[]; hiddenCount: number } {
+  const all = listInboxCandidates(db);
+  const foreign = all.filter((r) => isNonEnglish(r.language));
+  const visible = opts.showAll ? all : all.filter((r) => !isNonEnglish(r.language));
+
+  const byFollow = new Map<number, InboxGroup>();
+  for (const r of visible) {
+    if (!byFollow.has(r.followId)) {
+      byFollow.set(r.followId, {
+        followId: r.followId, targetType: r.targetType, targetId: r.targetId,
+        targetName: r.targetName, rows: [],
+      });
+    }
+    byFollow.get(r.followId)!.rows.push(r);
+  }
+  const groups = [...byFollow.values()].sort(
+    (a, b) => b.rows.length - a.rows.length || a.targetName.localeCompare(b.targetName),
+  );
+
+  return { groups, hiddenCount: foreign.length };
 }

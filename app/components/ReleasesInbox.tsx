@@ -65,7 +65,7 @@ function GroupBlock({ group, open, onOpenChange }: {
         Open →
       </Link>
       {/* suppressHydrationWarning: a group opened natively before hydration differs in `open`; the
-          adoption effect in Releases reconciles state, so the dev-only warning is noise. */}
+          adoption effect in ReleasesInbox reconciles state, so the dev-only warning is noise. */}
       <details data-follow-id={group.followId} suppressHydrationWarning open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)}>
         <summary className="mb-2 cursor-pointer pr-16 text-sm font-semibold text-gray-900 dark:text-gray-100">
           <h2 className="inline">

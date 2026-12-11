@@ -26,6 +26,12 @@ const triageBooks: WorkCandidate[] = [
   { provider: "fixture", externalId: "F-TR2", title: "Triage Reckoning", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 2 },
   { provider: "fixture", externalId: "F-TR3", title: "Triage Ascendant", authors: ["Triage Testauthor"], isbns: [], seriesName: "Triage Chronicles", seriesPosition: 3 },
 ];
+// Reserved for e2e/tidy.spec.ts: a series link with no position (no seriesPosition), so the
+// book shows up under Tidy up's "Series links with no position" data gap.
+const tidygapBook: WorkCandidate = {
+  provider: "fixture", externalId: "F-TG1", title: "Tidygap One", authors: ["Tidygap Testauthor"],
+  isbns: [], seriesName: "Tidygap Saga",
+};
 // Reserved for e2e/release-check-progress.spec.ts: an author search that takes a few seconds, so
 // the spec can see the Check button's in-progress state. The spec archives the follow when done,
 // so later specs' checks don't pay the delay.
@@ -208,6 +214,7 @@ export function fixtureProvider(): MetadataProvider {
       if (author === "Steven Brust") return dragaeraBooks;
       if (author === "Triage Testauthor") return triageBooks;
       if (author === "Shelf Testauthor") return shelfBooks;
+      if (title?.toLowerCase() === tidygapBook.title.toLowerCase()) return [tidygapBook];
       const dragaeraMatch = dragaeraBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (dragaeraMatch) return [dragaeraMatch];
       const triageMatch = triageBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());

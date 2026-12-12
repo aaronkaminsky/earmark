@@ -601,6 +601,7 @@ export default function SeriesPage() {
                 <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
                 <div>
                   <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+                  {w.position !== null ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
                   {" — "}
                   {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
                   {w.position === null ? <>{" "}<span className={GAP}>#? set position</span></> : null}
@@ -643,7 +644,7 @@ export default function SeriesPage() {
         )}
         <div>
           <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h3>
-          <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
+          <Form method="get" preventScrollReset className="mb-3 flex flex-wrap items-center gap-2">
             {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
             <Input
               name="addAuthor" defaultValue={p.addAuthor} placeholder="Search your library by author or title"
@@ -756,8 +757,8 @@ export default function SeriesPage() {
       ) : null}
 
       {showMaintenance ? (
-        <Card className="mt-6 scroll-mt-4">
-          <section id="series-maintenance" aria-label="Series maintenance" className="space-y-4">
+        <Card className="mt-6">
+          <section id="series-maintenance" aria-label="Series maintenance" className="scroll-mt-4 space-y-4">
             <details open={maintenanceOpen === "rename" ? true : undefined}>
               <summary className="cursor-pointer text-sm font-medium">Rename…</summary>
               <Form method="post" preventScrollReset className="mt-3 flex items-center gap-2">
@@ -769,7 +770,7 @@ export default function SeriesPage() {
             <details open={maintenanceOpen === "merge" || p.mergeQ !== "" ? true : undefined}>
               <summary className="cursor-pointer text-sm font-medium">Merge into another series…</summary>
               <div className="mt-3">
-                <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
+                <Form method="get" preventScrollReset className="mb-3 flex flex-wrap items-center gap-2">
                   <input type="hidden" name="manage" value="merge" />
                   {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
                   <Input

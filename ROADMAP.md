@@ -61,6 +61,8 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 ### Bugs and tech debt
 
 - **The provider retry ladder runs in full on the first failure of a foreground button press** (`app/providers/http.server.ts`). A timeout and a per-provider cooldown bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
+- **Series page: with a rejected Hardcover token but a cached comparison, the Track mode (Volumes/Issues) toggle is unreachable,** because the Hardcover section hides when the token is rejected. Raised in slice 5b review 2026-12-12.
+- **Book page: the Library maintenance merge search GET form lacks `preventScrollReset`,** so searching jumps to the top of the page. Raised in slice 5b review 2026-12-12.
 - **`seriesAuthors` takes only the top 3 authors per series,** so a series with more than three credited authors won't search all of them (`app/lib/releases.server.ts`).
 - **`mergeSeries` collision handling drops the source follow's dismissal history.** When two follows collide during a series merge, the target's `release` row is kept and the source's is dropped — so a dismissal recorded under the source follow is lost, and the next sweep re-creates that candidate as `new`. Choosing the "most decided" state between the two rows would fix it.
 - **Library maintenance slice 1 follow-ups** (from the PR #67 final review, against a copy of the 2026-11-01 library; none violates the slice-1 spec):

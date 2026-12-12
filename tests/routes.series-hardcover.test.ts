@@ -362,3 +362,27 @@ test("Hardcover and Books forms that redirect back keep the scroll position", ()
     expect(forms[0][0], intent).toMatch(/<Form\b[^>]*\bpreventScrollReset\b/);
   }
 });
+
+test("the Books search and merge Filter GET forms keep the scroll position", () => {
+  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  for (const label of ["Search works by author or title", "Filter merge targets by name"]) {
+    const m = src.match(new RegExp(`<Form\\b[^>]*>(?:(?!</Form>)[\\s\\S])*aria-label="${label}"`));
+    expect(m, label).not.toBeNull();
+    expect(m![0], label).toMatch(/^<Form\b[^>]*\bmethod="get"/);
+    expect(m![0], label).toMatch(/^<Form\b[^>]*\bpreventScrollReset\b/);
+  }
+});
+
+test("the Books read view shows a positioned work's #position, and keeps the gap for an unpositioned one", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "pos2-1", title: "Second Tale", authors: ["A"],
+    isbns: ["9780000000331"], seriesName: "Pos Saga", seriesPosition: 2 });
+  ingestCandidate(db, { provider: "t", externalId: "pos2-2", title: "Loose Tale", authors: ["A"],
+    isbns: ["9780000000332"], seriesName: "Pos Saga" });
+  const id = db.select().from(series).all().find((s) => s.name === "Pos Saga")!.id;
+  const books = section(await renderPage(id), "books");
+  const read = books.slice(books.indexOf("</details>"));
+  expect(read).toMatch(/Second Tale<\/a>[\s\S]{0,200}#2/);
+  expect(read).toContain("#? set position");
+  expect(read.match(/#\? set position/g)).toHaveLength(1);
+});

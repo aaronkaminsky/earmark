@@ -67,7 +67,8 @@ test.describe("desktop", () => {
     await page.keyboard.type("Paletteer One");
     const book = bookOption(dialog).filter({ hasText: "Paletteer One" });
     await expect(book).toBeVisible();
-    await book.click();
+    await expect(book).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Enter");
     await page.waitForURL(/\/works\/\d+/);
   });
 

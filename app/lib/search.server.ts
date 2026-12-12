@@ -10,7 +10,8 @@ export type LibraryRow = {
 type RawLibraryRow = Omit<LibraryRow, "authors"> & { authors: string; authorsSort: string | null };
 
 function ftsQuery(q: string): string {
-  return q.split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, "")}"`).join(" ");
+  const terms = q.split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, "")}"`);
+  return `content : (${terms.join(" ")})`;
 }
 
 export function searchLibrary(
@@ -74,8 +75,8 @@ export type QuickResults = {
 };
 
 function quickMatch(q: string): string | null {
-  const tokens = q.split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}']/gu, "")).filter(Boolean);
-  if (tokens.join("").length < 2) return null;
+  const tokens = q.replace(/"/g, "").replace(/[^\p{L}\p{N}']+/gu, " ").split(/\s+/).filter(Boolean);
+  if (tokens.join("").replace(/[^\p{L}\p{N}]/gu, "").length < 2) return null;
   return `content : (${tokens.map((t) => `"${t}"*`).join(" ")})`;
 }
 

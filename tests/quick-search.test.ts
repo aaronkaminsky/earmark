@@ -114,3 +114,18 @@ test("the /search route requires a session and returns results", async () => {
   expect(thrown).toBeInstanceOf(Response);
   expect((thrown as Response).status).not.toBe(200);
 });
+
+test("hyphens and periods split tokens like the index does", () => {
+  const db = createTestDb();
+  ingestCandidate(db, { provider: "t", externalId: "H1", title: "Spider-Man Returns", authors: ["J.R.R. Tolkien"], isbns: [] });
+  expect(quickSearch(db, "spider-man").works.map((w) => w.title)).toEqual(["Spider-Man Returns"]);
+  expect(quickSearch(db, "spider man").works.map((w) => w.title)).toEqual(["Spider-Man Returns"]);
+  expect(quickSearch(db, "j.r.r").creators.map((c) => c.name)).toEqual(["J.R.R. Tolkien"]);
+  expect(quickSearch(db, "tolk").creators.map((c) => c.name)).toEqual(["J.R.R. Tolkien"]);
+});
+
+test("the length gate counts only letters and numbers", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(quickSearch(db, "d'")).toEqual({ works: [], series: [], creators: [] });
+});

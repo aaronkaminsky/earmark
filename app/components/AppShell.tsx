@@ -66,7 +66,7 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
         >
           <Search className="h-3.5 w-3.5" aria-hidden="true" />
           Search…
-          <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-500 dark:border-gray-700">⌘K</kbd>
+          <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-500 dark:border-gray-700 dark:text-gray-400">⌘K</kbd>
         </Link>
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {SIDEBAR_ITEMS.map((item) => (

@@ -53,23 +53,16 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         placeholder="Search books, series, creators…"
         className="w-full border-b border-gray-200 bg-transparent px-3 py-3 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none dark:border-gray-700 dark:placeholder:text-gray-400 dark:text-gray-100"
       />
+      <div role="status" className={status === "none" ? "" : "px-3 py-1 text-xs text-gray-500 dark:text-gray-400"}>
+        {status === "searching" ? "Searching…" : status === "empty" ? "No matches." : ""}
+      </div>
       <Command.List className={`max-h-80 overflow-y-auto p-1${loading && searching ? " [&_[cmdk-group]]:opacity-60" : ""}`}>
-        <div role="status" className={status === "none" ? "" : "px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400"}>
-          {status === "searching" ? "Searching…" : status === "empty" ? "No matches." : ""}
-        </div>
-        {searching ? (
-          <Command.Group className={GROUP}>
-            <Command.Item value="search-library" className={ITEM} onSelect={() => go(`/library?q=${encodeURIComponent(q)}`)}>
-              Search library for "{q}"
-            </Command.Item>
-          </Command.Group>
-        ) : null}
         {results?.works.length ? (
           <Command.Group heading="Books" className={GROUP}>
             {results.works.map((w) => (
               <Command.Item key={w.id} value={`work-${w.id}`} className={ITEM} onSelect={() => go(`/works/${w.id}`)}>
                 <span className="truncate">{w.title}</span>
-                {w.authors ? <span className="truncate text-gray-500 dark:text-gray-400">{w.authors}</span> : null}
+                {w.authors ? <span className="truncate text-gray-600 dark:text-gray-400">{w.authors}</span> : null}
               </Command.Item>
             ))}
           </Command.Group>
@@ -90,6 +83,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 {c.name}
               </Command.Item>
             ))}
+          </Command.Group>
+        ) : null}
+        {searching ? (
+          <Command.Group className={GROUP}>
+            <Command.Item value="search-library" className={ITEM} onSelect={() => go(`/library?q=${encodeURIComponent(q)}`)}>
+              Search library for "{q}"
+            </Command.Item>
           </Command.Group>
         ) : null}
         {actions.length ? (

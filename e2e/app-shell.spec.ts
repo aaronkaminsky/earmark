@@ -28,7 +28,6 @@ test.describe("desktop", () => {
     await page.keyboard.press("a");
     await page.waitForURL("/add");
 
-    await page.goto("/");
     await page.goto("/library");
     const search = page.getByPlaceholder("Search title, author, series, notes");
     await search.click();

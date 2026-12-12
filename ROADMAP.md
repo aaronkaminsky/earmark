@@ -58,6 +58,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Bugs and tech debt
 
+- **⌘K palette: a failed search shows "No matches."** If `/search` errors, the fetcher goes idle with no data and the palette says No matches instead of an error. Single-user local DB, so low risk. Raised in slice 6 review 2026-12-12.
 - **Bump cmdk's Radix dependencies after 2026-12-21.** Slice 6 installed them with `--before=2026-11-28` (dialog 1.3.1) under the two-week rule. 1.3.2 fixes overlay taps not closing a dialog on iOS Safari and a first-frame unclickable dialog. Once the 1.3.4 line is two weeks old, update and rerun the e2e suite. Decided with the user 2026-12-12.
 - **The provider retry ladder runs in full on the first failure of a foreground button press** (`app/providers/http.server.ts`). A timeout and a per-provider cooldown bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
 - **Series page: with a rejected Hardcover token but a cached comparison, the Track mode (Volumes/Issues) toggle is unreachable,** because the Hardcover section hides when the token is rejected. Raised in slice 5b review 2026-12-12.

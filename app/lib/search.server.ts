@@ -66,3 +66,40 @@ export function searchLibrary(
 
   return rows.map(({ authorsSort: _authorsSort, ...row }) => ({ ...row, authors: JSON.parse(row.authors) as string[] }));
 }
+
+export type QuickResults = {
+  works: { id: number; title: string; authors: string }[];
+  series: { id: number; name: string }[];
+  creators: { id: number; name: string }[];
+};
+
+function quickMatch(q: string): string | null {
+  if (q.trim().length < 2) return null;
+  const tokens = q.split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}']/gu, "")).filter(Boolean);
+  return tokens.length ? tokens.map((t) => `"${t}"*`).join(" ") : null;
+}
+
+export function quickSearch(db: Db, q: string, limit = 6): QuickResults {
+  const match = quickMatch(q);
+  if (!match) return { works: [], series: [], creators: [] };
+  const works = db.$client.prepare(
+    `SELECT w.id id, w.title title,
+            COALESCE((SELECT group_concat(name, ', ') FROM (
+              SELECT c.name name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
+              WHERE wc.work_id = w.id ORDER BY c.name)), '') authors
+     FROM search_index JOIN work w ON w.id = search_index.entity_id
+     WHERE search_index MATCH ? AND entity_type = 'work'
+     ORDER BY bm25(search_index), w.title COLLATE NOCASE LIMIT ?`,
+  ).all(match, limit) as QuickResults["works"];
+  const series = db.$client.prepare(
+    `SELECT s.id id, s.name name FROM search_index JOIN series s ON s.id = search_index.entity_id
+     WHERE search_index MATCH ? AND entity_type = 'series'
+     ORDER BY bm25(search_index), s.name COLLATE NOCASE LIMIT ?`,
+  ).all(match, limit) as QuickResults["series"];
+  const creators = db.$client.prepare(
+    `SELECT c.id id, c.name name FROM search_index JOIN creator c ON c.id = search_index.entity_id
+     WHERE search_index MATCH ? AND entity_type = 'creator'
+     ORDER BY bm25(search_index), c.name COLLATE NOCASE LIMIT ?`,
+  ).all(match, limit) as QuickResults["creators"];
+  return { works, series, creators };
+}

@@ -40,3 +40,18 @@ export function isAddShortcut(e: {
   ) return false;
   return true;
 }
+
+export function isPaletteShortcut(e: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  repeat?: boolean;
+  isComposing?: boolean;
+}): boolean {
+  if (e.key !== "k" && e.key !== "K") return false;
+  if (e.metaKey === e.ctrlKey) return false;
+  if (e.altKey || e.shiftKey) return false;
+  return !e.repeat && !e.isComposing;
+}

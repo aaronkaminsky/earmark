@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
 import { Download, LogOut, Plus, Search } from "lucide-react";
 import { cn } from "../lib/cn";
-import { isAddShortcut, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
+import { isAddShortcut, isPaletteShortcut, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
 import { Badge } from "./Badge";
+import { CommandPalette } from "./CommandPalette";
 import { RowMenu } from "./RowMenu";
 
 const ITEM = "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors";
@@ -38,8 +39,14 @@ export function MenuRows({ items }: { items: readonly NavItem[] }) {
 
 export function AppShell({ tidyCount }: { tidyCount: number }) {
   const navigate = useNavigate();
+  const [paletteOpen, setPaletteOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isPaletteShortcut(e)) {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
       if (!isAddShortcut(e)) return;
       e.preventDefault();
       navigate("/add");
@@ -109,6 +116,7 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
           </NavLink>
         ))}
       </nav>
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

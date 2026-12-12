@@ -61,7 +61,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Bugs and tech debt
 
-- **A follow whose check keeps failing is never marked checked,** so it stays permanently stale and the dashboard re-triggers a background sweep every 10 minutes. Consider recording the attempt regardless of outcome.
 - **The provider retry ladder runs in full on the first failure of a foreground button press** (`app/providers/http.server.ts`). A timeout and a per-provider cooldown bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
 - **`seriesAuthors` takes only the top 3 authors per series,** so a series with more than three credited authors won't search all of them (`app/lib/releases.server.ts`).
 - **`mergeSeries` collision handling drops the source follow's dismissal history.** When two follows collide during a series merge, the target's `release` row is kept and the source's is dropped — so a dismissal recorded under the source follow is lost, and the next sweep re-creates that candidate as `new`. Choosing the "most decided" state between the two rows would fix it.
@@ -74,7 +73,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **`scanBatch`'s duplicate check is N+1 over a full table scan.** For every candidate of every item, `scanBatch` (`app/lib/scan.server.ts`) calls `findExistingWork`, which falls through to `findWorkByMatchKey` — and that pulls the entire `work × work_creator × creator` join into JS (`app/lib/catalog.server.ts:10`). A 40-book batch with two candidates each is ~80 full-table scans on every load of `/scan/:batchId`. Fine at the current library size; the fix when it bites is to resolve the whole batch's candidates in one pass.
   - **The scan preview leaks one blob URL per pick-and-submit.** `app/routes/_app.scan.tsx` revokes the previous object URL when you choose another photo, but has no unmount cleanup. One small JPEG per scan — worth a `useEffect` cleanup next time that component is open.
   - **The "already in your library" scan row has no rendering coverage.** Its grouping is tested at the loader (`tests/routes.scan-batch.test.ts`), but the unchecked-by-default checkbox and the status badge are verified by nothing, and `FIXTURE_VISION` never produces an owned row. Fix with a fixture that seeds one of its three books into the library before scanning.
-- **A write during a backup fails that night's run.** `backupDatabase` (`app/lib/backup.server.ts`) reads the source's `work`/`library_entry` counts after `db.backup()` finishes, so a write in between makes verification reject a good copy. Accepted by the 2026-10-19 spec (idle at 03:00, fails loudly). Measured: no failures at one insert per second, 10 of 20 runs failed at one insert per 20ms. Likely fix: take the counts and run the backup inside one read transaction on the source.
 - **The README's Docker backup hint is probably wrong.** It says to run `sqlite3 /data/app.db ".backup ..."` inside the container, but the `node:alpine` runtime image likely ships no `sqlite3` CLI, and `npm run backup` can't substitute because `tsx` is pruned from the runtime image. Simplest fix: `apk add sqlite` in the runtime stage. Still present after PR #87's Docker fixes (checked 2026-12-11).
 - **Library data quality** (as of 2026-09-12, after the `scripts/cleanup-*-2026-09.ts` passes):
   - 486 of 859 works are in no series, and 88 of 373 series links have no `position`. Many nulls are deliberate (standalones, story collections, unreleased titles, SJPL records missing volume numbers, and Dragaera's Khaavren sub-sequence, which a single `position` column cannot express).
@@ -110,6 +108,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 Newest first. Details are in the linked spec, the PR, and git history.
 
 - 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).
+- 2026-12-11 — **A write during a backup no longer fails that night's run:** the counts and the copy are taken inside one read transaction on the source.
 - 2026-11-27 — **Covers:** Change cover (upload or link) and Remove my cover on the book page; Hardcover covers carried into Up next and Hardcover-added books, with a one-off backfill (PR #84, #85). `docs/superpowers/specs/2026-11-27-covers-design.md`
 - 2026-11-27 — **Now polish, phase 1:** Up next rows lead with the next book's cover; Recently changed says what changed, from `library_entry_change` triggers (PR #83). `docs/superpowers/specs/2026-11-27-now-polish-design.md`
 - 2026-11-22 — **UI refresh slice 3, Now:** `/` is the Now page, library moved to `/library`; resolves the "recent activity widget" idea (PR #82).
@@ -128,6 +127,7 @@ Newest first. Details are in the linked spec, the PR, and git history.
 - 2026-10-23 — **Research: series-metadata sources and a better Google Books path** — Hardcover matched 26 of 26 followed series. `docs/superpowers/research/2026-10-23-metadata-sources.md`
 - 2026-10-22 — **The Releases page keeps your place** across adds and dismisses; groups are collapsible.
 - 2026-10-19 — **Automated nightly backups** (`npm run backup`, launchd agent, 14 daily + 12 monthly).
+- 2026-10-11 — **A follow whose check keeps failing no longer re-triggers a sweep every 10 minutes:** background sweeps wait an hour after any finished run (PR #58). The follow is deliberately left stale rather than marked checked, so it is retried hourly instead of waiting seven days.
 - 2026-10-11 — **Google Books returned zero results for every query** — fixed with plain-phrase author search.
 - 2026-10-11 — **`/series` shows an "N unread" badge** on active follows with unfinished books.
 - 2026-10-11 — **Borrow and Buy links on unread works.**

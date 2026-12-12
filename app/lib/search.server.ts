@@ -74,9 +74,9 @@ export type QuickResults = {
 };
 
 function quickMatch(q: string): string | null {
-  if (q.trim().length < 2) return null;
   const tokens = q.split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}']/gu, "")).filter(Boolean);
-  return tokens.length ? tokens.map((t) => `"${t}"*`).join(" ") : null;
+  if (tokens.join("").length < 2) return null;
+  return `content : (${tokens.map((t) => `"${t}"*`).join(" ")})`;
 }
 
 export function quickSearch(db: Db, q: string, limit = 6): QuickResults {

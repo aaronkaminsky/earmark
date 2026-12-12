@@ -71,6 +71,33 @@ test("punctuation inside a query is stripped, not treated as syntax", () => {
   expect(quickSearch(db, 'du"ne').works.map((w) => w.title)).toContain("Dune Messiah");
 });
 
+test("prefixes match names only, never the entity_type column", () => {
+  const db = createTestDb();
+  seed(db);
+  ingestCandidate(db, {
+    provider: "t", externalId: "N1", title: "Wolf Hall", authors: ["Crichton, Michael"], isbns: [],
+    seriesName: "Seasons", seriesPosition: 1,
+  });
+  const se = quickSearch(db, "se").series.map((s) => s.name);
+  expect(se).toContain("Seasons");
+  expect(se).not.toContain("Dune Chronicles");
+  const cr = quickSearch(db, "cr").creators.map((c) => c.name);
+  expect(cr).toContain("Crichton, Michael");
+  expect(cr).not.toContain("Frank Herbert");
+  const wo = quickSearch(db, "wo").works.map((w) => w.title);
+  expect(wo).toContain("Wolf Hall");
+  expect(wo).not.toContain("Dune Messiah");
+  expect(quickSearch(db, "dune wo").works).toEqual([]);
+  expect(quickSearch(db, "wolf wo").works.map((w) => w.title)).toEqual(["Wolf Hall"]);
+});
+
+test("the length gate applies after stripping", () => {
+  const db = createTestDb();
+  seed(db);
+  expect(quickSearch(db, "d!")).toEqual({ works: [], series: [], creators: [] });
+  expect(quickSearch(db, "du!").works.length).toBeGreaterThan(0);
+});
+
 async function authedRequest(url: string) {
   const { createSessionCookie } = await import("../app/lib/auth.server");
   return new Request(url, { headers: { Cookie: (await createSessionCookie("pw"))! } });

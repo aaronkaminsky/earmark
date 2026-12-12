@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { and, eq, inArray, ne } from "drizzle-orm";
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -8,6 +8,7 @@ import { Card } from "../components/Card";
 import { CoverThumb } from "../components/CoverThumb";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { RowMenu } from "../components/RowMenu";
 import { SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
@@ -405,10 +406,56 @@ export default function SeriesPage() {
     return next;
   });
   const trackMode = p.compare?.trackMode;
-  const openManage = !!(p.addAuthor || p.mergeQ || p.pendingUndo || p.hardcoverError || p.findError || p.nowWatching);
+  const openManage = !!(p.addAuthor || p.hardcoverError || p.findError || p.nowWatching);
+  const [sp] = useSearchParams();
+  const manage = sp.get("manage");
+  const maintenanceOpen = manage === "rename" || manage === "merge" ? manage : null;
+  const showMaintenance = maintenanceOpen !== null || p.mergeQ !== "";
+  const ITEM = "block w-full rounded px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800";
   return (
     <div>
-      <PageHeader title={p.seriesName} />
+      <PageHeader
+        title={p.seriesName}
+        action={(
+          <div className="flex items-center gap-2">
+            {p.follow ? null : (
+              <Form method="post" preventScrollReset>
+                <input type="hidden" name="intent" value="follow" />
+                <input type="hidden" name="status" value="active" />
+                <Button type="submit">Follow</Button>
+              </Form>
+            )}
+            <RowMenu label="Series actions">
+              {p.follow ? (
+                <Form method="post" preventScrollReset>
+                  <input type="hidden" name="intent" value="follow" />
+                  <input type="hidden" name="status" value={p.follow.status === "active" ? "archived" : "active"} />
+                  <button type="submit" className={ITEM}>{p.follow.status === "active" ? "Archive" : "Resume watching"}</button>
+                </Form>
+              ) : null}
+              <Form method="post">
+                <input type="hidden" name="intent" value="find_missing" />
+                {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+                {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+                <button type="submit" className={ITEM}>Find missing books</button>
+              </Form>
+              <Link to="?manage=rename#series-maintenance" className={ITEM}>Rename…</Link>
+              <Link to="?manage=merge#series-maintenance" className={ITEM}>Merge into another series…</Link>
+              <Form
+                method="post"
+                onSubmit={(e) => {
+                  if (!confirm(`Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
+                    e.preventDefault();
+                  }
+                }}
+              >
+                <input type="hidden" name="intent" value="delete_series" />
+                <button type="submit" className={`${ITEM} text-red-600 dark:text-red-400`}>Delete series…</button>
+              </Form>
+            </RowMenu>
+          </div>
+        )}
+      />
       <Card className="mb-6 space-y-1 text-sm">
         <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
         {p.compare ? null : (
@@ -458,6 +505,16 @@ export default function SeriesPage() {
 
       {p.hardcoverError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.hardcoverError}</p> : null}
 
+      {p.pendingUndo ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
+          <p role="status">Merged "{p.pendingUndo}" into this series.</p>
+          <Form method="post">
+            <input type="hidden" name="intent" value="undo_merge" />
+            <Button type="submit" variant="secondary" size="sm">Undo merge</Button>
+          </Form>
+        </div>
+      ) : null}
+
       {p.nowWatching ? (
         <p className="mb-3 text-sm text-gray-600 dark:text-gray-400">
           Now watching {p.seriesName} for new books.
@@ -477,59 +534,6 @@ export default function SeriesPage() {
       <details key={String(openManage)} id="manage-series" open={openManage} className="mb-6">
         <summary className="cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">Manage series</summary>
         <div className="mt-3 space-y-4">
-          <div className="flex flex-wrap gap-3">
-            <Form method="post" className="flex items-center gap-2">
-              <input type="hidden" name="intent" value="follow" />
-              {p.follow?.status === "active" ? (
-                <>
-                  <input type="hidden" name="status" value="archived" />
-                  <Button type="submit" variant="secondary">Archive</Button>
-                </>
-              ) : p.follow ? (
-                <>
-                  <input type="hidden" name="status" value="active" />
-                  <Button type="submit" variant="secondary">Resume watching</Button>
-                </>
-              ) : (
-                <>
-                  <input type="hidden" name="status" value="active" />
-                  <Button type="submit">Follow</Button>
-                </>
-              )}
-            </Form>
-
-            <Form method="post">
-              <input type="hidden" name="intent" value="find_missing" />
-              {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
-              {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
-              <Button type="submit" variant="secondary">Find missing books</Button>
-            </Form>
-
-            <Form method="post" className="flex items-center gap-2">
-              <input type="hidden" name="intent" value="rename" />
-              <Input name="name" defaultValue={p.seriesName} />
-              <Button type="submit" variant="secondary">Rename</Button>
-            </Form>
-
-            {p.pendingUndo ? (
-              <Form method="post">
-                <input type="hidden" name="intent" value="undo_merge" />
-                <Button type="submit" variant="secondary">Undo merge of {p.pendingUndo}</Button>
-              </Form>
-            ) : null}
-
-            <Form
-              method="post"
-              onSubmit={(e) => {
-                if (!confirm(`Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
-                  e.preventDefault();
-                }
-              }}
-            >
-              <input type="hidden" name="intent" value="delete_series" />
-              <Button type="submit" variant="danger">Delete series</Button>
-            </Form>
-          </div>
           {p.hardcover ? (
             <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
               {p.hardcoverAuthRejected ? null : p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
@@ -632,30 +636,6 @@ export default function SeriesPage() {
             )}
           </section>
 
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Merge this series into another</h2>
-            <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
-              {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
-              <Input
-                name="mergeQ" defaultValue={p.mergeQ} placeholder="Filter series by name"
-                className="min-w-56 flex-1" aria-label="Filter merge targets by name"
-              />
-              <Button type="submit" variant="secondary">Filter</Button>
-            </Form>
-            {p.otherSeries.length ? (
-              <Form method="post" className="flex flex-wrap items-center gap-2">
-                <input type="hidden" name="intent" value="merge" />
-                <Select name="targetId">
-                  {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </Select>
-                <Button type="submit" variant="secondary">Merge this series into selected</Button>
-              </Form>
-            ) : (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {p.mergeQ ? `No other series matching "${p.mergeQ}".` : "No other series to merge into."}
-              </p>
-            )}
-          </section>
         </div>
       </details>
 
@@ -758,6 +738,48 @@ export default function SeriesPage() {
             </div>
           </Form>
         </section>
+      ) : null}
+
+      {showMaintenance ? (
+        <Card className="mt-6 scroll-mt-4">
+          <section id="series-maintenance" aria-label="Series maintenance" className="space-y-4">
+            <details open={maintenanceOpen === "rename" ? true : undefined}>
+              <summary className="cursor-pointer text-sm font-medium">Rename…</summary>
+              <Form method="post" className="mt-3 flex items-center gap-2">
+                <input type="hidden" name="intent" value="rename" />
+                <Input name="name" defaultValue={p.seriesName} aria-label="Series name" />
+                <Button type="submit" variant="secondary">Rename</Button>
+              </Form>
+            </details>
+            <details open={maintenanceOpen === "merge" || p.mergeQ !== "" ? true : undefined}>
+              <summary className="cursor-pointer text-sm font-medium">Merge into another series…</summary>
+              <div className="mt-3">
+                <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="manage" value="merge" />
+                  {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+                  <Input
+                    name="mergeQ" defaultValue={p.mergeQ} placeholder="Filter series by name"
+                    className="min-w-56 flex-1" aria-label="Filter merge targets by name"
+                  />
+                  <Button type="submit" variant="secondary">Filter</Button>
+                </Form>
+                {p.otherSeries.length ? (
+                  <Form method="post" className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="intent" value="merge" />
+                    <Select name="targetId">
+                      {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </Select>
+                    <Button type="submit" variant="secondary">Merge this series into selected</Button>
+                  </Form>
+                ) : (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {p.mergeQ ? `No other series matching "${p.mergeQ}".` : "No other series to merge into."}
+                  </p>
+                )}
+              </div>
+            </details>
+          </section>
+        </Card>
       ) : null}
     </div>
   );

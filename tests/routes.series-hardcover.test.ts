@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { createElement } from "react";
@@ -194,28 +195,113 @@ test("a Hardcover intent with no series source is a 400", async () => {
 function managePanel(html: string): { open: boolean; inner: string } {
   const tag = html.match(/<details[^>]*id="manage-series"[^>]*>/)![0];
   const start = html.indexOf(tag);
-  const end = html.indexOf("</details>", html.indexOf("Merge this series into another", start));
+  const end = html.indexOf("</details>", html.indexOf("Add a book to this series", start));
   return { open: /\bopen=""/.test(tag), inner: html.slice(start, end) };
 }
 
-test("the Manage series panel is closed by default and holds Rename and Delete series", async () => {
+test("the Manage series panel is closed by default and no longer holds the whole-series actions", async () => {
   const id = seedSeries("Panel Saga", "9780000000301");
   const html = await renderPage(id);
   const panel = managePanel(html);
   expect(panel.open).toBe(false);
   expect(panel.inner).toContain("Manage series</summary>");
-  expect(panel.inner).toContain(">Rename<");
-  expect(panel.inner).toContain(">Delete series<");
-  expect(panel.inner).toContain(">Follow<");
-  expect(panel.inner).toContain(">Find missing books<");
+  expect(panel.inner).toContain("Add a book to this series");
+  for (const gone of [">Rename", ">Delete series", ">Follow<", ">Find missing books<", "Merge this series into"]) {
+    expect(panel.inner).not.toContain(gone);
+  }
   expect(html.indexOf("Not followed")).toBeLessThan(html.indexOf('id="manage-series"'));
+});
+
+function between(html: string, startMarker: string, endMarker: string): string {
+  const s = html.indexOf(startMarker);
+  return s < 0 ? "" : html.slice(s, html.indexOf(endMarker, s));
+}
+const menu = (html: string) => between(html, 'aria-label="Series actions"', "</details>");
+const detailsBlocks = (html: string) => [...html.matchAll(/<details[\s\S]*?<\/details>/g)].map((m) => m[0]);
+
+test("an unfollowed series offers Follow in the title row and whole-series actions in the menu", async () => {
+  const id = seedSeries("Menu Saga", "9780000000311");
+  const html = await renderPage(id);
+  const m = menu(html);
+  expect(m).toContain("Series actions");
+  for (const label of [">Find missing books<", ">Rename…<", ">Merge into another series…<", ">Delete series…<"]) expect(m).toContain(label);
+  expect(m).not.toContain(">Archive<");
+  expect(m).not.toContain(">Resume watching<");
+  expect(html).toContain(">Follow<");
+  expect(m).not.toContain(">Follow<");
+  expect(html.indexOf(">Follow<")).toBeLessThan(html.indexOf('aria-label="Series actions"'));
+  expect(m).toContain('href="/series/' + id + '?manage=rename#series-maintenance"');
+  expect(m).toContain('href="/series/' + id + '?manage=merge#series-maintenance"');
+  // no rename input by default; paired with the presence under ?manage=rename below
+  expect(html).not.toContain('name="name"');
+});
+
+test("a followed series offers Archive in the menu, an archived one Resume watching, and neither shows Follow", async () => {
+  const id = seedSeries("Follow Menu Saga", "9780000000312");
+  await act(id, { intent: "follow", status: "active" });
+  const active = await renderPage(id);
+  expect(menu(active)).toContain(">Archive<");
+  expect(menu(active)).not.toContain(">Resume watching<");
+  expect(active).not.toContain(">Follow<");
+  await act(id, { intent: "follow", status: "archived" });
+  const archived = await renderPage(id);
+  expect(menu(archived)).toContain(">Resume watching<");
+  expect(menu(archived)).not.toContain(">Archive<");
+  expect(archived).not.toContain(">Follow<");
+});
+
+test("Series maintenance appears only when asked for, with the right form open", async () => {
+  const id = seedSeries("Maint Saga", "9780000000313");
+  seedSeries("Zed Other Saga", "9780000000316");
+  const none = await renderPage(id);
+  expect(none).not.toContain('id="series-maintenance"');
+
+  const rename = await renderPage(id, "?manage=rename");
+  const rSection = between(rename, 'id="series-maintenance"', "</section>");
+  expect(rSection).toContain('aria-label="Series maintenance"');
+  expect(rSection).toContain('name="name"');
+  expect(rSection).toMatch(/<details open=""[^>]*><summary[^>]*>Rename…/);
+  expect(rSection).not.toMatch(/<details open=""[^>]*><summary[^>]*>Merge into another series…/);
+
+  const merge = await renderPage(id, "?manage=merge");
+  const mSection = between(merge, 'id="series-maintenance"', "</section>");
+  expect(mSection).toMatch(/<details open=""[^>]*><summary[^>]*>Merge into another series…/);
+  expect(mSection).not.toMatch(/<details open=""[^>]*><summary[^>]*>Rename…/);
+  expect(mSection).toContain('name="targetId"');
+  expect(mSection).toMatch(/<input type="hidden" name="manage" value="merge"/);
+
+  const q = await renderPage(id, "?mergeQ=zed");
+  const qSection = between(q, 'id="series-maintenance"', "</section>");
+  expect(qSection).toMatch(/<details open=""[^>]*><summary[^>]*>Merge into another series…/);
+  expect(qSection).toContain("Zed Other Saga");
+});
+
+test("Delete series… keeps its confirmation text", async () => {
+  const id = seedSeries("Delete Menu Saga", "9780000000314");
+  expect(menu(await renderPage(id))).toContain('value="delete_series"');
+  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  expect(src).toContain("Its books will stay in your library, just no longer grouped into this series.");
+});
+
+test("a pending undo shows outside every details element", async () => {
+  const id = seedSeries("Undo Saga", "9780000000315");
+  const html = (await renderPage(id, "", { pendingUndo: "Old Saga" })).replaceAll("<!-- -->", "");
+  expect(html).toMatch(/Merged "Old Saga" into this series\.|Merged &quot;Old Saga&quot; into this series\./);
+  expect(html).toContain(">Undo merge<");
+  expect(html).toContain('value="undo_merge"');
+  expect(detailsBlocks(html).length).toBeGreaterThan(0);
+  for (const d of detailsBlocks(html)) {
+    expect(d).not.toContain("Undo merge");
+    expect(d).not.toContain("Old Saga");
+  }
+  expect(await renderPage(id)).not.toContain(">Undo merge<");
 });
 
 test("the panel opens when addAuthor is set, and not otherwise", async () => {
   const id = seedSeries("Panel Open Saga", "9780000000302");
   expect(managePanel(await renderPage(id)).open).toBe(false);
   expect(managePanel(await renderPage(id, "?addAuthor=zed")).open).toBe(true);
-  expect(managePanel(await renderPage(id, "?mergeQ=zed")).open).toBe(true);
+  expect(managePanel(await renderPage(id, "?mergeQ=zed")).open).toBe(false);
 });
 
 test("a Hardcover error shows outside the panel", async () => {

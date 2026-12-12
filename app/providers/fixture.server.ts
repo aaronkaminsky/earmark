@@ -37,6 +37,11 @@ const rowmenuBook: WorkCandidate = {
   provider: "fixture", externalId: "F-RM1", title: "Rowmenu One", authors: ["Rowmenu Testauthor"],
   isbns: [], seriesName: "Rowmenu Saga", seriesPosition: 1,
 };
+// Reserved for e2e/command-palette.spec.ts: a unique book, series and creator to find by name.
+const paletteBook: WorkCandidate = {
+  provider: "fixture", externalId: "F-PAL1", title: "Paletteer One", authors: ["Palette Testauthor"],
+  isbns: [], seriesName: "Paletteer Saga", seriesPosition: 1,
+};
 // Reserved for e2e/release-check-progress.spec.ts: an author search that takes a few seconds, so
 // the spec can see the Check button's in-progress state. The spec archives the follow when done,
 // so later specs' checks don't pay the delay.
@@ -221,6 +226,7 @@ export function fixtureProvider(): MetadataProvider {
       if (author === "Shelf Testauthor") return shelfBooks;
       if (title?.toLowerCase() === tidygapBook.title.toLowerCase()) return [tidygapBook];
       if (title?.toLowerCase() === rowmenuBook.title.toLowerCase()) return [rowmenuBook];
+      if (title?.toLowerCase() === paletteBook.title.toLowerCase()) return [paletteBook];
       const dragaeraMatch = dragaeraBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (dragaeraMatch) return [dragaeraMatch];
       const triageMatch = triageBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());

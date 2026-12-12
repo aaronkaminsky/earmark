@@ -164,7 +164,7 @@ export async function addSeriesMember(
 }
 
 export const COLD_CACHE_MESSAGE =
-  "Hardcover's list for this series isn't loaded, so nothing was changed. Open Manage series, choose Load Hardcover comparison, then try again.";
+  "Hardcover's list for this series isn't loaded, so nothing was changed. Choose Load Hardcover comparison in the Hardcover section, then try again.";
 const STALE_PAGE_MESSAGE = "That part of the page is out of date. Reload and try again.";
 
 /** Sets the user's status on a work in the series: an override, with no read event. */

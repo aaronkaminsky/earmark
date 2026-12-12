@@ -192,26 +192,6 @@ test("a Hardcover intent with no series source is a 400", async () => {
   }
 });
 
-function managePanel(html: string): { open: boolean; inner: string } {
-  const tag = html.match(/<details[^>]*id="manage-series"[^>]*>/)![0];
-  const start = html.indexOf(tag);
-  const end = html.indexOf("</details>", html.indexOf("Add a book to this series", start));
-  return { open: /\bopen=""/.test(tag), inner: html.slice(start, end) };
-}
-
-test("the Manage series panel is closed by default and no longer holds the whole-series actions", async () => {
-  const id = seedSeries("Panel Saga", "9780000000301");
-  const html = await renderPage(id);
-  const panel = managePanel(html);
-  expect(panel.open).toBe(false);
-  expect(panel.inner).toContain("Manage series</summary>");
-  expect(panel.inner).toContain("Add a book to this series");
-  for (const gone of [">Rename", ">Delete series", ">Follow<", ">Find missing books<", "Merge this series into"]) {
-    expect(panel.inner).not.toContain(gone);
-  }
-  expect(html.indexOf("Not followed")).toBeLessThan(html.indexOf('id="manage-series"'));
-});
-
 function between(html: string, startMarker: string, endMarker: string): string {
   const s = html.indexOf(startMarker);
   return s < 0 ? "" : html.slice(s, html.indexOf(endMarker, s));
@@ -306,34 +286,79 @@ test("a pending undo shows outside every details element", async () => {
   expect(await renderPage(id)).not.toContain(">Undo merge<");
 });
 
-test("the panel opens when addAuthor is set, and not otherwise", async () => {
-  const id = seedSeries("Panel Open Saga", "9780000000302");
-  expect(managePanel(await renderPage(id)).open).toBe(false);
-  expect(managePanel(await renderPage(id, "?addAuthor=zed")).open).toBe(true);
-  expect(managePanel(await renderPage(id, "?mergeQ=zed")).open).toBe(false);
+const section = (html: string, id: string) => between(html, `id="${id}-heading"`, "</section>");
+const isOpen = (html: string, id: string) => /<details open=""/.test(section(html, id));
+const matched = { status: "matched", name: "Sections", slug: "sections" };
+const unmatched = { status: "unmatched", name: null, slug: null };
+
+test("there is no Manage series panel; Books and Hardcover are sections with Edit", async () => {
+  const id = seedSeries("Sections Saga", "9780000000321");
+  const html = await renderPage(id, "", { hardcover: matched, compareLoadable: true });
+  expect(html).not.toContain('id="manage-series"');
+  expect(html).not.toContain("Manage series");
+  expect(html).toContain('aria-label="Edit Books"');
+  expect(html).toContain('aria-label="Edit Hardcover"');
+  expect(section(html, "hardcover")).toContain(">Load Hardcover comparison<");
+  expect(isOpen(html, "books")).toBe(false);
+  expect(isOpen(html, "hardcover")).toBe(false);
 });
 
-test("a Hardcover error shows outside the panel", async () => {
-  const id = seedSeries("Panel Error Saga", "9780000000303");
-  const html = await renderPage(id, "?hardcoverError=Boom%20failed");
-  const panel = managePanel(html);
-  expect(panel.open).toBe(true);
+test("the Books read view has no inputs; positions and Remove sit in its edit body", async () => {
+  const db = getDb();
+  ingestCandidate(db, { provider: "t", externalId: "nopos-1", title: "Positionless Tale", authors: ["A"],
+    isbns: ["9780000000322"], seriesName: "Nopos Saga" });
+  const id = db.select().from(series).all().find((s) => s.name === "Nopos Saga")!.id;
+  const html = await renderPage(id);
+  const books = section(html, "books");
+  const edit = between(books, "<details", "</details>");
+  const read = books.slice(books.indexOf("</details>"));
+  expect(edit).toContain('aria-label="Position of Positionless Tale"');
+  expect(edit).toContain(">Remove<");
+  expect(read).toContain("Positionless Tale");
+  expect(read).toContain("#? set position");
+  expect(read).not.toContain('name="position"');
+  expect(read).not.toContain("<input");
+  expect(read).not.toContain(">Remove<");
+});
+
+test("the Books edit opens when addAuthor is set, and not otherwise", async () => {
+  const id = seedSeries("Books Open Saga", "9780000000323");
+  expect(isOpen(await renderPage(id), "books")).toBe(false);
+  expect(isOpen(await renderPage(id, "?addAuthor=zed"), "books")).toBe(true);
+  expect(isOpen(await renderPage(id, "?mergeQ=zed"), "books")).toBe(false);
+});
+
+test("a Hardcover error opens the Hardcover edit and shows above the section", async () => {
+  const id = seedSeries("Hc Error Saga", "9780000000324");
+  const html = await renderPage(id, "?hardcoverError=Boom%20failed", { hardcover: unmatched });
+  expect(isOpen(html, "hardcover")).toBe(true);
   expect(html).toContain("Boom failed");
-  expect(panel.inner).not.toContain("Boom failed");
-  expect(html.indexOf("Boom failed")).toBeLessThan(html.indexOf('id="manage-series"'));
+  expect(html.indexOf("Boom failed")).toBeLessThan(html.indexOf('id="hardcover-heading"'));
+  expect(isOpen(await renderPage(id, "", { hardcover: unmatched }), "hardcover")).toBe(false);
 });
 
-test("the auth-rejected notice and the unmatched status show outside the closed panel", async () => {
+test("no Hardcover section without a token or with a rejected token, but the notice and status still show", async () => {
   const id = seedSeries("Notice Saga", "9780000000304");
   const NOTICE = "Hardcover rejected the API token";
-  const rejected = await renderPage(id, "", { hardcoverAuthRejected: true, hardcover: { status: "unmatched", name: null, slug: null } });
+  expect(await renderPage(id, "", { hardcover: unmatched })).toContain('id="hardcover-heading"');
+  expect(await renderPage(id, "", { hardcover: null })).not.toContain('id="hardcover-heading"');
+  const rejected = await renderPage(id, "", { hardcoverAuthRejected: true, hardcover: unmatched });
   expect(rejected).toContain(NOTICE);
-  expect(rejected.indexOf(NOTICE)).toBeLessThan(rejected.indexOf('id="manage-series"'));
-  expect(managePanel(rejected).inner).not.toContain(NOTICE);
-  const ok = await renderPage(id, "", { hardcoverAuthRejected: false, hardcover: { status: "unmatched", name: null, slug: null } });
+  expect(rejected).not.toContain('id="hardcover-heading"');
+  const ok = await renderPage(id, "", { hardcoverAuthRejected: false, hardcover: unmatched });
   expect(ok).not.toContain(NOTICE);
-  const status = "Not matched on Hardcover";
-  expect(ok).toContain(status);
-  expect(ok.indexOf(status)).toBeLessThan(ok.indexOf('id="manage-series"'));
-  expect(managePanel(ok).inner).not.toContain(status);
+  expect(ok).toContain("Not matched on Hardcover");
+  expect(ok).toContain('id="hardcover-heading"');
+  expect(section(ok, "hardcover")).toContain(">Match now<");
+});
+
+test("Hardcover and Books forms that redirect back keep the scroll position", () => {
+  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  const intents = ["compare_load", "hardcover_unlink", "hardcover_match", "hardcover_set", "set_track_mode",
+    "set_position", "remove_work", "add_works"];
+  for (const intent of intents) {
+    const forms = [...src.matchAll(new RegExp(`<Form\\b[^>]*>\\s*<input type="hidden" name="intent" value="${intent}"`, "g"))];
+    expect(forms.length, intent).toBe(1);
+    expect(forms[0][0], intent).toMatch(/<Form\b[^>]*\bpreventScrollReset\b/);
+  }
 });

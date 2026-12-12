@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { followSeries, openSection } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): the fixture series source knows only
 // Canon Saga, so every other spec keeps its author-search behaviour.
@@ -25,9 +25,7 @@ test("a Hardcover-matched series surfaces exactly its missing books, and the mat
   await page.click("table >> text=Canon Saga");
   await page.waitForURL(/\/series\/\d+/);
   const seriesUrl = page.url();
-  await openManage(page);
-  await page.click("button:has-text('Follow')");
-  await expect(page.locator("button:has-text('Archive')")).toBeVisible();
+  await followSeries(page);
 
   await page.goto("/releases");
   await page.click("button:has-text('Check for new releases')");
@@ -42,7 +40,7 @@ test("a Hardcover-matched series surfaces exactly its missing books, and the mat
   await expect(page.getByText("Hardcover:")).toBeVisible();
   await expect(page.getByRole("link", { name: "Canon Saga" })).toHaveAttribute("href", "https://hardcover.app/series/canon-saga");
 
-  await openManage(page);
+  await openSection(page, "Hardcover");
   await page.getByRole("button", { name: "Unlink" }).click();
   await expect(page.getByText("Not matched on Hardcover · using author search")).toBeVisible();
 

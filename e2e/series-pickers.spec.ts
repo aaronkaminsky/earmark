@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { openSection, seriesAction } from "./manage";
 
 // The e2e specs share one database, so this spec creates its own uniquely-named series
 // rather than asserting against series other specs import, rename or merge.
@@ -46,7 +46,7 @@ test("add a book to a series by author search, and filter both series pickers", 
   await createSeries(page, OWN);
   const ownUrl = page.url();
 
-  await openManage(page);
+  await openSection(page, "Books");
   // Nothing is offered until an author is searched — the point of replacing the ~800-option dropdown.
   await expect(page.locator("body")).toContainText("Search by author or title to find books");
 
@@ -94,8 +94,7 @@ test("add a book to a series by author search, and filter both series pickers", 
   await expect(page.locator("ol").getByRole("link", { name: "Jhereg", exact: true })).toBeVisible();
 
   // Find missing books: the fixture provider answers an author search for this series.
-  await openManage(page);
-  await page.getByRole("button", { name: "Find missing books" }).click();
+  await seriesAction(page, "Find missing books");
   await page.waitForURL(/\/series\/\d+(\?|$)/);
 
   const yendi = page.getByLabel("Select Yendi", { exact: true });
@@ -114,13 +113,12 @@ test("add a book to a series by author search, and filter both series pickers", 
   await page.waitForURL(/\/series\/\d+(\?|$)/);
 
   // Dismissed candidates must not come back on a second look.
-  await openManage(page);
-  await page.getByRole("button", { name: "Find missing books" }).click();
+  await seriesAction(page, "Find missing books");
   await page.waitForURL(/\/series\/\d+(\?|$)/);
   await expect(page.locator('input[name="releaseId"]')).toHaveCount(0);
 
   // Merge-target filtering narrows the select rather than listing every series.
-  await openManage(page);
+  await seriesAction(page, "Merge into another series…");
   await page.fill('input[name="mergeQ"]:not([type=hidden])', TARGET);
   await page.click("button:has-text('Filter')");
   await expect(page.locator("select[name=targetId] option")).toHaveCount(1);

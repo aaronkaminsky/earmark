@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { followSeries, openSection } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Bulk Saga, a main series (One, Two, Three)
 // and two stories; Bulk Three is the imported book.
@@ -23,9 +23,8 @@ test("bulk: quick links, status change, add all missing, mark read up to here", 
   await page.goto("/?q=bulk");
   await page.click("table >> text=Bulk Saga");
   await page.waitForURL(/\/series\/\d+/);
-  await openManage(page);
-  await page.getByRole("button", { name: "Follow", exact: true }).click();
-  await openManage(page);
+  await followSeries(page);
+  await openSection(page, "Hardcover");
   await page.getByRole("button", { name: "Match now" }).click();
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
 

@@ -1,19 +1,22 @@
 import { useState } from "react";
 import { and, eq, inArray, ne } from "drizzle-orm";
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { CoverThumb } from "../components/CoverThumb";
+import { EditSection } from "../components/EditSection";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { RowMenu } from "../components/RowMenu";
 import { SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { isLibraryStatus } from "../lib/library-status";
+import { GAP } from "../lib/ui";
 import {
   clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries,
 } from "../lib/hardcover-link.server";
@@ -368,7 +371,7 @@ function ComparisonSummary({ compare }: { compare: GroupedComparison }) {
 
 function HardcoverSetForm() {
   return (
-    <Form method="post" className="flex items-center gap-2">
+    <Form method="post" preventScrollReset className="flex items-center gap-2">
       <input type="hidden" name="intent" value="hardcover_set" />
       <Input name="ref" placeholder="Hardcover series URL or id" aria-label="Hardcover series URL or id" />
       <Button type="submit" variant="secondary" size="sm">Use this Hardcover series</Button>
@@ -405,10 +408,55 @@ export default function SeriesPage() {
     return next;
   });
   const trackMode = p.compare?.trackMode;
-  const openManage = !!(p.addAuthor || p.mergeQ || p.pendingUndo || p.hardcoverError || p.findError || p.nowWatching);
+  const [sp] = useSearchParams();
+  const manage = sp.get("manage");
+  const maintenanceOpen = manage === "rename" || manage === "merge" ? manage : null;
+  const showMaintenance = maintenanceOpen !== null || p.mergeQ !== "";
+  const ITEM = "block w-full rounded px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800";
   return (
     <div>
-      <PageHeader title={p.seriesName} />
+      <PageHeader
+        title={p.seriesName}
+        action={(
+          <div className="flex items-center gap-2">
+            {p.follow ? null : (
+              <Form method="post" preventScrollReset>
+                <input type="hidden" name="intent" value="follow" />
+                <input type="hidden" name="status" value="active" />
+                <Button type="submit">Follow</Button>
+              </Form>
+            )}
+            <RowMenu label="Series actions">
+              {p.follow ? (
+                <Form method="post" preventScrollReset>
+                  <input type="hidden" name="intent" value="follow" />
+                  <input type="hidden" name="status" value={p.follow.status === "active" ? "archived" : "active"} />
+                  <button type="submit" className={ITEM}>{p.follow.status === "active" ? "Archive" : "Resume watching"}</button>
+                </Form>
+              ) : null}
+              <Form method="post" preventScrollReset>
+                <input type="hidden" name="intent" value="find_missing" />
+                {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+                {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+                <button type="submit" className={ITEM}>Find missing books</button>
+              </Form>
+              <Link to="?manage=rename#series-maintenance" className={ITEM}>Rename…</Link>
+              <Link to="?manage=merge#series-maintenance" className={ITEM}>Merge into another series…</Link>
+              <Form
+                method="post"
+                onSubmit={(e) => {
+                  if (!confirm(`Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
+                    e.preventDefault();
+                  }
+                }}
+              >
+                <input type="hidden" name="intent" value="delete_series" />
+                <button type="submit" className={`${ITEM} text-red-600 dark:text-red-400`}>Delete series…</button>
+              </Form>
+            </RowMenu>
+          </div>
+        )}
+      />
       <Card className="mb-6 space-y-1 text-sm">
         <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
         {p.compare ? null : (
@@ -458,6 +506,16 @@ export default function SeriesPage() {
 
       {p.hardcoverError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.hardcoverError}</p> : null}
 
+      {p.pendingUndo ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
+          <p role="status">Merged "{p.pendingUndo}" into this series.</p>
+          <Form method="post">
+            <input type="hidden" name="intent" value="undo_merge" />
+            <Button type="submit" variant="secondary" size="sm">Undo merge</Button>
+          </Form>
+        </div>
+      ) : null}
+
       {p.nowWatching ? (
         <p className="mb-3 text-sm text-gray-600 dark:text-gray-400">
           Now watching {p.seriesName} for new books.
@@ -474,95 +532,46 @@ export default function SeriesPage() {
         </p>
       ) : null}
 
-      <details key={String(openManage)} id="manage-series" open={openManage} className="mb-6">
-        <summary className="cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">Manage series</summary>
-        <div className="mt-3 space-y-4">
-          <div className="flex flex-wrap gap-3">
-            <Form method="post" className="flex items-center gap-2">
-              <input type="hidden" name="intent" value="follow" />
-              {p.follow?.status === "active" ? (
-                <>
-                  <input type="hidden" name="status" value="archived" />
-                  <Button type="submit" variant="secondary">Archive</Button>
-                </>
-              ) : p.follow ? (
-                <>
-                  <input type="hidden" name="status" value="active" />
-                  <Button type="submit" variant="secondary">Resume watching</Button>
-                </>
-              ) : (
-                <>
-                  <input type="hidden" name="status" value="active" />
-                  <Button type="submit">Follow</Button>
-                </>
-              )}
-            </Form>
+      {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
 
-            <Form method="post">
-              <input type="hidden" name="intent" value="find_missing" />
-              {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
-              {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
-              <Button type="submit" variant="secondary">Find missing books</Button>
-            </Form>
-
-            <Form method="post" className="flex items-center gap-2">
-              <input type="hidden" name="intent" value="rename" />
-              <Input name="name" defaultValue={p.seriesName} />
-              <Button type="submit" variant="secondary">Rename</Button>
-            </Form>
-
-            {p.pendingUndo ? (
-              <Form method="post">
-                <input type="hidden" name="intent" value="undo_merge" />
-                <Button type="submit" variant="secondary">Undo merge of {p.pendingUndo}</Button>
-              </Form>
-            ) : null}
-
-            <Form
-              method="post"
-              onSubmit={(e) => {
-                if (!confirm(`Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
-                  e.preventDefault();
-                }
-              }}
-            >
-              <input type="hidden" name="intent" value="delete_series" />
-              <Button type="submit" variant="danger">Delete series</Button>
-            </Form>
-          </div>
-          {p.hardcover ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-              {p.hardcoverAuthRejected ? null : p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
-                <>
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="hardcover_unlink" />
-                    <Button type="submit" variant="secondary" size="sm">Unlink</Button>
-                  </Form>
-                  <details>
-                    <summary className="cursor-pointer text-xs">Use a different series…</summary>
-                    <HardcoverSetForm />
-                  </details>
-                </>
-              ) : (
-                <>
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="hardcover_match" />
-                    <Button type="submit" variant="secondary" size="sm">Match now</Button>
-                  </Form>
-                  <HardcoverSetForm />
-                </>
-              )}
-            </div>
-          ) : null}
-
-          {p.compareLoadable ? (
-            <Form method="post">
+      {p.hardcover && !p.hardcoverAuthRejected ? (
+        <EditSection
+          id="hardcover" heading="Hardcover" defaultOpen={!!p.hardcoverError}
+          summary={p.compareLoadable ? (
+            <Form method="post" preventScrollReset>
               <input type="hidden" name="intent" value="compare_load" />
               <Button type="submit" variant="secondary" size="sm">Load Hardcover comparison</Button>
             </Form>
-          ) : null}
+          ) : (
+            <p className="text-gray-500 dark:text-gray-400">
+              {p.compare ? "Comparing against Hardcover's list." : "Match this series to compare it with Hardcover's list."}
+            </p>
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-gray-600 dark:text-gray-300">
+            {p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
+              <>
+                <Form method="post" preventScrollReset>
+                  <input type="hidden" name="intent" value="hardcover_unlink" />
+                  <Button type="submit" variant="secondary" size="sm">Unlink</Button>
+                </Form>
+                <details>
+                  <summary className="cursor-pointer text-xs">Use a different series…</summary>
+                  <HardcoverSetForm />
+                </details>
+              </>
+            ) : (
+              <>
+                <Form method="post" preventScrollReset>
+                  <input type="hidden" name="intent" value="hardcover_match" />
+                  <Button type="submit" variant="secondary" size="sm">Match now</Button>
+                </Form>
+                <HardcoverSetForm />
+              </>
+            )}
+          </div>
           {trackMode ? (
-            <Form method="post" className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <Form method="post" preventScrollReset className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
               <input type="hidden" name="intent" value="set_track_mode" />
               <span>Track:</span>
               {TRACK_MODES.map((mode) => (
@@ -575,134 +584,121 @@ export default function SeriesPage() {
               ))}
             </Form>
           ) : null}
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h2>
-            <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
-              {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
-              <Input
-                name="addAuthor" defaultValue={p.addAuthor} placeholder="Search your library by author or title"
-                className="min-w-56 flex-1" aria-label="Search works by author or title"
-              />
-              <Button type="submit" variant="secondary">Find books</Button>
-            </Form>
-            {p.addableWorks.length ? (
-              <Form method="post">
-                <input type="hidden" name="intent" value="add_works" />
-                {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
-                {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
-                <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-orange-600"
-                    ref={(el) => { if (el) el.indeterminate = checkedCount > 0 && !allChecked; }}
-                    checked={allChecked}
-                    onChange={() => setSelected(allChecked ? new Set() : new Set(visibleIds))}
-                  />
-                  Select all
-                </label>
-                <ul className="space-y-2 text-sm">
-                  {p.addableWorks.map((w) => (
-                    <li key={w.id}>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox" name="workId" value={w.id}
-                          className="h-4 w-4 accent-orange-600"
-                          checked={selected.has(w.id)}
-                          onChange={() => toggle(w.id)}
-                          aria-label={`Select ${w.title}`}
-                        />
-                        <span>
-                          {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
-                          {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                <Button type="submit" variant="secondary" size="sm" className="mt-3">
-                  {checkedCount ? `Add ${checkedCount} selected` : "Add selected"}
-                </Button>
-              </Form>
-            ) : (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {p.addAuthor
-                  ? `Nothing matching "${p.addAuthor}" that isn't already in this series.`
-                  : "Search by author or title to find books in your library to add."}
-              </p>
-            )}
-          </section>
+        </EditSection>
+      ) : null}
 
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Merge this series into another</h2>
-            <Form method="get" className="mb-3 flex flex-wrap items-center gap-2">
+      <EditSection
+        id="books" heading="Books" defaultOpen={p.addAuthor !== ""}
+        summary={p.compare ? (
+          <>
+            <ComparisonSummary compare={p.compare} />
+            <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+          </>
+        ) : (
+          <ol className="space-y-2">
+            {p.works.map((w) => (
+              <li key={w.workId} value={w.position ?? undefined} className="flex items-center gap-3">
+                <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
+                <div>
+                  <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+                  {w.position !== null ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
+                  {" — "}
+                  {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
+                  {w.position === null ? <>{" "}<span className={GAP}>#? set position</span></> : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      >
+        {p.compare ? null : (
+          <>
+            <ul className="space-y-2">
+              {p.works.map((w) => (
+                <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">{w.title}</span>
+                  <div className="flex items-center gap-2">
+                    <Form method="post" preventScrollReset className="flex items-center gap-1">
+                      <input type="hidden" name="intent" value="set_position" />
+                      <input type="hidden" name="workId" value={w.workId} />
+                      <Input
+                        name="position" type="number" step="any" defaultValue={w.position ?? ""}
+                        placeholder="#" className="w-16" aria-label={`Position of ${w.title}`}
+                      />
+                      <Button type="submit" variant="secondary" size="sm">Set</Button>
+                    </Form>
+                    <Form method="post" preventScrollReset>
+                      <input type="hidden" name="intent" value="remove_work" />
+                      <input type="hidden" name="workId" value={w.workId} />
+                      <Button type="submit" variant="secondary" size="sm">Remove</Button>
+                    </Form>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Position sets reading order (decimals like 1.5 are fine, to slot a book between two others). Books without a
+              position fall back to sorting by first-publication year, then title.
+            </p>
+          </>
+        )}
+        <div>
+          <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h3>
+          <Form method="get" preventScrollReset className="mb-3 flex flex-wrap items-center gap-2">
+            {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+            <Input
+              name="addAuthor" defaultValue={p.addAuthor} placeholder="Search your library by author or title"
+              className="min-w-56 flex-1" aria-label="Search works by author or title"
+            />
+            <Button type="submit" variant="secondary">Find books</Button>
+          </Form>
+          {p.addableWorks.length ? (
+            <Form method="post" preventScrollReset>
+              <input type="hidden" name="intent" value="add_works" />
               {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
-              <Input
-                name="mergeQ" defaultValue={p.mergeQ} placeholder="Filter series by name"
-                className="min-w-56 flex-1" aria-label="Filter merge targets by name"
-              />
-              <Button type="submit" variant="secondary">Filter</Button>
-            </Form>
-            {p.otherSeries.length ? (
-              <Form method="post" className="flex flex-wrap items-center gap-2">
-                <input type="hidden" name="intent" value="merge" />
-                <Select name="targetId">
-                  {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </Select>
-                <Button type="submit" variant="secondary">Merge this series into selected</Button>
-              </Form>
-            ) : (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {p.mergeQ ? `No other series matching "${p.mergeQ}".` : "No other series to merge into."}
-              </p>
-            )}
-          </section>
-        </div>
-      </details>
-
-      {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
-      {p.compare ? (
-        <>
-          <ComparisonSummary compare={p.compare} />
-          <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
-        </>
-      ) : (
-        <>
-      <ol className="mb-6 space-y-2">
-        {p.works.map((w) => (
-          <li key={w.workId} value={w.position ?? undefined} className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
-              <div>
-                <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-                {" — "}
-                {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Form method="post" className="flex items-center gap-1">
-                <input type="hidden" name="intent" value="set_position" />
-                <input type="hidden" name="workId" value={w.workId} />
-                <Input
-                  name="position" type="number" step="any" defaultValue={w.position ?? ""}
-                  placeholder="#" className="w-16" aria-label={`Position of ${w.title}`}
+              {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
+              <label className="mb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-orange-600"
+                  ref={(el) => { if (el) el.indeterminate = checkedCount > 0 && !allChecked; }}
+                  checked={allChecked}
+                  onChange={() => setSelected(allChecked ? new Set() : new Set(visibleIds))}
                 />
-                <Button type="submit" variant="secondary" size="sm">Set</Button>
-              </Form>
-              <Form method="post">
-                <input type="hidden" name="intent" value="remove_work" />
-                <input type="hidden" name="workId" value={w.workId} />
-                <Button type="submit" variant="secondary" size="sm">Remove</Button>
-              </Form>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <p className="mb-6 -mt-4 text-xs text-gray-500 dark:text-gray-400">
-        Position sets reading order (decimals like 1.5 are fine, to slot a book between two others). Books without a
-        position fall back to sorting by first-publication year, then title.
-      </p>
-        </>
-      )}
+                Select all
+              </label>
+              <ul className="space-y-2 text-sm">
+                {p.addableWorks.map((w) => (
+                  <li key={w.id}>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox" name="workId" value={w.id}
+                        className="h-4 w-4 accent-orange-600"
+                        checked={selected.has(w.id)}
+                        onChange={() => toggle(w.id)}
+                        aria-label={`Select ${w.title}`}
+                      />
+                      <span>
+                        {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
+                        {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <Button type="submit" variant="secondary" size="sm" className="mt-3">
+                {checkedCount ? `Add ${checkedCount} selected` : "Add selected"}
+              </Button>
+            </Form>
+          ) : (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {p.addAuthor
+                ? `Nothing matching "${p.addAuthor}" that isn't already in this series.`
+                : "Search by author or title to find books in your library to add."}
+            </p>
+          )}
+        </div>
+      </EditSection>
 
       {p.candidates.length ? (
         <section className="mb-6">
@@ -758,6 +754,48 @@ export default function SeriesPage() {
             </div>
           </Form>
         </section>
+      ) : null}
+
+      {showMaintenance ? (
+        <Card className="mt-6">
+          <section id="series-maintenance" aria-label="Series maintenance" className="scroll-mt-4 space-y-4">
+            <details open={maintenanceOpen === "rename" ? true : undefined}>
+              <summary className="cursor-pointer text-sm font-medium">Rename…</summary>
+              <Form method="post" preventScrollReset className="mt-3 flex items-center gap-2">
+                <input type="hidden" name="intent" value="rename" />
+                <Input name="name" defaultValue={p.seriesName} aria-label="Series name" />
+                <Button type="submit" variant="secondary">Rename</Button>
+              </Form>
+            </details>
+            <details open={maintenanceOpen === "merge" || p.mergeQ !== "" ? true : undefined}>
+              <summary className="cursor-pointer text-sm font-medium">Merge into another series…</summary>
+              <div className="mt-3">
+                <Form method="get" preventScrollReset className="mb-3 flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="manage" value="merge" />
+                  {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
+                  <Input
+                    name="mergeQ" defaultValue={p.mergeQ} placeholder="Filter series by name"
+                    className="min-w-56 flex-1" aria-label="Filter merge targets by name"
+                  />
+                  <Button type="submit" variant="secondary">Filter</Button>
+                </Form>
+                {p.otherSeries.length ? (
+                  <Form method="post" className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="intent" value="merge" />
+                    <Select name="targetId">
+                      {p.otherSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </Select>
+                    <Button type="submit" variant="secondary">Merge this series into selected</Button>
+                  </Form>
+                ) : (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {p.mergeQ ? `No other series matching "${p.mergeQ}".` : "No other series to merge into."}
+                  </p>
+                )}
+              </div>
+            </details>
+          </section>
+        </Card>
       ) : null}
     </div>
   );

@@ -7,6 +7,7 @@ import { Button } from "../components/Button";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
+import { GAP } from "../lib/ui";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { RowMenu } from "../components/RowMenu";
@@ -257,7 +258,6 @@ export async function clientAction({ request, serverAction }: Route.ClientAction
   }
 }
 
-const GAP = "rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 py-px text-xs text-orange-700 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300";
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 export default function WorkPage() {

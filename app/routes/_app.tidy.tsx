@@ -1,0 +1,205 @@
+import type { ReactNode } from "react";
+import { Form, Link, redirect, useLoaderData } from "react-router";
+import type { Route } from "./+types/_app.tidy";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { PageHeader } from "../components/PageHeader";
+import { ReleaseCheckControl } from "../components/ReleaseCheck";
+import { ReleasesInbox } from "../components/ReleasesInbox";
+import { getDb } from "../db/client.server";
+import { requireAuth } from "../lib/auth.server";
+import { findDuplicateWorkGroups } from "../lib/catalog.server";
+import { handleCleanupAction } from "../lib/cleanup-actions.server";
+import { suggestedFollows } from "../lib/follows.server";
+import { handleReleaseAction } from "../lib/release-actions.server";
+import { inboxGroups, releaseCheckState } from "../lib/releases.server";
+import { GAP_KINDS, type GapKind, ignoreGap, listDataGaps } from "../lib/tidy.server";
+
+export async function loader({ request }: Route.LoaderArgs) {
+  await requireAuth(request);
+  const db = getDb();
+  return {
+    duplicates: findDuplicateWorkGroups(db),
+    releases: { groups: inboxGroups(db, { showAll: false }).groups },
+    checkState: releaseCheckState(db),
+    suggestions: suggestedFollows(db, -1),
+    gaps: listDataGaps(db),
+  };
+}
+
+function positiveInt(value: FormDataEntryValue | null): number | null {
+  const n = Number(value);
+  return typeof value === "string" && value.trim() !== "" && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+export async function action({ request }: Route.ActionArgs) {
+  await requireAuth(request);
+  const db = getDb();
+  const form = await request.formData();
+
+  if (form.get("intent") === "ignore_gap") {
+    const kind = String(form.get("kind"));
+    const workId = positiveInt(form.get("workId"));
+    const seriesId = positiveInt(form.get("seriesId"));
+    if (!(GAP_KINDS as readonly string[]).includes(kind)) throw new Response("bad kind", { status: 400 });
+    if (workId === null) throw new Response("bad work", { status: 400 });
+    if (kind === "series_position" && seriesId === null) throw new Response("bad series", { status: 400 });
+    ignoreGap(db, kind as GapKind, workId, kind === "series_position" ? seriesId! : undefined);
+    return redirect("/tidy");
+  }
+
+  const response = handleReleaseAction(db, form, "/tidy") ?? handleCleanupAction(db, form, "/tidy");
+  if (!response) throw new Response("bad intent", { status: 400 });
+  return response;
+}
+
+const LINK = "hover:text-orange-600 dark:hover:text-orange-400";
+
+function Section({ title, count, aside, children }: {
+  title: string; count: number; aside?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <details open className="mb-4 rounded-xl bg-white p-4 shadow-card dark:bg-gray-900 dark:shadow-card-dark">
+      <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          {title} <Badge tone="accent">{count}</Badge>
+        </h2>
+      </summary>
+      <div className="mt-3">
+        {aside}
+        {count === 0 ? <Nothing /> : children}
+      </div>
+    </details>
+  );
+}
+
+function Nothing() {
+  return <p className="text-sm text-gray-500 dark:text-gray-400">Nothing here.</p>;
+}
+
+function IgnoreForm({ kind, workId, seriesId }: { kind: GapKind; workId: number; seriesId?: number }) {
+  return (
+    <Form method="post" preventScrollReset>
+      <input type="hidden" name="intent" value="ignore_gap" />
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="workId" value={workId} />
+      {seriesId !== undefined ? <input type="hidden" name="seriesId" value={seriesId} /> : null}
+      <Button type="submit" variant="secondary" size="sm">Ignore</Button>
+    </Form>
+  );
+}
+
+function GapList({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <details className="rounded-lg border border-gray-100 px-3 py-2 dark:border-gray-800">
+      <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-200">
+        {title} <Badge tone="accent">{count}</Badge>
+      </summary>
+      <div className="mt-2">{count === 0 ? <Nothing /> : children}</div>
+    </details>
+  );
+}
+
+export default function Tidy() {
+  const { duplicates, releases, checkState, suggestions, gaps } = useLoaderData<typeof loader>();
+  const releaseCount = releases.groups.reduce((n, g) => n + g.rows.length, 0);
+  const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length;
+  return (
+    <div>
+      <PageHeader title="Tidy up" />
+
+      <Section title="Possible duplicates" count={duplicates.length}>
+        <ul className="space-y-3 text-sm">
+          {duplicates.map((g) => (
+            <li key={g.key} className="space-y-1.5">
+              {g.works.map((w) => (
+                <div key={w.id} className="flex items-center justify-between gap-2">
+                  <Link to={`/works/${w.id}`} className={LINK}>{w.title}</Link>
+                  <Form method="post" preventScrollReset>
+                    <input type="hidden" name="intent" value="merge_duplicate_work" />
+                    <input type="hidden" name="targetId" value={w.id} />
+                    <input
+                      type="hidden" name="sourceIds"
+                      value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
+                    />
+                    <Button type="submit" variant="secondary" size="sm">Keep this one</Button>
+                  </Form>
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section
+        title="New releases"
+        count={releaseCount}
+        aside={
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <ReleaseCheckControl state={checkState} />
+            <Link to="/releases" className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400">Full view</Link>
+          </div>
+        }
+      >
+        <ReleasesInbox groups={releases.groups} />
+      </Section>
+
+      <Section title="Suggested follows" count={suggestions.length}>
+        <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+          {suggestions.map((s) => (
+            <li key={s.seriesId} className="flex items-center justify-between gap-2 py-2">
+              <div>
+                <Link to={`/series/${s.seriesId}`} className={`font-medium ${LINK}`}>{s.name}</Link>
+                {" "}<span className="text-gray-500 dark:text-gray-400">({s.readCount} read)</span>
+              </div>
+              <Form method="post" preventScrollReset className="flex gap-1">
+                <input type="hidden" name="seriesId" value={s.seriesId} />
+                <Button name="intent" value="follow" type="submit" variant="secondary" size="sm">Follow</Button>
+                <Button name="intent" value="dismiss" type="submit" variant="secondary" size="sm">Dismiss</Button>
+              </Form>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title="Data gaps" count={gapCount}>
+        <div className="space-y-2">
+          <GapList title="Series links with no position" count={gaps.seriesPosition.length}>
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.seriesPosition.map((g) => (
+                <li key={`${g.seriesId}-${g.workId}`} className="flex items-center justify-between gap-2 py-2">
+                  <span>
+                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    {" in "}
+                    <Link to={`/series/${g.seriesId}`} className={LINK}>{g.seriesName}</Link>
+                  </span>
+                  <IgnoreForm kind="series_position" workId={g.workId} seriesId={g.seriesId} />
+                </li>
+              ))}
+            </ul>
+          </GapList>
+          <GapList title="Books with no creators" count={gaps.noCreators.length}>
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.noCreators.map((g) => (
+                <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
+                  <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                  <IgnoreForm kind="no_creators" workId={g.workId} />
+                </li>
+              ))}
+            </ul>
+          </GapList>
+          <GapList title="Books with no year" count={gaps.noYear.length}>
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.noYear.map((g) => (
+                <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
+                  <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                  <IgnoreForm kind="no_year" workId={g.workId} />
+                </li>
+              ))}
+            </ul>
+          </GapList>
+        </div>
+      </Section>
+    </div>
+  );
+}

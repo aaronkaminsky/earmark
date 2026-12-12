@@ -33,8 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **UX/UI refresh, slices 4–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–3 are done (see Done below).
-  - **Slice 4, Tidy up:** the Releases section, data gaps with Ignore, and the sidebar count.
+- **UX/UI refresh, slices 5–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 are done (see Done below).
   - **Slice 5, Library and Series cleanup:** Library loses the widgets above its table; Series absorbs Follows, gains new-release badges, and gets a restyled header and menu. This should also settle two items raised from using the app:
     - On the library page, search is awkward: typing changes the results below the dashboard boxes, which are sometimes off screen, so it looks like nothing happened.
     - On the series page, edit controls have the same visual weight as the information (the book page half of this was fixed by slice 2).
@@ -88,6 +87,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **The nav badge undercounts the inbox on purpose, and nothing in the inbox writes `state = 'seen'`.** The `seen`/`seen_all` intents were removed when `/releases` became a triage inbox; `seen` is still produced by "Find missing books" (`checkSeriesNow`). `newReleaseCount` counts only `state = 'new'` English rows, while the inbox shows every `new` and `seen` row (680 vs. 773 when measured), and there's no way to acknowledge the pile without acting on a row.
 - **Back to `/releases` after a full page reload elsewhere loses your place.** Open groups live in `sessionStorage`, so a full load renders every group collapsed, opens the remembered ones after hydration, and `<ScrollRestoration>` has already restored against the short page. Client-side Back is unaffected. A fix would move the open set into a cookie; deliberately not built.
 - **`/releases` per-row form must not be collapsed into a plain `preventScrollReset` prop.** It submits through `useSubmit` with the clicked button so adds keep scroll position while "Other series…" deliberately opens the book's page at the top.
+- **Ignored gaps follow the work, not the fix.** An ignored gap stays hidden even if it is later fixed and broken again, and merging a work or a series (including the automatic duplicate-series merge at startup) moves its series links without carrying their Ignores.
 - **Provider cooldown state is per-process and in-memory,** so it doesn't survive a restart and isn't shared with any future worker. Revisit if the release sweep moves out of process.
 - **Background release checks:** a server restart mid-run disables Check for up to 10 minutes (until the stale "running" row ages out); one follow taking over 10 minutes (repeated 429 retries) could let a second check start; each dashboard refresh re-runs its full loader.
 - **Google Books:** field operators return zero results for API-key requests, so the author search sends a quoted plain phrase and filters by credited author inside the provider; title and ISBN lookups go to Open Library instead. Plain-phrase volume swings unpredictably against Open Library, `maxResults=40` returned `503 backendFailed` on 4 of 7 attempts, and only `429` is retried (`http.server.ts:112`), so a 503 marks the run `degraded`. Google Books is deliberately unpaged.
@@ -107,6 +107,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).
 - 2026-12-11 — **A write during a backup no longer fails that night's run:** the counts and the copy are taken inside one read transaction on the source.
 - 2026-11-27 — **Covers:** Change cover (upload or link) and Remove my cover on the book page; Hardcover covers carried into Up next and Hardcover-added books, with a one-off backfill (PR #84, #85). `docs/superpowers/specs/2026-11-27-covers-design.md`
 - 2026-11-27 — **Now polish, phase 1:** Up next rows lead with the next book's cover; Recently changed says what changed, from `library_entry_change` triggers (PR #83). `docs/superpowers/specs/2026-11-27-now-polish-design.md`

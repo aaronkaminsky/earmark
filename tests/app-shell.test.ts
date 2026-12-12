@@ -4,9 +4,9 @@ import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
 import { AppShell } from "../app/components/AppShell";
 
-function render(path: string, newReleases = 0): string {
+function render(path: string, tidyCount = 0): string {
   const Stub = createRoutesStub([
-    { path: "/", Component: () => createElement(AppShell, { newReleases }), children: [{ path: "*", Component: () => null }] },
+    { path: "/", Component: () => createElement(AppShell, { tidyCount }), children: [{ path: "*", Component: () => null }] },
   ]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: [path] }));
 }
@@ -29,17 +29,18 @@ const moreMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?
 
 test("sidebar nav links every section and marks only the current one", () => {
   const nav = mainNav(render("/series"));
-  for (const href of ["/", "/library", "/series", "/creators", "/follows", "/releases"]) {
+  for (const href of ["/", "/tidy", "/library", "/series", "/creators", "/follows"]) {
     expect(nav).toContain(`href="${href}"`);
   }
+  expect(nav).not.toContain('href="/releases"');
   expect(nav).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/series"|<a [^>]*href="\/series"[^>]*aria-current="page"/);
   expect(nav).not.toMatch(/<a [^>]*aria-current="page"[^>]*href="\/"|<a [^>]*href="\/"[^>]*aria-current="page"/);
 });
 
-test("releases badge shows the count only when above zero", () => {
+test("Tidy up badge shows the count only when above zero", () => {
   expect(mainNav(render("/", 55))).toContain(">55<");
   const none = mainNav(render("/", 0));
-  expect(none).toContain('href="/releases"');
+  expect(none).toContain('href="/tidy"');
   expect(none).not.toContain(">0<");
 });
 
@@ -68,9 +69,9 @@ test("the shell adds no h1, ol, or Search/Add button", () => {
 const tabsNav = (html: string) => section(html, /<nav aria-label="Tabs"/, "nav");
 const phoneMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?=<summary aria-label="Menu")/, "details");
 
-test("the tab bar links exactly Now, Library, Releases and Scan", () => {
+test("the tab bar links exactly Now, Tidy up, Library and Scan", () => {
   const tabs = tabsNav(render("/", 3));
-  expect([...tabs.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["/", "/library", "/releases", "/scan"]);
+  expect([...tabs.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["/", "/tidy", "/library", "/scan"]);
   expect(tabs).toContain(">3<");
 });
 

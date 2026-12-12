@@ -1,0 +1,132 @@
+import { beforeAll, expect, test } from "vitest";
+import { createTestDb, getDb } from "../app/db/client.server";
+import { creator, follow, libraryEntry, release, series, seriesWork, work, workCreator } from "../app/db/schema";
+import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { ignoreGap, listDataGaps, tidyCount } from "../app/lib/tidy.server";
+
+type TestDb = ReturnType<typeof createTestDb>;
+
+beforeAll(() => {
+  process.env.DATABASE_PATH = ":memory:";
+});
+
+function addWork(db: TestDb, title: string, o: { year?: number | null; creator?: boolean } = {}) {
+  const [w] = db.insert(work).values({
+    title, firstPublicationYear: o.year === undefined ? 2000 : o.year,
+  }).returning().all();
+  if (o.creator !== false) {
+    const name = `Author of ${title}`;
+    const [c] = db.insert(creator).values({ name }).returning().all();
+    db.insert(workCreator).values({ workId: w.id, creatorId: c.id }).run();
+  }
+  return w.id;
+}
+
+function addSeries(db: TestDb, name: string) {
+  return db.insert(series).values({ name }).returning().all()[0].id;
+}
+
+function place(db: TestDb, seriesId: number, workId: number, position: number | null) {
+  db.insert(seriesWork).values({ seriesId, workId, position }).run();
+}
+
+test("listDataGaps lists the three kinds and nothing else", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "S");
+  const a = addWork(db, "A");
+  place(db, s, a, null);
+  const b = addWork(db, "B", { creator: false });
+  const c = addWork(db, "C", { year: null });
+  const d = addWork(db, "D");
+  place(db, s, d, 2);
+  addWork(db, "E");
+
+  const gaps = listDataGaps(db);
+  expect(gaps.seriesPosition).toEqual([{ seriesId: s, seriesName: "S", workId: a, title: "A" }]);
+  expect(gaps.noCreators).toEqual([{ workId: b, title: "B" }]);
+  expect(gaps.noYear).toEqual([{ workId: c, title: "C" }]);
+});
+
+test("listDataGaps orders by name then title, ignoring case", () => {
+  const db = createTestDb();
+  const sb = addSeries(db, "bravo");
+  const sa = addSeries(db, "Alpha");
+  place(db, sb, addWork(db, "x"), null);
+  place(db, sa, addWork(db, "Zed"), null);
+  place(db, sa, addWork(db, "apple"), null);
+  addWork(db, "zeta", { year: null });
+  addWork(db, "Alef", { year: null });
+
+  const gaps = listDataGaps(db);
+  expect(gaps.seriesPosition.map((g) => `${g.seriesName}/${g.title}`)).toEqual(["Alpha/apple", "Alpha/Zed", "bravo/x"]);
+  expect(gaps.noYear.map((g) => g.title)).toEqual(["Alef", "zeta"]);
+});
+
+test("ignoring a gap hides only that gap", () => {
+  const db = createTestDb();
+  const s1 = addSeries(db, "S1");
+  const s2 = addSeries(db, "S2");
+  const f = addWork(db, "F", { creator: false, year: null });
+  place(db, s1, f, null);
+  place(db, s2, f, null);
+  expect(listDataGaps(db).noCreators.map((g) => g.workId)).toEqual([f]);
+  expect(listDataGaps(db).seriesPosition).toHaveLength(2);
+
+  ignoreGap(db, "no_creators", f);
+  let gaps = listDataGaps(db);
+  expect(gaps.noCreators).toEqual([]);
+  expect(gaps.noYear.map((g) => g.workId)).toEqual([f]);
+
+  ignoreGap(db, "series_position", f, s1);
+  gaps = listDataGaps(db);
+  expect(gaps.seriesPosition.map((g) => [g.seriesId, g.workId])).toEqual([[s2, f]]);
+});
+
+test("ignoreGap is idempotent", () => {
+  const db = createTestDb();
+  const f = addWork(db, "F", { creator: false });
+  ignoreGap(db, "no_creators", f);
+  expect(() => ignoreGap(db, "no_creators", f)).not.toThrow();
+  const rows = db.$client.prepare("SELECT kind, work_id, series_id FROM gap_ignore").all();
+  expect(rows).toEqual([{ kind: "no_creators", work_id: f, series_id: 0 }]);
+});
+
+test("tidyCount sums duplicates, new releases, all suggestions and gaps", () => {
+  const db = createTestDb();
+  // one duplicate pair: same title and author
+  const [dupAuthor] = db.insert(creator).values({ name: "Dup Author" }).returning().all();
+  for (let i = 0; i < 2; i++) {
+    const [w] = db.insert(work).values({ title: "Twin Book", firstPublicationYear: 2001 }).returning().all();
+    db.insert(workCreator).values({ workId: w.id, creatorId: dupAuthor.id }).run();
+  }
+  // two new English releases on a followed series
+  const followed = addSeries(db, "Followed");
+  setSeriesFollowStatus(db, followed, "active");
+  const [f] = db.select().from(follow).all();
+  db.insert(release).values([
+    { followId: f.id, title: "R1", provider: "s", providerRef: "r1", matchKey: "r1", language: "en" },
+    { followId: f.id, title: "R2", provider: "s", providerRef: "r2", matchKey: "r2", language: null },
+  ]).run();
+  // six suggestable series: two read works each, unfollowed
+  for (let i = 0; i < 6; i++) {
+    const sid = addSeries(db, `Suggest ${i}`);
+    for (let j = 0; j < 2; j++) {
+      const w = addWork(db, `Sg ${i}-${j}`);
+      place(db, sid, w, j + 1);
+      db.insert(libraryEntry).values({ workId: w, status: "read" }).run();
+    }
+  }
+  // two gaps
+  addWork(db, "No creator", { creator: false });
+  addWork(db, "No year", { year: null });
+
+  const gaps = listDataGaps(db);
+  const gapTotal = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length;
+  expect(gapTotal).toBeGreaterThanOrEqual(2);
+  expect(tidyCount(db)).toBe(1 + 2 + 6 + gapTotal);
+});
+
+test("migration 0018 creates gap_ignore", () => {
+  const cols = getDb().$client.prepare("PRAGMA table_info(gap_ignore)").all() as { name: string }[];
+  expect(cols.map((c) => c.name)).toEqual(["kind", "work_id", "series_id", "created_at"]);
+});

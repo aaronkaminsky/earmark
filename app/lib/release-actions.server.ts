@@ -1,0 +1,46 @@
+import { redirect } from "react-router";
+import type { Db } from "../db/client.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
+import type { LibraryStatus } from "./import.server";
+import { addReleaseToLibrary, dismissReleases, startReleaseCheck } from "./releases.server";
+
+// Narrower than addReleaseToLibrary accepts: a candidate that just arrived cannot sensibly be
+// "abandoned" or "excluded". The creator backlist offers the full vocabulary, because a backlist
+// is retrospective -- the same way SCAN_STATUSES narrows this vocabulary for a different context.
+const ADD_STATUSES = ["want_to_read", "in_progress", "read"] as const;
+
+export function handleReleaseAction(db: Db, form: FormData, redirectTarget: string): Response | null {
+  const intent = String(form.get("intent"));
+
+  if (intent === "check") {
+    // Runs in the background; the page shows its progress. Refused quietly if one is running.
+    startReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
+    return redirect(redirectTarget);
+  }
+
+  if (intent === "dismiss_selected") {
+    const ids = form.getAll("releaseId").map((v) => Number(v));
+    if (ids.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad release", { status: 400 });
+    if (ids.length) dismissReleases(db, ids);
+    return redirect(redirectTarget);
+  }
+
+  if (intent !== "add" && intent !== "add_library" && intent !== "add_elsewhere") return null;
+
+  const releaseId = Number(form.get("releaseId"));
+  if (!Number.isInteger(releaseId) || releaseId <= 0) throw new Response("bad release", { status: 400 });
+
+  const status = String(form.get("status"));
+  if (!(ADD_STATUSES as readonly string[]).includes(status)) {
+    throw new Response("bad status", { status: 400 });
+  }
+  // Only `add` links the surfacing series; `add_library` and `add_elsewhere` do not.
+  const linkSeries = intent === "add";
+  let workId: number;
+  try {
+    workId = addReleaseToLibrary(db, releaseId, { status: status as LibraryStatus, linkSeries });
+  } catch {
+    throw new Response("release not found", { status: 404 });
+  }
+  return redirect(intent === "add_elsewhere" ? `/works/${workId}` : redirectTarget);
+}

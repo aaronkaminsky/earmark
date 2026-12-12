@@ -1,0 +1,252 @@
+import bcrypt from "bcryptjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
+import { beforeAll, expect, test } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { getDb } from "../app/db/client.server";
+import {
+  creator, follow, followSuppression, gapIgnore, libraryEntry, release, series, seriesWork, work, workCreator,
+} from "../app/db/schema";
+import { matchKey } from "../app/lib/normalize";
+import { listDataGaps } from "../app/lib/tidy.server";
+
+beforeAll(() => {
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.SESSION_SECRET = "test-secret";
+  process.env.DATABASE_PATH = ":memory:";
+  process.env.FIXTURE_PROVIDERS = "1";
+});
+
+async function authedRequest(url: string, init?: RequestInit) {
+  const { createSessionCookie } = await import("../app/lib/auth.server");
+  const cookie = (await createSessionCookie("pw"))!;
+  return new Request(url, { ...init, headers: { ...init?.headers, Cookie: cookie } });
+}
+
+async function post(form: Record<string, string>) {
+  const { action } = await import("../app/routes/_app.tidy");
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(form)) fd.set(k, v);
+  return (await (action as any)({
+    request: await authedRequest("http://x/tidy", { method: "POST", body: fd }),
+  })) as Response;
+}
+
+function addWork(title: string, o: { year?: number | null; creatorName?: string | null } = {}) {
+  const db = getDb();
+  const [w] = db.insert(work).values({
+    title, firstPublicationYear: o.year === undefined ? 2000 : o.year,
+  }).returning().all();
+  const name = o.creatorName === undefined ? `Author of ${title}` : o.creatorName;
+  if (name !== null) {
+    const c = db.select().from(creator).where(eq(creator.name, name)).all()[0]
+      ?? db.insert(creator).values({ name }).returning().all()[0];
+    db.insert(workCreator).values({ workId: w.id, creatorId: c.id }).run();
+  }
+  return w.id;
+}
+
+function seedInboxRelease(title: string) {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: `Followed for ${title}` }).returning().all();
+  const [f] = db.insert(follow).values({ targetType: "series", targetId: s.id, status: "active" }).returning().all();
+  const [r] = db.insert(release).values({
+    followId: f.id, title, provider: "stub", providerRef: `ref-${title}`,
+    matchKey: matchKey(title, "Frank Herbert"), state: "new",
+    rawData: JSON.stringify({ provider: "stub", externalId: `ref-${title}`, title, authors: ["Frank Herbert"], isbns: [] }),
+  }).returning().all();
+  return { seriesId: s.id, releaseId: r.id };
+}
+
+function seedSuggestableSeries(name: string) {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name }).returning().all();
+  for (const pos of [1, 2]) {
+    const w = addWork(`${name} ${pos}`);
+    db.insert(seriesWork).values({ seriesId: s.id, workId: w, position: pos }).run();
+    db.insert(libraryEntry).values({ workId: w, status: "read" }).run();
+  }
+  return s.id;
+}
+
+const gapRows = () => getDb().select().from(gapIgnore).all();
+
+// This test runs first, on an empty database, because it asserts exact counts.
+test("the loader returns every section", async () => {
+  const db = getDb();
+  const twinA = addWork("Twin Book", { creatorName: "Twin Author" });
+  const twinB = addWork("Twin Book", { creatorName: "Twin Author" });
+  const noCreators = addWork("Orphan Book", { creatorName: null });
+  const noYear = addWork("Undated Book", { year: null });
+  const [gapSeries] = db.insert(series).values({ name: "Gap Series" }).returning().all();
+  const unplaced = addWork("Unplaced Book");
+  db.insert(seriesWork).values({ seriesId: gapSeries.id, workId: unplaced, position: null }).run();
+  seedInboxRelease("Fresh Release");
+  for (let i = 1; i <= 6; i++) seedSuggestableSeries(`Suggestable ${i}`);
+
+  const { loader } = await import("../app/routes/_app.tidy");
+  const data = await (loader as any)({ request: await authedRequest("http://x/tidy") });
+  expect(data.duplicates).toHaveLength(1);
+  expect(data.duplicates[0].works.map((w: any) => w.id).sort()).toEqual([twinA, twinB].sort());
+  expect(data.releases.groups).toHaveLength(1);
+  expect(data.suggestions).toHaveLength(6);
+  expect(data.checkState.kind).toBe("idle");
+  expect(data.gaps.seriesPosition).toEqual([
+    { seriesId: gapSeries.id, seriesName: "Gap Series", workId: unplaced, title: "Unplaced Book" },
+  ]);
+  expect(data.gaps.noCreators).toEqual([{ workId: noCreators, title: "Orphan Book" }]);
+  expect(data.gaps.noYear).toEqual([{ workId: noYear, title: "Undated Book" }]);
+});
+
+test("ignore_gap hides the item and redirects to /tidy", async () => {
+  const w = addWork("Ignorable", { year: null });
+  expect(listDataGaps(getDb()).noYear.map((g) => g.workId)).toContain(w);
+
+  const res = await post({ intent: "ignore_gap", kind: "no_year", workId: String(w) });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/tidy");
+  expect(listDataGaps(getDb()).noYear.map((g) => g.workId)).not.toContain(w);
+});
+
+test("ignore_gap on a series position stores that series and hides only that pairing", async () => {
+  const db = getDb();
+  const [s1] = db.insert(series).values({ name: "Pair One" }).returning().all();
+  const [s2] = db.insert(series).values({ name: "Pair Two" }).returning().all();
+  const w = addWork("In Two Series");
+  db.insert(seriesWork).values([
+    { seriesId: s1.id, workId: w, position: null },
+    { seriesId: s2.id, workId: w, position: null },
+  ]).run();
+  const pairs = () => listDataGaps(db).seriesPosition.filter((g) => g.workId === w).map((g) => g.seriesId);
+  expect(pairs().sort()).toEqual([s1.id, s2.id].sort());
+
+  const res = await post({ intent: "ignore_gap", kind: "series_position", workId: String(w), seriesId: String(s1.id) });
+  expect(res.status).toBe(302);
+  expect(pairs()).toEqual([s2.id]);
+});
+
+test.each([
+  { kind: "no_cover", workId: "1" },
+  { kind: "no_year", workId: "x" },
+  { kind: "no_year", workId: "0" },
+  { kind: "series_position", workId: "1" },
+  { kind: "series_position", workId: "1", seriesId: "0" },
+] as Record<string, string>[])("ignore_gap rejects %o with 400 and writes nothing", async (form) => {
+  const before = gapRows().length;
+  let caught: any;
+  try { await post({ intent: "ignore_gap", ...form }); } catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+  expect(gapRows()).toHaveLength(before);
+});
+
+test("ignore_gap for a non-series kind ignores a stray seriesId", async () => {
+  const w = addWork("Stray Series Id", { year: null });
+  const res = await post({ intent: "ignore_gap", kind: "no_year", workId: String(w), seriesId: "junk" });
+  expect(res.status).toBe(302);
+  expect(gapRows().find((r) => r.workId === w)?.seriesId).toBe(0);
+});
+
+test("release adds posted to /tidy come back to /tidy", async () => {
+  const a = seedInboxRelease("Added Here");
+  const added = await post({ intent: "add", releaseId: String(a.releaseId), status: "want_to_read" });
+  expect(added.status).toBe(302);
+  expect(added.headers.get("Location")).toBe("/tidy");
+  expect(getDb().select().from(release).where(eq(release.id, a.releaseId)).all()[0].state).toBe("added");
+
+  const b = seedInboxRelease("Added Elsewhere");
+  const elsewhere = await post({ intent: "add_elsewhere", releaseId: String(b.releaseId), status: "want_to_read" });
+  expect(elsewhere.status).toBe(302);
+  expect(elsewhere.headers.get("Location")).toMatch(/^\/works\/\d+$/);
+
+  const c = seedInboxRelease("Dismissed Here");
+  const dismissed = await post({ intent: "dismiss_selected", releaseId: String(c.releaseId) });
+  expect(dismissed.status).toBe(302);
+  expect(dismissed.headers.get("Location")).toBe("/tidy");
+  expect(getDb().select().from(release).where(eq(release.id, c.releaseId)).all()[0].state).toBe("dismissed");
+});
+
+test("follow and dismiss from /tidy come back to /tidy", async () => {
+  const db = getDb();
+  const toFollow = seedSuggestableSeries("Follow Me");
+  const followed = await post({ intent: "follow", seriesId: String(toFollow) });
+  expect(followed.status).toBe(302);
+  expect(followed.headers.get("Location")).toBe("/tidy");
+  expect(db.select().from(follow).where(and(eq(follow.targetType, "series"), eq(follow.targetId, toFollow))).all()
+    .map((f) => f.status)).toEqual(["active"]);
+
+  const toDismiss = seedSuggestableSeries("Dismiss Me");
+  const dismissed = await post({ intent: "dismiss", seriesId: String(toDismiss) });
+  expect(dismissed.status).toBe(302);
+  expect(dismissed.headers.get("Location")).toBe("/tidy");
+  expect(db.select().from(followSuppression).where(eq(followSuppression.targetId, toDismiss)).all()).toHaveLength(1);
+});
+
+test("an unknown intent is a 400", async () => {
+  let caught: any;
+  try { await post({ intent: "nonsense" }); } catch (e) { caught = e; }
+  expect(caught.status).toBe(400);
+});
+
+async function render(over: Record<string, unknown>): Promise<string> {
+  const route = await import("../app/routes/_app.tidy");
+  const request = await authedRequest("http://x/tidy");
+  const data = { ...(await (route.loader as any)({ request, params: {} })), ...over };
+  const Stub = createRoutesStub([{ id: "tidy", path: "/tidy", Component: route.default as any, loader: () => data }]);
+  return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/tidy"], hydrationData: { loaderData: { tidy: data } } }));
+}
+
+test("the page renders the four sections in order, with linked, ignorable gap items", async () => {
+  const html = await render({
+    gaps: {
+      seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }],
+      noCreators: [{ workId: 22, title: "Nameless" }],
+      noYear: [{ workId: 23, title: "Undated" }],
+    },
+  });
+  const at = ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"].map((t) => {
+    const m = html.match(new RegExp(`<h2[^>]*>${t}(?:<|\\s)`));
+    expect(m, t).not.toBeNull();
+    return m!.index!;
+  });
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+
+  const gapSection = html.slice(html.indexOf("Data gaps"));
+  expect(gapSection).toContain('href="/works/21"');
+  expect(gapSection).toContain('href="/series/11"');
+  expect(gapSection).toContain('href="/works/22"');
+  expect(gapSection).toContain('href="/works/23"');
+  const ignores = gapSection.match(/<button[^>]*>Ignore<\/button>/g) ?? [];
+  expect(ignores).toHaveLength(3);
+  const seriesForm = gapSection.match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*value="series_position"[\s\S]*?<\/form>/)?.[0] ?? "";
+  expect(seriesForm).toContain('name="seriesId" value="11"');
+  expect(seriesForm).toContain('name="workId" value="21"');
+  expect(seriesForm).toContain('name="intent" value="ignore_gap"');
+});
+
+test("empty sections still render with Nothing here.", async () => {
+  const html = await render({
+    duplicates: [], releases: { groups: [] }, suggestions: [],
+    gaps: { seriesPosition: [], noCreators: [], noYear: [] },
+  });
+  for (const t of ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"]) {
+    expect(html).toMatch(new RegExp(`<h2[^>]*>${t}(?:<|\\s)`));
+  }
+  expect(html.match(/Nothing here\./g)!.length).toBeGreaterThanOrEqual(3);
+});
+
+test.each([
+  { name: "with releases", over: {} },
+  { name: "empty", over: { releases: { groups: [] } } },
+])("summaries hold only the heading, and the release controls sit in the body ($name)", async ({ over }) => {
+  const html = await render(over);
+  const summaries = [...html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)].map((m) => m[1]);
+  const releaseSummary = summaries.find((s) => s.includes("New releases"));
+  expect(releaseSummary).toBeDefined();
+  for (const s of summaries) {
+    expect(s).not.toMatch(/<form|<a |<details|<button/);
+  }
+  const body = html.slice(html.indexOf("New releases"), html.indexOf("Suggested follows"));
+  expect(body).toContain('name="intent" value="check"');
+  expect(body).toContain('href="/releases"');
+});

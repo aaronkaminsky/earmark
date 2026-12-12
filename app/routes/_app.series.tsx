@@ -1,18 +1,23 @@
 import { Layers } from "lucide-react";
-import { Form, Link, useLoaderData, useSearchParams } from "react-router";
+import { Form, Link, redirect, useLoaderData, useLocation, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.series";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { RowMenu } from "../components/RowMenu";
 import { Select } from "../components/Select";
 import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
+import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
+import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { cn } from "../lib/cn";
 import { nextUpWidget } from "../lib/dashboard.server";
+import { FOLLOW_STATUSES, setSeriesFollowStatus } from "../lib/follows.server";
+import { newReleasesBySeries } from "../lib/releases.server";
 import { listAllSeries } from "../lib/series.server";
 import { getSeriesSource } from "../providers/index.server";
 
@@ -26,6 +31,22 @@ const FOLLOW_FILTER_LABELS: Record<(typeof FOLLOW_FILTERS)[number], string> = {
   none: "not followed",
 };
 
+export async function action({ request }: Route.ActionArgs) {
+  await requireAuth(request);
+  const form = await request.formData();
+  if (form.get("intent") !== "set_follow") throw new Response("Unknown intent", { status: 400 });
+  const idRaw = String(form.get("seriesId") ?? "");
+  const status = String(form.get("status") ?? "");
+  if (!/^[1-9]\d*$/.test(idRaw)) throw new Response("Bad series id", { status: 400 });
+  if (!(FOLLOW_STATUSES as readonly string[]).includes(status)) throw new Response("Bad status", { status: 400 });
+  const db = getDb();
+  const seriesId = Number(idRaw);
+  if (db.select({ id: series.id }).from(series).where(eq(series.id, seriesId)).all().length === 0) throw new Response("Series not found", { status: 404 });
+  setSeriesFollowStatus(db, seriesId, status as (typeof FOLLOW_STATUSES)[number]);
+  const returnTo = form.get("returnTo");
+  return redirect("/series" + (typeof returnTo === "string" && returnTo.startsWith("?") ? returnTo : ""));
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const url = new URL(request.url);
@@ -37,19 +58,24 @@ export async function loader({ request }: Route.LoaderArgs) {
   const followStatus = FOLLOW_FILTERS.includes(followParam as (typeof FOLLOW_FILTERS)[number])
     ? (followParam as (typeof FOLLOW_FILTERS)[number]) : undefined;
   const db = getDb();
+  const withNew = <T extends { id: number; followStatus: string | null }>(list: T[]) => {
+    const news = newReleasesBySeries(db);
+    return list.map((r) => ({ ...r, newCount: r.followStatus === "active" ? (news.get(r.id) ?? 0) : 0 }));
+  };
   const q = url.searchParams.get("q") ?? undefined;
   if (followParam === UP_NEXT) {
     // Followed series with something to read next: the same rows Now's Up next counts.
     const ids = new Set((await nextUpWidget(db, getSeriesSource(db), Infinity)).map((r) => r.seriesId));
-    return { rows: listAllSeries(db, { q, followStatus: "active", sort, dir }).filter((r) => ids.has(r.id)) };
+    return { rows: withNew(listAllSeries(db, { q, followStatus: "active", sort, dir }).filter((r) => ids.has(r.id))) };
   }
-  const rows = listAllSeries(db, { q, followStatus, sort, dir });
+  const rows = withNew(listAllSeries(db, { q, followStatus, sort, dir }));
   return { rows };
 }
 
 export default function SeriesList() {
   const { rows } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
+  const { search } = useLocation();
   return (
     <div>
       <PageHeader title="Series" />
@@ -85,6 +111,7 @@ export default function SeriesList() {
               <th className="px-4 py-3"><SortLink col="mediaType" label="Type" basePath="/series" /></th>
               <th className="px-4 py-3"><SortLink col="workCount" label="Works" basePath="/series" /></th>
               <th className="px-4 py-3"><SortLink col="followStatus" label="Follow status" basePath="/series" /></th>
+              <th className="px-4 py-3" aria-label="Actions" />
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -92,7 +119,9 @@ export default function SeriesList() {
               const TypeIcon = mediaTypeIcon(r.mediaType);
               return (
                 <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                  <td className="px-4 py-2"><Link to={`/series/${r.id}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.name}</Link></td>
+                  <td className="px-4 py-2"><Link to={`/series/${r.id}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.name}</Link>
+                    {r.newCount > 0 ? <> <Badge tone="accent">{r.newCount} new</Badge></> : null}
+                  </td>
                   <td className="px-4 py-2">
                     <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
                       <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -108,6 +137,19 @@ export default function SeriesList() {
                     {r.followStatus === "active" && r.unreadCount > 0 ? (
                       <> <Badge tone="neutral">{r.unreadCount} unread</Badge></>
                     ) : null}
+                  </td>
+                  <td className="px-4 py-2 text-right">
+                    <RowMenu label={`Actions for ${r.name}`}>
+                      <Form method="post" preventScrollReset>
+                        <input type="hidden" name="intent" value="set_follow" />
+                        <input type="hidden" name="seriesId" value={r.id} />
+                        <input type="hidden" name="status" value={r.followStatus === "active" ? "archived" : "active"} />
+                        <input type="hidden" name="returnTo" value={search} />
+                        <Button type="submit" variant="secondary" size="sm">
+                          {r.followStatus === "active" ? "Archive" : r.followStatus === "archived" ? "Resume watching" : "Follow"}
+                        </Button>
+                      </Form>
+                    </RowMenu>
                   </td>
                 </tr>
               );

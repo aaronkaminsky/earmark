@@ -11,13 +11,18 @@ function likeContains(term: string): string {
 
 export function listAllCreators(
   db: Db,
-  opts: { q?: string; works?: "any" | "none"; sort?: "name" | "workCount"; dir?: "asc" | "desc" } = {},
+  opts: { q?: string; works?: "any" | "none"; sort?: "name" | "workCount"; dir?: "asc" | "desc"; follow?: "active" | "archived" } = {},
 ): { id: number; name: string; workCount: number }[] {
   const params: unknown[] = [];
   let qFilter = "";
   if (opts.q?.trim()) {
     qFilter = `AND c.name LIKE ? ESCAPE '\\'`;
     params.push(likeContains(opts.q.trim()));
+  }
+  let followFilter = "";
+  if (opts.follow === "active" || opts.follow === "archived") {
+    followFilter = `AND EXISTS (SELECT 1 FROM follow f WHERE f.target_type = 'creator' AND f.target_id = c.id AND f.status = ?)`;
+    params.push(opts.follow);
   }
   const havingNone = opts.works === "none" ? "HAVING workCount = 0" : "";
   const sortCol = opts.sort === "workCount" ? "workCount" : "c.name COLLATE NOCASE";
@@ -26,7 +31,7 @@ export function listAllCreators(
     `SELECT c.id, c.name, count(DISTINCT wc.work_id) workCount
      FROM creator c
      LEFT JOIN work_creator wc ON wc.creator_id = c.id
-     WHERE 1=1 ${qFilter}
+     WHERE 1=1 ${qFilter} ${followFilter}
      GROUP BY c.id
      ${havingNone}
      ORDER BY ${sortCol} ${dir}, c.name COLLATE NOCASE`,

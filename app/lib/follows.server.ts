@@ -37,24 +37,6 @@ export function setCreatorFollowStatus(db: Db, creatorId: number, status: Follow
   }
 }
 
-export function listSeriesFollows(db: Db) {
-  return db.$client.prepare(
-    `SELECT f.id, f.last_checked_at lastCheckedAt, s.id seriesId, s.name seriesName
-     FROM follow f JOIN series s ON s.id = f.target_id
-     WHERE f.target_type = 'series' AND f.status = 'active'
-     ORDER BY s.name`,
-  ).all() as { id: number; lastCheckedAt: string | null; seriesId: number; seriesName: string }[];
-}
-
-export function listCreatorFollows(db: Db) {
-  return db.$client.prepare(
-    `SELECT f.id, f.last_checked_at lastCheckedAt, c.id creatorId, c.name creatorName
-     FROM follow f JOIN creator c ON c.id = f.target_id
-     WHERE f.target_type = 'creator' AND f.status = 'active'
-     ORDER BY c.name`,
-  ).all() as { id: number; lastCheckedAt: string | null; creatorId: number; creatorName: string }[];
-}
-
 export function suggestedFollows(db: Db, limit = 5) {
   return db.$client.prepare(
     `SELECT s.id seriesId, s.name, count(*) readCount

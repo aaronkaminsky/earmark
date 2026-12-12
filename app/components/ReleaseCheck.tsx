@@ -63,7 +63,7 @@ function idleSummary(state: Extract<ReleaseCheckState, { kind: "idle" }>) {
   return checked;
 }
 
-/** The Check button plus its status line, shared by /releases and /follows. */
+/** The Check button plus its status line, shared by /releases and /tidy. */
 export function ReleaseCheckControl({ state }: { state: ReleaseCheckState }) {
   useRefreshWhileChecking(state);
   const navigation = useNavigation();

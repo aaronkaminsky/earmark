@@ -155,7 +155,7 @@ test("latestNewReleases returns new-state releases with series names", async () 
   expect(rows).toEqual([]);
 });
 
-test("library loader returns rows and the remaining widgets", async () => {
+test("library loader returns rows", async () => {
   const db = getDb();
   seedSeries(db, "LoaderSeries", ["L1", "L2"], 1);
   const { loader } = await import("../app/routes/_app.library");
@@ -165,10 +165,6 @@ test("library loader returns rows and the remaining widgets", async () => {
     request: new Request("http://x/library", { headers: { Cookie: cookie } }),
   });
   expect(data.rows.map((r: any) => r.title)).toContain("L1");
-  expect(typeof data.widgets.releases.count).toBe("number");
-  expect(Array.isArray(data.widgets.suggestions)).toBe(true);
-  expect(data.widgets).not.toHaveProperty("nextUp");
-  expect(data.widgets).not.toHaveProperty("wantToRead");
 });
 
 test("latestNewReleases surfaces directly inserted new releases", () => {

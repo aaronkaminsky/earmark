@@ -33,12 +33,10 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **UX/UI refresh, slices 5–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 are done (see Done below).
-  - **Slice 5, Library and Series cleanup:** Library loses the widgets above its table; Series absorbs Follows, gains new-release badges, and gets a restyled header and menu. This should also settle two items raised from using the app:
-    - On the library page, search is awkward: typing changes the results below the dashboard boxes, which are sometimes off screen, so it looks like nothing happened.
-    - On the series page, edit controls have the same visual weight as the information (the book page half of this was fixed by slice 2).
+- **UX/UI refresh, slices 5b–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 and 5a are done (see Done below).
+  - **Slice 5b, series page:** "Manage series" becomes a title-row ⋯ menu with section-level Edit. This should settle the item raised from using the app that edit controls on the series page have the same visual weight as the information (the book page half of this was fixed by slice 2).
   - **Slice 6, ⌘K search.**
-  - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). What remains is collapsing the widget, or hiding a suggestion for a while. The suggestions still sit above the table on `/library`, so check this against slice 5 before building anything.
+  - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools.** Merge duplicates through a preview, apply all Hardcover numbers with a preview, rename to Hardcover's name, clear a matched series' old author-search suggestions (about 115 sit unreviewed on series pages), and a "Needs review" worklist on `/series`.
 - **The work page doesn't show that a book is a collection.** A collection's contents (ticked Hardcover stories and typed-in stories) are visible only on the series page, so `/works/:id` for e.g. Galactic North (work 659) gives no sign it holds anything. Show that it's a collection and list its contents there; consider the reverse too, "in *Side Jobs*", on a contained story's own page. Raised by the user 2026-11-20.
 - **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete.
@@ -53,6 +51,8 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Resolve a no-match row without leaving the list.** A "No match" row links out to `/add?q=…`, which never touches `import_item`, so adding the book there leaves the scan row saying "No match" forever and the list can never be worked to completion. Fix: search providers from inside the row (a fetcher against the same `searchWorks` path `/add` uses) and resolve the item in place.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
 - **Release detection for movie/TV series.** Matching relies on shared-author overlap, and no metadata provider for movies/TV is wired up yet (e.g. TMDB).
+- **Decide which fields each media type expects.** Tidy up's data gaps treat every work like a book. Measured 2026-12-12: all 12 movies in the library have no creators, which makes them 12 of the 13 "Books with no creators". They are also 8 of the 15 "Books with no year", and the gap lists label them "Books". Review what a movie (and TV, podcast) should carry: is a director or cast a "creator", is a missing year as important. Then make the gap rules and their labels depend on `media_type`. Raised by the user 2026-12-12.
+- **Don't let an acted-on item silently vanish from a filtered list.** When an action moves an item out of the current view, briefly leave a placeholder row or a toast. Examples are Follow from `/series?follow=none`, and Ignore or Dismiss on Tidy up. It should say what happened and link to the item's new home or its page, so continuing with that item is as natural as continuing down the list. Raised by the user 2026-12-12, after Follow from the "not followed" filter made the row disappear.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
@@ -107,6 +107,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-12 — **UI refresh slice 5a, Library and Follows:** Library is just the filters and the table; Follows folds into the Followed filters on Series and Creators (`/follows` redirects); Series rows show an "N new" badge and a ⋯ menu with Follow, Archive or Resume watching (PR #94).
 - 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).
 - 2026-12-11 — **A write during a backup no longer fails that night's run:** the counts and the copy are taken inside one read transaction on the source.
 - 2026-11-27 — **Covers:** Change cover (upload or link) and Remove my cover on the book page; Hardcover covers carried into Up next and Hardcover-added books, with a one-off backfill (PR #84, #85). `docs/superpowers/specs/2026-11-27-covers-design.md`

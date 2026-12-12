@@ -19,7 +19,9 @@ export async function loader({ request }: Route.LoaderArgs) {
     ? (sortParam as "name" | "workCount") : undefined;
   const dir = url.searchParams.get("dir") === "desc" ? "desc" : "asc";
   const works = url.searchParams.get("works") === "none" ? "none" : undefined;
-  const rows = listAllCreators(getDb(), { q: url.searchParams.get("q") ?? undefined, works, sort, dir });
+  const followParam = url.searchParams.get("follow");
+  const follow = followParam === "active" || followParam === "archived" ? followParam : undefined;
+  const rows = listAllCreators(getDb(), { q: url.searchParams.get("q") ?? undefined, works, sort, dir, follow });
   return { rows };
 }
 
@@ -34,6 +36,11 @@ export default function CreatorsList() {
         <Select name="works" defaultValue={sp.get("works") ?? ""} aria-label="Filter by works">
           <option value="">any</option>
           <option value="none">no works</option>
+        </Select>
+        <Select name="follow" defaultValue={sp.get("follow") ?? ""} aria-label="Filter by follow status">
+          <option value="">any follow status</option>
+          <option value="active">followed</option>
+          <option value="archived">archived follows</option>
         </Select>
         <Button type="submit">Search</Button>
       </Form>

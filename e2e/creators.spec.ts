@@ -166,8 +166,8 @@ test("follow an author, see them listed, then archive", async ({ page }) => {
     await page.click("button:has-text('Follow')");
     await expect(page.locator("button", { hasText: "Archive" })).toBeVisible();
 
-    await page.goto("/follows");
-    await expect(page.locator("li", { hasText: "Frank Herbert" })).toBeVisible();
+    await page.goto("/creators?follow=active");
+    await expect(page.locator("tr", { hasText: "Frank Herbert" })).toBeVisible();
   } finally {
     try {
       await page.goto(creatorUrl);

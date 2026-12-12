@@ -161,9 +161,9 @@ test("an unknown intent is a 400", async () => {
   expect((await postFollow({ intent: "nope" })).status).toBe(400);
 });
 
-test("returnTo that is not a query string is ignored", async () => {
+test.each(["https://evil.example/", "//evil.example", "/x"])("returnTo that is not a query string is ignored: %s", async (returnTo) => {
   const id = await seedSeries("Evil Return");
-  const res = await postFollow({ intent: "set_follow", seriesId: String(id), status: "active", returnTo: "https://evil.example/" });
+  const res = await postFollow({ intent: "set_follow", seriesId: String(id), status: "active", returnTo });
   expect(res.status).toBe(302);
   expect(res.headers.get("Location")).toBe("/series");
 });

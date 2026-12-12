@@ -39,11 +39,13 @@ test("the row menu archives and resumes a followed series", async ({ page }) => 
   }
 
   // The DB is shared across runs, so start from whatever state the series is in.
+  await expect(status).toHaveText(/not followed|active|archived/);
   if (/not followed/.test(await status.innerText())) {
     await act("Follow");
     await expect(page).toHaveURL("/series?q=Rowmenu");
     await expect(status).toContainText("active");
   }
+  await expect(status).toHaveText(/not followed|active|archived/);
   if ((await status.innerText()).includes("active")) {
     await act("Archive");
     await expect(status).toContainText("archived");

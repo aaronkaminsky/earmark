@@ -33,7 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **UX/UI refresh, slices 5–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 are done (see Done below).
+- **UX/UI refresh, slices 5b–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 and 5a are done (see Done below).
   - **Slice 5b, series page:** "Manage series" becomes a title-row ⋯ menu with section-level Edit. This should settle the item raised from using the app that edit controls on the series page have the same visual weight as the information (the book page half of this was fixed by slice 2).
   - **Slice 6, ⌘K search.**
   - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.

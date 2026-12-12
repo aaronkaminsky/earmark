@@ -57,3 +57,19 @@ test("?follow=active lists only actively followed creators", async () => {
   const all = await (loader as any)({ request: await authedRequest("http://x/creators?q=Fol%20") });
   expect(all.rows.map((r: any) => r.name)).toEqual(["Fol Active", "Fol Archived", "Fol None"]);
 });
+
+test("?follow=archived lists only creators with an archived follow", async () => {
+  const db = getDb();
+  const [a] = db.insert(creator).values({ name: "Zed Active" }).returning().all();
+  const [b] = db.insert(creator).values({ name: "Zed Archived" }).returning().all();
+  db.insert(creator).values({ name: "Zed None" }).run();
+  setCreatorFollowStatus(db, a.id, "active");
+  setCreatorFollowStatus(db, b.id, "archived");
+
+  const { loader } = await import("../app/routes/_app.creators");
+  const archived = await (loader as any)({ request: await authedRequest("http://x/creators?q=Zed%20&follow=archived") });
+  expect(archived.rows.map((r: any) => r.name)).toEqual(["Zed Archived"]);
+
+  const all = await (loader as any)({ request: await authedRequest("http://x/creators?q=Zed%20") });
+  expect(all.rows.map((r: any) => r.name)).toEqual(["Zed Active", "Zed Archived", "Zed None"]);
+});

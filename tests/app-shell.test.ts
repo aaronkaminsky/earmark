@@ -29,9 +29,10 @@ const moreMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?
 
 test("sidebar nav links every section and marks only the current one", () => {
   const nav = mainNav(render("/series"));
-  for (const href of ["/", "/tidy", "/library", "/series", "/creators", "/follows"]) {
+  for (const href of ["/", "/tidy", "/library", "/series", "/creators"]) {
     expect(nav).toContain(`href="${href}"`);
   }
+  expect(nav).not.toContain('href="/follows"');
   expect(nav).not.toContain('href="/releases"');
   expect(nav).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/series"|<a [^>]*href="\/series"[^>]*aria-current="page"/);
   expect(nav).not.toMatch(/<a [^>]*aria-current="page"[^>]*href="\/"|<a [^>]*href="\/"[^>]*aria-current="page"/);
@@ -78,9 +79,10 @@ test("the tab bar links exactly Now, Tidy up, Library and Scan", () => {
 test("the phone menu holds the rest and is not a nav", () => {
   const html = render("/");
   const menu = phoneMenu(html);
-  for (const s of ['href="/series"', 'href="/creators"', 'href="/follows"', 'href="/add"', 'href="/import"', "/export?format=json", 'action="/logout"']) {
+  for (const s of ['href="/series"', 'href="/creators"', 'href="/add"', 'href="/import"', "/export?format=json", 'action="/logout"']) {
     expect(menu).toContain(s);
   }
+  expect(menu).not.toContain('href="/follows"');
   expect(html.match(/<nav[\s>]/g)?.length).toBe(2);
 });
 

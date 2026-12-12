@@ -45,8 +45,8 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
   await expect(page.locator("table")).toContainText("God Emperor of Dune");
   await expect(page.locator("table")).toContainText("want_to_read");
 
-  await page.goto("/follows");
-  await expect(page.locator("li", { hasText: "Dune Chronicles" })).toBeVisible();
+  await page.goto("/series?follow=active");
+  await expect(page.locator("tr", { hasText: "Dune Chronicles" })).toBeVisible();
 });
 
 test("select all, untick one, dismiss the rest", async ({ page }) => {

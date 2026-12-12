@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
 import { creator, work, workCreator } from "../app/db/schema";
+import { setCreatorFollowStatus } from "../app/lib/follows.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -39,4 +40,20 @@ test("creators loader ignores a sort it does not offer", async () => {
   const { loader } = await import("../app/routes/_app.creators");
   const data = await (loader as any)({ request: await authedRequest("http://x/creators?sort=nonsense") });
   expect(Array.isArray(data.rows)).toBe(true);
+});
+
+test("?follow=active lists only actively followed creators", async () => {
+  const db = getDb();
+  const [a] = db.insert(creator).values({ name: "Fol Active" }).returning().all();
+  const [b] = db.insert(creator).values({ name: "Fol Archived" }).returning().all();
+  db.insert(creator).values({ name: "Fol None" }).run();
+  setCreatorFollowStatus(db, a.id, "active");
+  setCreatorFollowStatus(db, b.id, "archived");
+
+  const { loader } = await import("../app/routes/_app.creators");
+  const followed = await (loader as any)({ request: await authedRequest("http://x/creators?q=Fol%20&follow=active") });
+  expect(followed.rows.map((r: any) => r.name)).toEqual(["Fol Active"]);
+
+  const all = await (loader as any)({ request: await authedRequest("http://x/creators?q=Fol%20") });
+  expect(all.rows.map((r: any) => r.name)).toEqual(["Fol Active", "Fol Archived", "Fol None"]);
 });

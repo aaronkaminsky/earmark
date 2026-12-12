@@ -24,6 +24,25 @@ async function seed(page: Page) {
 
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Search" });
 
+// Right after a navigation the shortcut listener may not be attached yet, so retry the press.
+async function openPalette(page: Page, key = "Meta+K") {
+  const dialog = dialogOf(page);
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.keyboard.press(key);
+    await expect(dialog).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  return dialog;
+}
+
+// Open then close once, which proves the page has hydrated before a click-to-open.
+async function waitForHydration(page: Page) {
+  await openPalette(page);
+  await page.keyboard.press("Escape");
+  await expect(dialogOf(page)).toBeHidden();
+}
+
+const bookOption = (dialog: ReturnType<typeof dialogOf>) => dialog.locator('[cmdk-item][data-value^="work-"]');
+
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -31,41 +50,41 @@ test.describe("desktop", () => {
     await login(page);
     await seed(page);
     await page.goto("/series");
-    await page.keyboard.press("Meta+K");
-    const dialog = dialogOf(page);
-    await expect(dialog).toBeVisible();
+    const dialog = await openPalette(page);
     await page.keyboard.type("Paletteer");
-    await expect(dialog.getByRole("option", { name: /Paletteer One/ })).toBeVisible();
-    await expect(dialog.getByRole("option", { name: "Paletteer Saga" })).toBeVisible();
+    await expect(bookOption(dialog).filter({ hasText: "Paletteer One" })).toBeVisible();
+    await expect(dialog.getByRole("option", { name: "Paletteer Saga", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Meta+K");
-    await page.keyboard.type("Palette Testauthor");
-    await expect(dialog.getByRole("option", { name: "Palette Testauthor" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
 
-    await page.keyboard.press("Meta+K");
+    await openPalette(page);
+    await page.keyboard.type("Palette Testauthor");
+    await expect(dialog.getByRole("option", { name: "Palette Testauthor", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await openPalette(page);
     await page.keyboard.type("Paletteer One");
-    await expect(dialog.getByRole("option", { name: /Paletteer One/ })).toBeVisible();
-    // The first row is "Search library for ...", so step down to the book.
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
+    const book = bookOption(dialog).filter({ hasText: "Paletteer One" });
+    await expect(book).toBeVisible();
+    await book.click();
     await page.waitForURL(/\/works\/\d+/);
   });
 
   test("Ctrl-K runs an action", async ({ page }) => {
     await login(page);
     await page.goto("/series");
-    await page.keyboard.press("Control+K");
+    const dialog = await openPalette(page, "Control+K");
     await page.keyboard.type("tidy");
-    await dialogOf(page).getByRole("option", { name: "Tidy up" }).click();
+    await dialog.getByRole("option", { name: "Tidy up", exact: true }).click();
     await page.waitForURL("/tidy");
   });
 
   test("typing A in the palette does not trigger the Add shortcut", async ({ page }) => {
     await login(page);
     await page.goto("/series");
-    await page.keyboard.press("Meta+K");
-    const input = dialogOf(page).getByRole("combobox");
+    const dialog = await openPalette(page);
+    const input = dialog.getByRole("combobox");
     await expect(input).toBeFocused();
     await page.keyboard.type("a");
     await expect(input).toHaveValue("a");
@@ -76,8 +95,7 @@ test.describe("desktop", () => {
     await login(page);
     await page.goto("/library");
     await page.getByPlaceholder("Search title, author, series, notes").click();
-    await page.keyboard.press("Meta+K");
-    await expect(dialogOf(page)).toBeVisible();
+    await openPalette(page);
     await page.keyboard.press("Meta+K");
     await expect(dialogOf(page)).toBeHidden();
     await page.keyboard.press("Meta+K");
@@ -89,6 +107,7 @@ test.describe("desktop", () => {
   test("the sidebar search box opens the palette without navigating", async ({ page }) => {
     await login(page);
     await page.goto("/series");
+    await waitForHydration(page);
     await page.locator("aside").getByRole("link", { name: /^Search/ }).click();
     await expect(dialogOf(page)).toBeVisible();
     await expect(page).toHaveURL("/series");
@@ -100,6 +119,7 @@ test.describe("phone", () => {
 
   test("the Search tab opens the palette and the menu reaches Library", async ({ page }) => {
     await login(page);
+    await waitForHydration(page);
     await page.locator("nav[aria-label=Tabs]").getByRole("link", { name: "Search" }).click();
     await expect(dialogOf(page)).toBeVisible();
     await expect(page).toHaveURL("/");

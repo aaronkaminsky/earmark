@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { followSeries, openSection } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Fold Saga, a main series, two stories,
 // a barely-read story (hidden) and a collection (Fold Collected, imported here).
 const jsonl = '{"title":"Fold Collected / Fold Testauthor.","authors":["Testauthor, Fold."],"isbns":["9780000000356"],"series":["Fold Saga ; bk. 2.5."]}';
 
-test("declutter: manage panel, row menus, folding, dismissed and hidden lists, keep only", async ({ page }) => {
+test("declutter: series menu, row menus, folding, dismissed and hidden lists, keep only", async ({ page }) => {
   await page.goto("/");
   await page.fill('input[name="password"]', "e2e-password");
   await page.click("button[type=submit]");
   await page.waitForURL("/");
 
-  // 1. Import, open the series, follow and match through the Manage series panel.
+  // 1. Import, open the series, follow and match through the series menu and sections.
   await page.goto("/import");
   await page.fill('textarea[name="jsonl"]', jsonl);
   await page.click("text=Stage import");
@@ -24,12 +24,13 @@ test("declutter: manage panel, row menus, folding, dismissed and hidden lists, k
   await page.goto("/?q=fold");
   await page.click("table >> text=Fold Saga");
   await page.waitForURL(/\/series\/\d+/);
-  const panel = page.locator("details#manage-series");
-  await expect(panel.getByText("Rename", { exact: true })).not.toBeVisible();
-  await openManage(page);
-  await expect(panel.getByText("Rename", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Follow", exact: true }).click();
-  await openManage(page);
+  await expect(page.locator("details#manage-series")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Rename…", exact: true })).not.toBeVisible();
+  await page.locator('summary[aria-label="Series actions"]').click();
+  await expect(page.getByRole("link", { name: "Rename…", exact: true })).toBeVisible();
+  await page.locator('summary[aria-label="Series actions"]').click();
+  await followSeries(page);
+  await openSection(page, "Hardcover");
   await page.getByRole("button", { name: "Match now" }).click();
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
 
@@ -126,13 +127,14 @@ test("declutter: manage panel, row menus, folding, dismissed and hidden lists, k
   await expect(row(stories, "Fold Faint")).toHaveCount(0);
   await expect(table.locator("details", { hasText: "Show 1 hidden" })).toContainText("Fold Faint");
 
-  // 8. Searching to add a book reopens the Manage series panel.
+  // 8. Searching to add a book reopens the Books edit.
+  const booksEdit = page.locator('section[aria-labelledby="books-heading"] > details');
   await page.reload();
-  await expect(panel).not.toHaveAttribute("open", /.*/);
-  await openManage(page);
+  await expect(booksEdit).not.toHaveAttribute("open", /.*/);
+  await openSection(page, "Books");
   await page.getByLabel("Search works by author or title").fill("Fold");
   await page.getByRole("button", { name: "Find books" }).click();
-  await expect(page.locator("details#manage-series")).toHaveAttribute("open", /.*/);
+  await expect(booksEdit).toHaveAttribute("open", /.*/);
 
   // 9. A 375px phone keeps titles readable, no horizontal scroll, and menus inside the viewport.
   await page.setViewportSize({ width: 375, height: 812 });

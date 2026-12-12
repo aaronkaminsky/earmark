@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { openSection } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Flag Saga, a main series, a story and an
 // owned book (Flag Vault, imported here) that Hardcover does not flag as a collection.
@@ -23,7 +23,7 @@ test("Treat as a collection: Contents appears and nests a story; Not a collectio
   await page.goto("/?q=flag");
   await page.click("table >> text=Flag Saga");
   await page.waitForURL(/\/series\/\d+/);
-  await openManage(page);
+  await openSection(page, "Hardcover");
   await page.getByRole("button", { name: "Match now" }).click();
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
 

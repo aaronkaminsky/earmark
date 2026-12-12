@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { openSection } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Group Saga, a main series with a
 // translation at #2, a novella tagged by its anthology, a two-book spinoff and a box set.
@@ -23,7 +23,7 @@ test("a grouped series page: groups, tags, hidden list, progress, next up and th
   await page.goto("/?q=group");
   await page.click("table >> text=Group Saga");
   await page.waitForURL(/\/series\/\d+/);
-  await openManage(page);
+  await openSection(page, "Hardcover");
   await page.getByRole("button", { name: "Match now" }).click();
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { seriesAction } from "./manage";
 
 const jsonl = [
   '{"title":"Dune / Frank Herbert.","authors":["Herbert, Frank."],"isbns":[],"series":["Dune chronicles ; bk. 1."]}',
@@ -27,11 +27,12 @@ test("series list, rename, merge, and undo", async ({ page }) => {
   await expect(page.locator("table")).toContainText("Solo Series");
 
   await page.click("table >> text=Solo Series");
-  await openManage(page);
+  await seriesAction(page, "Rename…");
   await page.fill('input[name="name"]', "Solo Series Renamed");
-  await page.click("button:has-text('Rename')");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(page.locator("h1")).toContainText("Solo Series Renamed");
 
+  await seriesAction(page, "Merge into another series…");
   await page.selectOption("select[name=targetId]", { label: "Dune Chronicles" });
   await page.click("button:has-text('Merge this series into selected')");
   await page.waitForURL(/\/series\/\d+/);

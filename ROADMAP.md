@@ -33,8 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **UX/UI refresh, slices 5b–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 and 5a are done (see Done below).
-  - **Slice 5b, series page:** "Manage series" becomes a title-row ⋯ menu with section-level Edit. This should settle the item raised from using the app that edit controls on the series page have the same visual weight as the information (the book page half of this was fixed by slice 2).
+- **UX/UI refresh, slice 6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4, 5a and 5b are done (see Done below).
   - **Slice 6, ⌘K search.**
   - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools.** Merge duplicates through a preview, apply all Hardcover numbers with a preview, rename to Hardcover's name, clear a matched series' old author-search suggestions (about 115 sit unreviewed on series pages), and a "Needs review" worklist on `/series`.
@@ -107,6 +106,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-12 — **UI refresh slice 5b, Series page:** "Manage series" becomes a title-row ⋯ menu (Archive/Resume, Find missing books, Rename…, Merge…, Delete…), with Follow as the one visible action; Hardcover and Books edit in place behind a quiet Edit; a pending undo shows without opening anything.
 - 2026-12-12 — **UI refresh slice 5a, Library and Follows:** Library is just the filters and the table; Follows folds into the Followed filters on Series and Creators (`/follows` redirects); Series rows show an "N new" badge and a ⋯ menu with Follow, Archive or Resume watching (PR #94).
 - 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).
 - 2026-12-11 — **A write during a backup no longer fails that night's run:** the counts and the copy are taken inside one read transaction on the source.

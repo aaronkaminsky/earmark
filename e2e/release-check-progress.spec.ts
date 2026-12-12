@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openManage } from "./manage";
+import { followSeries, seriesAction } from "./manage";
 
 // Reserved fixture series (app/providers/fixture.server.ts): Slow Saga, whose author search takes
 // a few seconds, so the in-progress state of the Check button is observable.
@@ -24,9 +24,7 @@ test("Check runs in the background: the button shows progress, then the inbox fi
   await page.click("table >> text=Slow Saga");
   await page.waitForURL(/\/series\/\d+/);
   const seriesUrl = page.url();
-  await openManage(page);
-  await page.click("button:has-text('Follow')");
-  await expect(page.locator("button:has-text('Archive')")).toBeVisible();
+  await followSeries(page);
 
   try {
     await page.goto("/releases");
@@ -44,8 +42,7 @@ test("Check runs in the background: the button shows progress, then the inbox fi
   } finally {
     // Keep the slow follow out of later specs' checks, even when an assertion above failed.
     await page.goto(seriesUrl);
-    await openManage(page);
-    await page.click("button:has-text('Archive')");
-    await expect(page.locator("button:has-text('Resume watching')")).toBeVisible();
+    await seriesAction(page, "Archive");
+    await expect(page.locator("p", { hasText: /^Archived/ })).toBeVisible();
   }
 });

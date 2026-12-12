@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openManage } from "./manage";
+import { followSeries } from "./manage";
 
 const shelfJsonl = '{"title":"Shelf One / Shelf Testauthor.","authors":["Testauthor, Shelf."],"isbns":[],"series":["Shelf Saga ; bk. 1."]}';
 
@@ -30,9 +30,7 @@ test.describe.serial("releases groups", () => {
 
     await page.goto("/?q=shelf");
     await page.click("table >> text=Shelf Saga");
-    await openManage(page);
-    await page.click("button:has-text('Follow')");
-    await expect(page.locator("button:has-text('Archive')")).toBeVisible();
+    await followSeries(page);
 
     await page.goto("/releases");
     await page.click("button:has-text('Check for new releases')");

@@ -63,17 +63,29 @@ test("the shell adds no h1, ol, or Search/Add button", () => {
   expect(html).not.toContain("<ol");
   expect(html).not.toContain(">Search</button>");
   expect(html).not.toContain(">Add</button>");
-  expect(html).toContain('name="q"');
   expect(html).toContain('href="/add"');
 });
 
 const tabsNav = (html: string) => section(html, /<nav aria-label="Tabs"/, "nav");
 const phoneMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(?=<summary aria-label="Menu")/, "details");
 
-test("the tab bar links exactly Now, Tidy up, Library and Scan", () => {
+test("the tab bar links exactly Now, Tidy up, Search and Scan", () => {
   const tabs = tabsNav(render("/", 3));
   expect([...tabs.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["/", "/tidy", "/library", "/scan"]);
+  expect([...tabs.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]*>/g, "").replace(/\d+$/, ""))).toEqual(["Now", "Tidy up", "Search", "Scan"]);
   expect(tabs).toContain(">3<");
+});
+
+test("the phone Search tab is never marked current, even on /library", () => {
+  const tabs = tabsNav(render("/library"));
+  expect(tabs).toContain('href="/library"');
+  expect(current(tabs, "/library")).toBe(false);
+});
+
+test("Library moves into the phone menu", () => {
+  const menu = phoneMenu(render("/"));
+  expect(menu).toMatch(/href="\/library"[^>]*>(<[^>]*>)*Library/);
+  for (const s of ['href="/series"', 'href="/creators"', 'href="/import"']) expect(menu).toContain(s);
 });
 
 test("the phone menu holds the rest and is not a nav", () => {
@@ -99,6 +111,9 @@ test("Now is current only on /, and Library only on /library", () => {
   expect(current(onLibrary, "/")).toBe(false);
 });
 
-test("the sidebar search goes to /library", () => {
-  expect(render("/")).toMatch(/<form[^>]*action="\/library"[^>]*role="search"|<form[^>]*role="search"[^>]*action="\/library"/);
+test("the sidebar search box is a link to /library showing ⌘K, and the old searchbox is gone", () => {
+  const aside = section(render("/"), /<aside/, "aside");
+  expect(aside).toMatch(/<a [^>]*href="\/library"[^>]*>(<[^>]*>)*Search….*<kbd[^>]*>⌘K<\/kbd>/);
+  expect(aside).not.toContain('name="q"');
+  expect(aside).not.toContain('role="search"');
 });

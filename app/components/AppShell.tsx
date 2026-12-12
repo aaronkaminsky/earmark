@@ -10,6 +10,7 @@ import { RowMenu } from "./RowMenu";
 const ITEM = "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors";
 const IDLE = "text-gray-600 hover:bg-gray-200/60 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100";
 const ACTIVE = "bg-white font-semibold text-gray-900 ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-50 dark:ring-gray-700";
+const TAB = "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs";
 const MENU_ROW = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800";
 
 function TidyBadge({ item, count }: { item: NavItem; count: number }) {
@@ -58,13 +59,15 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
   return (
     <div className="min-h-dvh bg-gray-50 md:flex dark:bg-gray-950">
       <aside className="sticky top-0 hidden h-dvh w-44 shrink-0 flex-col gap-3 border-r border-gray-200 bg-gray-100 px-2 py-3 md:flex dark:border-gray-800 dark:bg-gray-900">
-        <Form method="get" action="/library" role="search" className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-          <input
-            name="q" type="search" placeholder="Search library…" aria-label="Search library"
-            className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-7 pr-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
-          />
-        </Form>
+        <Link
+          to="/library"
+          onClick={(e) => { e.preventDefault(); setPaletteOpen(true); }}
+          className="flex w-full items-center gap-2 rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-400 hover:border-gray-300 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:bg-gray-950"
+        >
+          <Search className="h-3.5 w-3.5" aria-hidden="true" />
+          Search…
+          <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-500 dark:border-gray-700">⌘K</kbd>
+        </Link>
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {SIDEBAR_ITEMS.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cn(ITEM, isActive ? ACTIVE : IDLE)}>
@@ -100,21 +103,36 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
         aria-label="Tabs"
         className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-gray-200 bg-gray-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95"
       >
-        {TAB_ITEMS.map((item) => (
-          <NavLink
-            key={item.to} to={item.to} end={item.end}
-            className={({ isActive }) => cn(
-              "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs",
-              isActive ? "font-semibold text-orange-700 dark:text-orange-400" : "text-gray-500 dark:text-gray-400",
-            )}
-          >
-            <item.icon className="h-5 w-5" aria-hidden="true" />
-            {item.label}
-            {item.badge === "tidy" && tidyCount > 0 ? (
-              <Badge tone="accent" className="absolute right-[18%] top-1 px-1.5 py-0 text-[10px]">{tidyCount}</Badge>
-            ) : null}
-          </NavLink>
-        ))}
+        {TAB_ITEMS.map((item) => {
+          const inner = (
+            <>
+              <item.icon className="h-5 w-5" aria-hidden="true" />
+              {item.label}
+              {item.badge === "tidy" && tidyCount > 0 ? (
+                <Badge tone="accent" className="absolute right-[18%] top-1 px-1.5 py-0 text-[10px]">{tidyCount}</Badge>
+              ) : null}
+            </>
+          );
+          if (item.palette) {
+            return (
+              <Link
+                key={item.label} to={item.to}
+                onClick={(e) => { e.preventDefault(); setPaletteOpen(true); }}
+                className={cn(TAB, "text-gray-500 dark:text-gray-400")}
+              >
+                {inner}
+              </Link>
+            );
+          }
+          return (
+            <NavLink
+              key={item.to} to={item.to} end={item.end}
+              className={({ isActive }) => cn(TAB, isActive ? "font-semibold text-orange-700 dark:text-orange-400" : "text-gray-500 dark:text-gray-400")}
+            >
+              {inner}
+            </NavLink>
+          );
+        })}
       </nav>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>

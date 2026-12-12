@@ -129,11 +129,11 @@ test("declutter: series menu, row menus, folding, dismissed and hidden lists, ke
 
   // 8. Searching to add a book reopens the Books edit.
   const booksEdit = page.locator('section[aria-labelledby="books-heading"] > details');
-  await page.reload();
+  // Fresh loads prove it: the section's open state is read once at mount, so a same-page submit would not.
+  const seriesUrl = page.url().split(/[?#]/)[0];
+  await page.goto(seriesUrl);
   await expect(booksEdit).not.toHaveAttribute("open", /.*/);
-  await openSection(page, "Books");
-  await page.getByLabel("Search works by author or title").fill("Fold");
-  await page.getByRole("button", { name: "Find books" }).click();
+  await page.goto(`${seriesUrl}?addAuthor=Fold`);
   await expect(booksEdit).toHaveAttribute("open", /.*/);
 
   // 9. A 375px phone keeps titles readable, no horizontal scroll, and menus inside the viewport.

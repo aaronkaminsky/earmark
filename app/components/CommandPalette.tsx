@@ -54,11 +54,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         className="w-full border-b border-gray-200 bg-transparent px-3 py-3 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none dark:border-gray-700 dark:placeholder:text-gray-400 dark:text-gray-100"
       />
       <Command.List className={`max-h-80 overflow-y-auto p-1${loading && searching ? " [&_[cmdk-group]]:opacity-60" : ""}`}>
-        {status !== "none" ? (
-          <div role="status" className="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-            {status === "searching" ? "Searching…" : "No matches."}
-          </div>
-        ) : null}
+        <div role="status" className={status === "none" ? "" : "px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400"}>
+          {status === "searching" ? "Searching…" : status === "empty" ? "No matches." : ""}
+        </div>
         {searching ? (
           <Command.Group className={GROUP}>
             <Command.Item value="search-library" className={ITEM} onSelect={() => go(`/library?q=${encodeURIComponent(q)}`)}>

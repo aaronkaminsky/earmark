@@ -283,6 +283,15 @@ test("Delete series… keeps its confirmation text", async () => {
   expect(src).toContain("Its books will stay in your library, just no longer grouped into this series.");
 });
 
+test("Find missing books and Rename keep the scroll position", () => {
+  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  for (const intent of ["find_missing", "rename"]) {
+    const forms = [...src.matchAll(new RegExp(`<Form\\b[^>]*>\\s*<input type="hidden" name="intent" value="${intent}"`, "g"))];
+    expect(forms.length).toBe(1);
+    expect(forms[0][0]).toMatch(/<Form\b[^>]*\bpreventScrollReset\b/);
+  }
+});
+
 test("a pending undo shows outside every details element", async () => {
   const id = seedSeries("Undo Saga", "9780000000315");
   const html = (await renderPage(id, "", { pendingUndo: "Old Saga" })).replaceAll("<!-- -->", "");

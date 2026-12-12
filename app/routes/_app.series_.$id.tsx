@@ -433,7 +433,7 @@ export default function SeriesPage() {
                   <button type="submit" className={ITEM}>{p.follow.status === "active" ? "Archive" : "Resume watching"}</button>
                 </Form>
               ) : null}
-              <Form method="post">
+              <Form method="post" preventScrollReset>
                 <input type="hidden" name="intent" value="find_missing" />
                 {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
                 {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
@@ -745,7 +745,7 @@ export default function SeriesPage() {
           <section id="series-maintenance" aria-label="Series maintenance" className="space-y-4">
             <details open={maintenanceOpen === "rename" ? true : undefined}>
               <summary className="cursor-pointer text-sm font-medium">Rename…</summary>
-              <Form method="post" className="mt-3 flex items-center gap-2">
+              <Form method="post" preventScrollReset className="mt-3 flex items-center gap-2">
                 <input type="hidden" name="intent" value="rename" />
                 <Input name="name" defaultValue={p.seriesName} aria-label="Series name" />
                 <Button type="submit" variant="secondary">Rename</Button>

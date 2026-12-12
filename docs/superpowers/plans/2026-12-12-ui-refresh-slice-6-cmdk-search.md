@@ -265,6 +265,7 @@ Tests (the controller runs Playwright; the implementer checks only compile and l
 
 ROADMAP:
 - The open "UX/UI refresh, slice 6" item is removed, since the arc is done.
+- Add to Bugs and tech debt: `- **Bump cmdk's Radix dependencies after 2026-12-21.** Slice 6 installed them with \`--before=2026-11-28\` (dialog 1.3.1) under the two-week rule. 1.3.2 fixes overlay taps not closing a dialog on iOS Safari and a first-frame unclickable dialog. Once the 1.3.4 line is two weeks old, update and rerun the e2e suite. Decided with the user 2026-12-12.`
 - Add a Done line: `- 2026-12-12 — **UI refresh slice 6, ⌘K search:** ⌘K / Ctrl+K (and the sidebar box or phone Search tab) opens a palette that jumps to books, series and creators by name and runs Add book, Scan, Import, Export and Tidy up; built on cmdk.` No PR number yet.
 
 - [ ] **Step 1: Write the spec and update app-shell.spec.ts**

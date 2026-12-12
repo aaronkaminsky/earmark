@@ -34,11 +34,9 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 ### Features
 
 - **UX/UI refresh, slices 5–6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4 are done (see Done below).
-  - **Slice 5, Library and Series cleanup:** Library loses the widgets above its table; Series absorbs Follows, gains new-release badges, and gets a restyled header and menu. This should also settle two items raised from using the app:
-    - On the library page, search is awkward: typing changes the results below the dashboard boxes, which are sometimes off screen, so it looks like nothing happened.
-    - On the series page, edit controls have the same visual weight as the information (the book page half of this was fixed by slice 2).
+  - **Slice 5b, series page:** "Manage series" becomes a title-row ⋯ menu with section-level Edit. This should settle the item raised from using the app that edit controls on the series page have the same visual weight as the information (the book page half of this was fixed by slice 2).
   - **Slice 6, ⌘K search.**
-  - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). What remains is collapsing the widget, or hiding a suggestion for a while. The suggestions still sit above the table on `/library`, so check this against slice 5 before building anything.
+  - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools.** Merge duplicates through a preview, apply all Hardcover numbers with a preview, rename to Hardcover's name, clear a matched series' old author-search suggestions (about 115 sit unreviewed on series pages), and a "Needs review" worklist on `/series`.
 - **The work page doesn't show that a book is a collection.** A collection's contents (ticked Hardcover stories and typed-in stories) are visible only on the series page, so `/works/:id` for e.g. Galactic North (work 659) gives no sign it holds anything. Show that it's a collection and list its contents there; consider the reverse too, "in *Side Jobs*", on a contained story's own page. Raised by the user 2026-11-20.
 - **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete.
@@ -107,6 +105,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-12 — **UI refresh slice 5a, Library and Follows:** Library is just the filters and the table; Follows folds into the Followed filters on Series and Creators (`/follows` redirects); Series rows show an "N new" badge and a ⋯ menu with Follow, Archive or Resume watching.
 - 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).
 - 2026-12-11 — **A write during a backup no longer fails that night's run:** the counts and the copy are taken inside one read transaction on the source.
 - 2026-11-27 — **Covers:** Change cover (upload or link) and Remove my cover on the book page; Hardcover covers carried into Up next and Hardcover-added books, with a one-off backfill (PR #84, #85). `docs/superpowers/specs/2026-11-27-covers-design.md`

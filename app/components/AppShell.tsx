@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
 import { Download, LogOut, Plus, Search } from "lucide-react";
 import { cn } from "../lib/cn";
-import { isAddShortcut, isPaletteShortcut, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
+import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
 import { Badge } from "./Badge";
 import { CommandPalette } from "./CommandPalette";
 import { RowMenu } from "./RowMenu";
@@ -61,8 +61,8 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
       <aside className="sticky top-0 hidden h-dvh w-44 shrink-0 flex-col gap-3 border-r border-gray-200 bg-gray-100 px-2 py-3 md:flex dark:border-gray-800 dark:bg-gray-900">
         <Link
           to="/library"
-          onClick={(e) => { e.preventDefault(); setPaletteOpen(true); }}
-          className="flex w-full items-center gap-2 rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-400 hover:border-gray-300 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:bg-gray-950"
+          onClick={(e) => { if (!isPlainClick(e)) return; e.preventDefault(); setPaletteOpen(true); }}
+          className="flex w-full items-center gap-2 rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-500 hover:border-gray-300 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-400"
         >
           <Search className="h-3.5 w-3.5" aria-hidden="true" />
           Search…
@@ -117,7 +117,7 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
             return (
               <Link
                 key={item.label} to={item.to}
-                onClick={(e) => { e.preventDefault(); setPaletteOpen(true); }}
+                onClick={(e) => { if (!isPlainClick(e)) return; e.preventDefault(); setPaletteOpen(true); }}
                 className={cn(TAB, "text-gray-500 dark:text-gray-400")}
               >
                 {inner}

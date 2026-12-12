@@ -63,3 +63,8 @@ export function paletteStatus(o: { searching: boolean; loading: boolean; hits: n
   if (o.loading) return "searching";
   return o.hits === 0 ? "empty" : "none";
 }
+
+/** True for an unmodified primary click; modified clicks keep the link's default (new tab). */
+export function isPlainClick(e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}

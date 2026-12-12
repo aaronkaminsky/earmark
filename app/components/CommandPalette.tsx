@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFetcher, useNavigate } from "react-router";
 import { Command } from "cmdk";
+import { paletteStatus } from "../lib/nav";
 import type { loader } from "../routes/search";
 
 const ACTIONS = [
@@ -12,7 +13,7 @@ const ACTIONS = [
 ] as const;
 
 const ITEM = "flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 data-[selected=true]:bg-gray-100 dark:text-gray-200 dark:data-[selected=true]:bg-gray-800";
-const GROUP = "px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-gray-500";
+const GROUP = "px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-gray-500 dark:[&_[cmdk-group-heading]]:text-gray-400";
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate();
@@ -22,8 +23,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const searching = q.length >= 2;
   const results = searching ? fetcher.data : undefined;
   const actions = ACTIONS.filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
-  const nothing = searching && fetcher.state === "idle" && !!results
-    && !results.works.length && !results.series.length && !results.creators.length && !actions.length;
+  const loading = fetcher.state !== "idle";
+  const hits = (results?.works.length ?? 0) + (results?.series.length ?? 0) + (results?.creators.length ?? 0) + actions.length;
+  const status = paletteStatus({ searching, loading, hits });
+
+  useEffect(() => { if (!open) setQuery(""); }, [open]);
 
   const close = () => { onOpenChange(false); setQuery(""); };
   const go = (to: string) => { navigate(to); close(); };
@@ -35,6 +39,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       label="Search"
       shouldFilter={false}
       loop
+      vimBindings={false}
       overlayClassName="fixed inset-0 z-40 bg-gray-950/40"
       contentClassName="fixed left-1/2 top-[15vh] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
     >
@@ -46,10 +51,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           if (t.length >= 2) fetcher.load(`/search?q=${encodeURIComponent(t)}`);
         }}
         placeholder="Search books, series, creators…"
-        className="w-full border-b border-gray-200 bg-transparent px-3 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none dark:border-gray-700 dark:text-gray-100"
+        className="w-full border-b border-gray-200 bg-transparent px-3 py-3 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none dark:border-gray-700 dark:placeholder:text-gray-400 dark:text-gray-100"
       />
-      <Command.List className="max-h-80 overflow-y-auto p-1">
-        {nothing ? <Command.Empty className="px-3 py-6 text-center text-sm text-gray-500">No matches.</Command.Empty> : null}
+      <Command.List className={`max-h-80 overflow-y-auto p-1${loading && searching ? " [&_[cmdk-group]]:opacity-60" : ""}`}>
+        {status !== "none" ? (
+          <div role="status" className="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            {status === "searching" ? "Searching…" : "No matches."}
+          </div>
+        ) : null}
         {searching ? (
           <Command.Group className={GROUP}>
             <Command.Item value="search-library" className={ITEM} onSelect={() => go(`/library?q=${encodeURIComponent(q)}`)}>

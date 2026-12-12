@@ -55,3 +55,10 @@ export function isPaletteShortcut(e: {
   if (e.altKey || e.shiftKey) return false;
   return !e.repeat && !e.isComposing;
 }
+
+/** Which status line the palette shows under the input: nothing, a loading hint, or "No matches.". */
+export function paletteStatus(o: { searching: boolean; loading: boolean; hits: number }): "none" | "searching" | "empty" {
+  if (!o.searching) return "none";
+  if (o.loading) return "searching";
+  return o.hits === 0 ? "empty" : "none";
+}

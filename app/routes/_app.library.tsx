@@ -3,7 +3,6 @@ import { Form, Link, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.library";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
 import { CoverThumb } from "../components/CoverThumb";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
@@ -13,10 +12,6 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
-import { findDuplicateWorkGroups } from "../lib/catalog.server";
-import { handleCleanupAction } from "../lib/cleanup-actions.server";
-import { suggestedFollows } from "../lib/follows.server";
-import { lastReleaseCheckAt, latestNewReleases, newReleaseCount } from "../lib/releases.server";
 import { searchLibrary } from "../lib/search.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -34,27 +29,11 @@ export async function loader({ request }: Route.LoaderArgs) {
     sort,
     dir,
   });
-  return {
-    rows,
-    widgets: {
-      releases: { count: newReleaseCount(db), latest: latestNewReleases(db), lastCheckedAt: lastReleaseCheckAt(db) },
-      suggestions: suggestedFollows(db),
-      duplicates: findDuplicateWorkGroups(db),
-    },
-  };
-}
-
-export async function action({ request }: Route.ActionArgs) {
-  await requireAuth(request);
-  const form = await request.formData();
-  const db = getDb();
-  const response = handleCleanupAction(db, form, "/library");
-  if (!response) throw new Response("bad intent", { status: 400 });
-  return response;
+  return { rows };
 }
 
 export default function Library() {
-  const { rows, widgets } = useLoaderData<typeof loader>();
+  const { rows } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   return (
     <div>
@@ -79,67 +58,6 @@ export default function Library() {
         </Select>
         <Button type="submit">Search</Button>
       </Form>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {widgets.releases.count > 0 ? (
-          <Card>
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
-              <Link to="/releases" className="hover:text-orange-600 dark:hover:text-orange-400">New releases</Link>
-              <Badge tone="accent">{widgets.releases.count}</Badge>
-            </h2>
-            <ul className="space-y-1.5 text-sm">
-              {widgets.releases.latest.map((r) => (
-                <li key={r.id}>{r.title} — <span className="text-gray-500 dark:text-gray-400">{r.targetName}</span></li>
-              ))}
-            </ul>
-          </Card>
-        ) : null}
-        {widgets.suggestions.length ? (
-          <Card>
-            <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Suggested follows</h2>
-            <ul className="space-y-1.5 text-sm">
-              {widgets.suggestions.map((s) => (
-                <li key={s.seriesId} className="space-y-1.5">
-                  <div>
-                    <Link to={`/series/${s.seriesId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{s.name}</Link>
-                    {" "}<span className="text-gray-500 dark:text-gray-400">({s.readCount} read)</span>
-                  </div>
-                  <Form method="post" className="flex gap-1">
-                    <input type="hidden" name="seriesId" value={s.seriesId} />
-                    <Button name="intent" value="follow" type="submit" variant="secondary" size="sm">Follow</Button>
-                    <Button name="intent" value="dismiss" type="submit" variant="secondary" size="sm">Dismiss</Button>
-                  </Form>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : null}
-        {widgets.duplicates.length ? (
-          <Card>
-            <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Possible duplicate books</h2>
-            <ul className="space-y-3 text-sm">
-              {widgets.duplicates.map((g) => (
-                <li key={g.key} className="space-y-1.5">
-                  {g.works.map((w) => (
-                    <div key={w.id} className="flex items-center justify-between gap-2">
-                      <Link to={`/works/${w.id}`} className="hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-                      <Form method="post">
-                        <input type="hidden" name="intent" value="merge_duplicate_work" />
-                        <input type="hidden" name="targetId" value={w.id} />
-                        <input
-                          type="hidden" name="sourceIds"
-                          value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
-                        />
-                        <Button type="submit" variant="secondary" size="sm">Keep this one</Button>
-                      </Form>
-                    </div>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : null}
-      </div>
 
       <div className="overflow-x-auto rounded-xl bg-white shadow-card dark:bg-gray-900 dark:shadow-card-dark">
         <table className="w-full text-left text-sm">

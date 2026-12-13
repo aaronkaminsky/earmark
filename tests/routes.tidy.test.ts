@@ -96,7 +96,7 @@ test("the loader returns every section", async () => {
     { seriesId: gapSeries.id, seriesName: "Gap Series", workId: unplaced, title: "Unplaced Book" },
   ]);
   expect(data.gaps.noCreators).toEqual([{ workId: noCreators, title: "Orphan Book" }]);
-  expect(data.gaps.noYear).toEqual([{ workId: noYear, title: "Undated Book" }]);
+  expect(data.gaps.noYear).toEqual([{ workId: noYear, title: "Undated Book", mediaType: "book" }]);
 });
 
 test("ignore_gap hides the item and redirects to /tidy", async () => {
@@ -201,7 +201,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
     gaps: {
       seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }],
       noCreators: [{ workId: 22, title: "Nameless" }],
-      noYear: [{ workId: 23, title: "Undated" }],
+      noYear: [{ workId: 23, title: "Undated", mediaType: "book" }, { workId: 24, title: "Filmy", mediaType: "movie" }],
     },
   });
   const at = ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"].map((t) => {
@@ -217,7 +217,13 @@ test("the page renders the four sections in order, with linked, ignorable gap it
   expect(gapSection).toContain('href="/works/22"');
   expect(gapSection).toContain('href="/works/23"');
   const ignores = gapSection.match(/<button[^>]*>Ignore<\/button>/g) ?? [];
-  expect(ignores).toHaveLength(3);
+  expect(ignores).toHaveLength(4);
+  expect(gapSection).toMatch(/<summary[^>]*>No year\s/);
+  expect(gapSection).not.toContain("Books with no year");
+  const row = (id: number) => gapSection.match(new RegExp(`<li[^>]*>(?:(?!</li>)[\\s\\S])*href="/works/${id}"[\\s\\S]*?</li>`))?.[0] ?? "";
+  expect(row(24)).toContain(">Movie<");
+  expect(row(23)).toContain('href="/works/23"');
+  expect(row(23)).not.toMatch(/>(Book|Movie|TV|Podcast)</);
   const seriesForm = gapSection.match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*value="series_position"[\s\S]*?<\/form>/)?.[0] ?? "";
   expect(seriesForm).toContain('name="seriesId" value="11"');
   expect(seriesForm).toContain('name="workId" value="21"');

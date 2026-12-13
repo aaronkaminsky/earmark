@@ -10,9 +10,9 @@ beforeAll(() => {
   process.env.DATABASE_PATH = ":memory:";
 });
 
-function addWork(db: TestDb, title: string, o: { year?: number | null; creator?: boolean } = {}) {
+function addWork(db: TestDb, title: string, o: { year?: number | null; creator?: boolean; mediaType?: "book" | "movie" | "tv" | "podcast" } = {}) {
   const [w] = db.insert(work).values({
-    title, firstPublicationYear: o.year === undefined ? 2000 : o.year,
+    title, firstPublicationYear: o.year === undefined ? 2000 : o.year, mediaType: o.mediaType ?? "book",
   }).returning().all();
   if (o.creator !== false) {
     const name = `Author of ${title}`;
@@ -44,7 +44,22 @@ test("listDataGaps lists the three kinds and nothing else", () => {
   const gaps = listDataGaps(db);
   expect(gaps.seriesPosition).toEqual([{ seriesId: s, seriesName: "S", workId: a, title: "A" }]);
   expect(gaps.noCreators).toEqual([{ workId: b, title: "B" }]);
-  expect(gaps.noYear).toEqual([{ workId: c, title: "C" }]);
+  expect(gaps.noYear).toEqual([{ workId: c, title: "C", mediaType: "book" }]);
+});
+
+test("a movie or show with no creators is not a creator gap, but a missing year still is", () => {
+  const db = createTestDb();
+  const baseline = tidyCount(db);
+  const book = addWork(db, "Plain Book", { creator: false });
+  const movie = addWork(db, "Film", { creator: false, year: null, mediaType: "movie" });
+  const show = addWork(db, "Show", { creator: false, year: null, mediaType: "tv" });
+  const gaps = listDataGaps(db);
+  expect(gaps.noCreators.map((g) => g.workId)).toEqual([book]);
+  expect(gaps.noYear).toEqual([
+    { workId: movie, title: "Film", mediaType: "movie" },
+    { workId: show, title: "Show", mediaType: "tv" },
+  ]);
+  expect(tidyCount(db) - baseline).toBe(3);
 });
 
 test("listDataGaps orders by name then title, ignoring case", () => {

@@ -12,6 +12,7 @@ import { findDuplicateWorkGroups } from "../lib/catalog.server";
 import { handleCleanupAction } from "../lib/cleanup-actions.server";
 import { suggestedFollows } from "../lib/follows.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
+import { mediaTypeLabel } from "../lib/media";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { GAP_KINDS, type GapKind, ignoreGap, listDataGaps } from "../lib/tidy.server";
 
@@ -188,11 +189,16 @@ export default function Tidy() {
               ))}
             </ul>
           </GapList>
-          <GapList title="Books with no year" count={gaps.noYear.length}>
+          <GapList title="No year" count={gaps.noYear.length}>
             <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
               {gaps.noYear.map((g) => (
                 <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
-                  <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    {g.mediaType !== "book" ? (
+                      <span className="rounded bg-gray-100 px-1.5 py-px text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">{mediaTypeLabel(g.mediaType)}</span>
+                    ) : null}
+                  </span>
                   <IgnoreForm kind="no_year" workId={g.workId} />
                 </li>
               ))}

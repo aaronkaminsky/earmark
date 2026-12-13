@@ -1,5 +1,6 @@
 import type { Db } from "../db/client.server";
 import { gapIgnore } from "../db/schema";
+import { CREATOR_MEDIA_TYPES } from "./media";
 import { findDuplicateWorkGroups } from "./catalog.server";
 import { suggestedFollows } from "./follows.server";
 import { newReleaseCount } from "./releases.server";
@@ -10,7 +11,7 @@ export type GapKind = (typeof GAP_KINDS)[number];
 export type DataGaps = {
   seriesPosition: { seriesId: number; seriesName: string; workId: number; title: string }[];
   noCreators: { workId: number; title: string }[];
-  noYear: { workId: number; title: string }[];
+  noYear: { workId: number; title: string; mediaType: string }[];
 };
 
 export function listDataGaps(db: Db): DataGaps {
@@ -27,12 +28,13 @@ export function listDataGaps(db: Db): DataGaps {
   const noCreators = db.$client.prepare(
     `SELECT w.id workId, w.title title FROM work w
      WHERE NOT EXISTS (SELECT 1 FROM work_creator wc WHERE wc.work_id = w.id)
+       AND w.media_type IN (SELECT value FROM json_each(?))
        AND NOT EXISTS (SELECT 1 FROM gap_ignore gi
                        WHERE gi.kind = ? AND gi.work_id = w.id AND gi.series_id = 0)
      ORDER BY w.title COLLATE NOCASE`,
-  ).all("no_creators") as DataGaps["noCreators"];
+  ).all(JSON.stringify(CREATOR_MEDIA_TYPES), "no_creators") as DataGaps["noCreators"];
   const noYear = db.$client.prepare(
-    `SELECT w.id workId, w.title title FROM work w
+    `SELECT w.id workId, w.title title, w.media_type mediaType FROM work w
      WHERE w.first_publication_year IS NULL
        AND NOT EXISTS (SELECT 1 FROM gap_ignore gi
                        WHERE gi.kind = ? AND gi.work_id = w.id AND gi.series_id = 0)

@@ -7,6 +7,7 @@ import { Button } from "../components/Button";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
+import { expectsCreators } from "../lib/media";
 import { GAP } from "../lib/ui";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
@@ -283,6 +284,10 @@ export default function WorkPage() {
     </span>
   ));
 
+  const noCreators = expectsCreators(w.mediaType)
+    ? <span className={GAP}>No creators</span>
+    : <span className="text-gray-500 dark:text-gray-400">No creators</span>;
+
   return (
     <div>
       <PageHeader
@@ -322,7 +327,7 @@ export default function WorkPage() {
                   </span>
                 ))}
               </span>
-            )) : <span className={GAP}>No creators</span>}
+            )) : noCreators}
           </p>
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
             {seriesLinks.length ? <>{seriesLinks.map((l, i) => <span key={i}>{i > 0 ? ", " : ""}{l}</span>)} · </> : null}
@@ -347,7 +352,7 @@ export default function WorkPage() {
               <li key={cid}><Link to={`/creators/${cid}`} className={LINK}>{c.name}</Link> <span className="text-gray-500 dark:text-gray-400">— {c.roles.join(", ")}</span></li>
             ))}
           </ul>
-        ) : <span className={GAP}>No creators</span>}
+        ) : noCreators}
       >
         <ul className="space-y-1">
           {creators.map((c) => (

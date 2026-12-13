@@ -387,7 +387,7 @@ export default function WorkPage() {
             Showing the 50 most-credited matches. Type more to narrow the list.
           </p>
         ) : null}
-        <Form method="get" className="flex flex-wrap items-center gap-2">
+        <Form method="get" preventScrollReset className="flex flex-wrap items-center gap-2">
           <Input
             name="creatorQ" defaultValue={creatorQ} placeholder="Filter creators by name"
             className="w-52" aria-label="Filter creators by name"
@@ -402,7 +402,7 @@ export default function WorkPage() {
           <ul className="space-y-0.5">{seriesLinks.map((l, i) => <li key={i}>{l}</li>)}</ul>
         ) : <span className={GAP}>Not in a series</span>}
       >
-        <Form method="get" className="flex flex-wrap items-center gap-2">
+        <Form method="get" preventScrollReset className="flex flex-wrap items-center gap-2">
           <Input
             name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"
             className="w-52" aria-label="Filter series by name"

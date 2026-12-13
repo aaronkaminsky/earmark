@@ -58,9 +58,10 @@ export function isPaletteShortcut(e: {
 }
 
 /** Which status line the palette shows under the input: nothing, a loading hint, or "No matches.". */
-export function paletteStatus(o: { searching: boolean; loading: boolean; hits: number }): "none" | "searching" | "empty" {
+export function paletteStatus(o: { searching: boolean; loading: boolean; hits: number; failed?: boolean }): "none" | "searching" | "empty" | "failed" {
   if (!o.searching) return "none";
   if (o.loading) return "searching";
+  if (o.failed) return "failed";
   return o.hits === 0 ? "empty" : "none";
 }
 

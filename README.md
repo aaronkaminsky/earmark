@@ -159,8 +159,13 @@ launchd (`--uninstall` removes it). It reads `BACKUP_DIR` from `.env` and pins t
 `node`, so re-run it after changing either. If `BACKUP_DIR` is under `~/Documents`, `~/Desktop`
 or `~/Downloads`, grant that `node` access in System Settings → Privacy & Security.
 
-**Under Docker**, the library lives in the `appdata` volume at `/data/app.db`; back it up from
-inside the container with `sqlite3 /data/app.db ".backup ..."`.
+**Under Docker**, the library lives in the `appdata` volume at `/data/app.db`. Back it up from
+inside the running container, then copy the snapshot out:
+
+```bash
+docker compose exec app sqlite3 /data/app.db ".backup /data/app-backup.db"
+docker compose cp app:/data/app-backup.db ./app-backup.db
+```
 
 ### Restoring
 

@@ -64,6 +64,9 @@ test("paletteStatus: none, searching, or no matches", () => {
   expect(paletteStatus({ searching: true, loading: true, hits: 3 })).toBe("searching");
   expect(paletteStatus({ searching: true, loading: false, hits: 0 })).toBe("empty");
   expect(paletteStatus({ searching: true, loading: false, hits: 2 })).toBe("none");
+  expect(paletteStatus({ searching: true, loading: false, hits: 1, failed: true })).toBe("failed");
+  expect(paletteStatus({ searching: true, loading: true, hits: 0, failed: true })).toBe("searching");
+  expect(paletteStatus({ searching: false, loading: false, hits: 0, failed: true })).toBe("none");
 });
 
 test("isPlainClick is true only for an unmodified primary click", () => {

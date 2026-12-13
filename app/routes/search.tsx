@@ -7,5 +7,10 @@ import { quickSearch } from "../lib/search.server";
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const q = new URL(request.url).searchParams.get("q") ?? "";
-  return quickSearch(getDb(), q);
+  try {
+    return { ...quickSearch(getDb(), q), failed: false };
+  } catch (e) {
+    console.error("quick search failed", e);
+    return { works: [], series: [], creators: [], failed: true };
+  }
 }

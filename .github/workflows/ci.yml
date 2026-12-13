@@ -33,7 +33,11 @@ jobs:
           curl -si -X POST -d 'password=e2e-password' http://localhost:3000/login | grep -qi '^set-cookie: __session'
       - name: Backup command from the README works in the container
         run: |
+          # The app opens its database on the first page that needs data, so load one first.
+          cookie=$(curl -si -X POST -d 'password=e2e-password' http://localhost:3000/login | grep -i '^set-cookie: __session' | sed 's/^[^:]*: //; s/;.*//')
+          test "$(curl -so /dev/null -w '%{http_code}' -H "Cookie: $cookie" http://localhost:3000/library)" = "200"
           docker exec app sqlite3 /data/app.db ".backup /data/app-backup.db"
           test "$(docker exec app sqlite3 /data/app-backup.db 'PRAGMA integrity_check')" = "ok"
+          test "$(docker exec app sqlite3 /data/app-backup.db 'SELECT count(*) FROM __drizzle_migrations')" -gt 0
       - if: failure()
         run: docker logs app

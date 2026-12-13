@@ -28,16 +28,16 @@ test.describe("desktop", () => {
     await page.keyboard.press("a");
     await page.waitForURL("/add");
 
-    await page.goto("/");
-    const search = page.getByRole("searchbox", { name: "Search library" });
+    await page.goto("/library");
+    const search = page.getByPlaceholder("Search title, author, series, notes");
     await search.click();
     await page.keyboard.type("a");
     await expect(search).toHaveValue("a");
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL("/library");
 
     await page.locator("main").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("Meta+a");
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL("/library");
   });
 });
 
@@ -49,7 +49,8 @@ test.describe("phone", () => {
     await expect(page.locator("nav[aria-label=Main]")).toBeHidden();
     const tabs = page.locator("nav[aria-label=Tabs]");
     await expect(tabs).toBeVisible();
-    await tabs.getByRole("link", { name: "Library" }).click();
+    await page.getByLabel("Menu").click();
+    await page.getByRole("link", { name: "Library" }).click();
     await page.waitForURL("/library");
     await page.getByLabel("Menu").click();
     await page.getByRole("group").getByRole("link", { name: "Series" }).click();

@@ -33,9 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **UX/UI refresh, slice 6.** Spec: `docs/superpowers/specs/2026-11-21-ui-ux-refresh-design.md`. Slices 1–4, 5a and 5b are done (see Done below).
-  - **Slice 6, ⌘K search.**
-  - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
+- **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools.** Merge duplicates through a preview, apply all Hardcover numbers with a preview, rename to Hardcover's name, clear a matched series' old author-search suggestions (about 115 sit unreviewed on series pages), and a "Needs review" worklist on `/series`.
 - **The work page doesn't show that a book is a collection.** A collection's contents (ticked Hardcover stories and typed-in stories) are visible only on the series page, so `/works/:id` for e.g. Galactic North (work 659) gives no sign it holds anything. Show that it's a collection and list its contents there; consider the reverse too, "in *Side Jobs*", on a contained story's own page. Raised by the user 2026-11-20.
 - **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete.
@@ -60,6 +58,8 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Bugs and tech debt
 
+- **⌘K palette: a failed search shows "No matches."** If `/search` errors, the fetcher goes idle with no data and the palette says No matches instead of an error. Single-user local DB, so low risk. Raised in slice 6 review 2026-12-12.
+- **Bump cmdk's Radix dependencies after 2026-12-21.** Slice 6 installed them with `--before=2026-11-28` (dialog 1.3.1) under the two-week rule. 1.3.2 fixes overlay taps not closing a dialog on iOS Safari and a first-frame unclickable dialog. Once the 1.3.4 line is two weeks old, update and rerun the e2e suite. Decided with the user 2026-12-12.
 - **The provider retry ladder runs in full on the first failure of a foreground button press** (`app/providers/http.server.ts`). A timeout and a per-provider cooldown bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
 - **Series page: with a rejected Hardcover token but a cached comparison, the Track mode (Volumes/Issues) toggle is unreachable,** because the Hardcover section hides when the token is rejected. Raised in slice 5b review 2026-12-12.
 - **Book page: the Library maintenance merge search GET form lacks `preventScrollReset`,** so searching jumps to the top of the page. Raised in slice 5b review 2026-12-12.
@@ -108,6 +108,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-12 — **UI refresh slice 6, ⌘K search:** ⌘K / Ctrl+K (and the sidebar box or phone Search tab) opens a palette that jumps to books, series and creators by name and runs Add book, Scan, Import, Export and Tidy up; built on cmdk (PR #96).
 - 2026-12-12 — **UI refresh slice 5b, Series page:** "Manage series" becomes a title-row ⋯ menu (Archive/Resume, Find missing books, Rename…, Merge…, Delete…), with Follow as the one visible action; Hardcover and Books edit in place behind a quiet Edit; a pending undo shows without opening anything (PR #95).
 - 2026-12-12 — **UI refresh slice 5a, Library and Follows:** Library is just the filters and the table; Follows folds into the Followed filters on Series and Creators (`/follows` redirects); Series rows show an "N new" badge and a ⋯ menu with Follow, Archive or Resume watching (PR #94).
 - 2026-12-11 — **UI refresh slice 4, Tidy up:** `/tidy` with possible duplicates, new releases, suggested follows and data gaps (each gap has a persistent Ignore); Tidy up with its open-item count replaces Releases in the nav (PR #93).

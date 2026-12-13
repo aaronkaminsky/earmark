@@ -117,3 +117,17 @@ test("authors is a list of individual names, not a comma-joined string, even whe
   expect(rows.find((r) => r.title === "Multi Author Book")!.authors).toEqual(["Frank Herbert", "A, B"]);
   expect(rows.find((r) => r.title === "No Author Book")!.authors).toEqual([]);
 });
+
+test("library search matches names only, never the entity_type column", () => {
+  const db = createTestDb();
+  const add = (externalId: string, title: string, authors: string[], seriesName?: string) => {
+    const r = ingestCandidate(db, { provider: "t", externalId, title, authors, isbns: [], seriesName, seriesPosition: seriesName ? 1 : undefined });
+    upsertLibraryEntry(db, r.workId, { status: "read" });
+  };
+  add("E1", "Plain Book", ["Some Person"], "Saga Name");
+  add("E2", "Series X", []);
+  add("E3", "Creator Y", []);
+  expect(searchLibrary(db, { q: "series" }).map((r) => r.title)).toEqual(["Series X"]);
+  expect(searchLibrary(db, { q: "creator" }).map((r) => r.title)).toEqual(["Creator Y"]);
+  expect(() => searchLibrary(db, { q: '"' })).not.toThrow();
+});

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isAddShortcut } from "../app/lib/nav";
+import { isAddShortcut, isPaletteShortcut, isPlainClick, paletteStatus } from "../app/lib/nav";
 
 const key = (k: string, over: Partial<Parameters<typeof isAddShortcut>[0]> = {}) => ({
   key: k, metaKey: false, ctrlKey: false, altKey: false, target: null, ...over,
@@ -38,4 +38,37 @@ test("isAddShortcut ignores keys inside an open dialog or a textbox-like widget"
     expect(isAddShortcut(key("a", { target: within(m) }))).toBe(false);
   }
   expect(isAddShortcut(key("a", { target: within("nothing-matches-this") }))).toBe(true);
+});
+
+test("isPaletteShortcut: Cmd+K and Ctrl+K, not with Shift or Alt, not plain k", () => {
+  const k = { key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+  expect(isPaletteShortcut({ ...k, metaKey: true })).toBe(true);
+  expect(isPaletteShortcut({ ...k, ctrlKey: true })).toBe(true);
+  expect(isPaletteShortcut({ ...k, key: "K", metaKey: true })).toBe(true);
+  expect(isPaletteShortcut(k)).toBe(false);
+  expect(isPaletteShortcut({ ...k, metaKey: true, shiftKey: true })).toBe(false);
+  expect(isPaletteShortcut({ ...k, ctrlKey: true, altKey: true })).toBe(false);
+  expect(isPaletteShortcut({ ...k, metaKey: true, ctrlKey: true })).toBe(false);
+  expect(isPaletteShortcut({ ...k, metaKey: true, repeat: true })).toBe(false);
+  expect(isPaletteShortcut({ ...k, metaKey: true, isComposing: true })).toBe(false);
+});
+
+test("typing a in the palette input (role=combobox) is not the Add shortcut", () => {
+  const combobox = { tagName: "DIV", closest: (s: string) => (s.includes("[role=combobox]") ? {} : null) } as unknown as EventTarget;
+  expect(isAddShortcut(key("a", { target: combobox }))).toBe(false);
+});
+
+test("paletteStatus: none, searching, or no matches", () => {
+  expect(paletteStatus({ searching: false, loading: false, hits: 0 })).toBe("none");
+  expect(paletteStatus({ searching: false, loading: true, hits: 0 })).toBe("none");
+  expect(paletteStatus({ searching: true, loading: true, hits: 3 })).toBe("searching");
+  expect(paletteStatus({ searching: true, loading: false, hits: 0 })).toBe("empty");
+  expect(paletteStatus({ searching: true, loading: false, hits: 2 })).toBe("none");
+});
+
+test("isPlainClick is true only for an unmodified primary click", () => {
+  const base = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+  expect(isPlainClick(base)).toBe(true);
+  for (const k of ["metaKey", "ctrlKey", "shiftKey", "altKey"] as const) expect(isPlainClick({ ...base, [k]: true })).toBe(false);
+  expect(isPlainClick({ ...base, button: 1 })).toBe(false);
 });

@@ -5,6 +5,21 @@ import { configDefaults, defineConfig } from "vitest/config";
 export default defineConfig({
   envDir: false,
   plugins: [tailwindcss(), reactRouter()],
+  server: {
+    /**
+     * Port 3000, and fail if it is taken. Without strictPort Vite quietly moves
+     * to 3001 when an old dev server still holds 3000, and the browser keeps
+     * talking to the old server, which never sees newly installed packages.
+     */
+    port: 3000,
+    strictPort: true,
+    /**
+     * Listen on every interface so a phone on the same Wi-Fi can reach the dev
+     * server (phone layout, scan). This also exposes Vite's dev endpoints to
+     * that network; on untrusted Wi-Fi use `npm run dev:local`.
+     */
+    host: true,
+  },
   optimizeDeps: {
     /**
      * Every client dependency, listed so the optimized set is complete when the
@@ -22,6 +37,7 @@ export default defineConfig({
      */
     include: [
       "clsx",
+      "cmdk",
       "lucide-react",
       "react",
       "react/jsx-runtime",

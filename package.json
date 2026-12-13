@@ -5,6 +5,7 @@
   "scripts": {
     "build": "react-router build",
     "dev": "node --env-file-if-exists=.env node_modules/.bin/react-router dev",
+    "dev:local": "npm run dev -- --host localhost",
     "start": "react-router-serve ./build/server/index.js",
     "typecheck": "react-router typegen && tsc",
     "test": "vitest run",

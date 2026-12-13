@@ -25,7 +25,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const actions = ACTIONS.filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
   const loading = fetcher.state !== "idle";
   const hits = (results?.works.length ?? 0) + (results?.series.length ?? 0) + (results?.creators.length ?? 0) + actions.length;
-  const status = paletteStatus({ searching, loading, hits });
+  const status = paletteStatus({ searching, loading, hits, failed: results?.failed });
 
   useEffect(() => { if (!open) setQuery(""); }, [open]);
 
@@ -54,7 +54,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         className="w-full border-b border-gray-200 bg-transparent px-3 py-3 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none dark:border-gray-700 dark:placeholder:text-gray-400 dark:text-gray-100"
       />
       <div role="status" className={status === "none" ? "" : "px-3 py-1 text-xs text-gray-500 dark:text-gray-400"}>
-        {status === "searching" ? "Searching…" : status === "empty" ? "No matches." : ""}
+        {status === "searching" ? "Searching…" : status === "empty" ? "No matches." : status === "failed" ? "Search failed. Try again." : ""}
       </div>
       <Command.List className={`max-h-80 overflow-y-auto p-1${loading && searching ? " [&_[cmdk-group]]:opacity-60" : ""}`}>
         {results?.works.length ? (

@@ -116,7 +116,7 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, op
         </details>
         <details open={open === "merge" || mergeQ !== "" || preview !== null ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Merge into another book…</summary>
-          <Form method="get" className="mt-2 flex flex-wrap items-center gap-2">
+          <Form method="get" preventScrollReset className="mt-2 flex flex-wrap items-center gap-2">
             <Input
               name="mergeQ" defaultValue={mergeQ} className="min-w-48 flex-1"
               placeholder="Search your library by title or author" aria-label="Search your library by title or author"
@@ -128,7 +128,7 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, op
               <ul className="mt-2 space-y-1 text-sm">
                 {mergeResults.map((r) => (
                   <li key={r.workId} className="flex flex-wrap items-center gap-2">
-                    <Link to={`?mergeWith=${r.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link>
+                    <Link to={`?mergeWith=${r.workId}`} preventScrollReset className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link>
                     <span className="text-gray-500 dark:text-gray-400">{r.authors.join(", ")}</span>
                     <Badge tone={r.status}>{r.status}</Badge>
                   </li>

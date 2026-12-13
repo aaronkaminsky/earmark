@@ -799,3 +799,16 @@ test("set_cover_upload with a small JPEG", async () => {
   expect(res).toEqual({ ok: true });
   expect(await coverOf(workId)).toMatch(new RegExp(`^/covers/${workId}\\?v=\\d+$`));
 });
+
+test("the book page's search and filter GET forms keep the scroll position", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("../app/routes/_app.works.$id.tsx", import.meta.url), "utf8");
+  const maint = readFileSync(new URL("../app/components/LibraryMaintenance.tsx", import.meta.url), "utf8");
+  for (const [src, label] of [[page, "Filter creators by name"], [page, "Filter series by name"], [maint, "Search your library by title or author"]]) {
+    const m = src.match(new RegExp(`<Form\\b[^>]*>(?:(?!</Form>)[\\s\\S])*aria-label="${label}"`));
+    expect(m, label).not.toBeNull();
+    expect(m![0], label).toMatch(/^<Form\b[^>]*\bmethod="get"/);
+    expect(m![0], label).toMatch(/^<Form\b[^>]*\bpreventScrollReset\b/);
+  }
+  expect(maint).toMatch(/<Link\b[^>]*\bto=\{`\?mergeWith=[^>]*\bpreventScrollReset\b/);
+});

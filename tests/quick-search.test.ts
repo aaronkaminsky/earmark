@@ -129,3 +129,12 @@ test("the length gate counts only letters and numbers", () => {
   seed(db);
   expect(quickSearch(db, "d'")).toEqual({ works: [], series: [], creators: [] });
 });
+
+// Last in the file: it breaks the shared database's search index.
+test("the /search route reports a failed search instead of throwing", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  getDb().$client.exec("DROP TABLE search_index");
+  const { loader } = await import("../app/routes/search");
+  const data: any = await (loader as any)({ request: await authedRequest("http://x/search?q=dun") });
+  expect(data).toEqual({ works: [], series: [], creators: [], failed: true });
+});

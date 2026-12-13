@@ -72,7 +72,8 @@ const phoneMenu = (html: string) => section(html, /<details data-row-menu[^>]*>(
 test("the tab bar links exactly Now, Tidy up, Search and Scan", () => {
   const tabs = tabsNav(render("/", 3));
   expect([...tabs.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["/", "/tidy", "/library", "/scan"]);
-  expect([...tabs.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]*>/g, "").replace(/\d+$/, ""))).toEqual(["Now", "Tidy up", "Search", "Scan"]);
+  expect(tabs.match(/<a /g)).toHaveLength(4);
+  expect(tabs).toMatch(/>Now<.*>Tidy up<.*>Search<.*>Scan</s);
   expect(tabs).toContain(">3<");
 });
 

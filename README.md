@@ -59,7 +59,7 @@ Earmark is a single-user app: one password, one library.
    npm run dev
    ```
 
-The app serves on `http://localhost:3000` (Docker) or `http://localhost:5173` (`npm run dev`).
+The app serves on `http://localhost:3000`, both ways. `npm run dev` also listens on your local network, so a phone on the same Wi-Fi can open the "Network" address it prints. On Wi-Fi you don't trust, use `npm run dev:local`, which serves only this machine. If port 3000 is already taken (often an old dev server still running), `npm run dev` stops with an error rather than moving to another port.
 Log in with the password you hashed in step 2.
 
 ### Try it with demo data

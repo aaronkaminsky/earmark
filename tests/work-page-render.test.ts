@@ -11,7 +11,7 @@ beforeAll(() => {
 });
 
 let n = 0;
-async function makeWork(over: { authors?: string[]; seriesName?: string; seriesPosition?: number; year?: number } = {}) {
+async function makeWork(over: { authors?: string[]; seriesName?: string; seriesPosition?: number; year?: number; mediaType?: "book" | "movie" | "tv" | "podcast" } = {}) {
   const { getDb } = await import("../app/db/client.server");
   const { ingestCandidate } = await import("../app/lib/catalog.server");
   const { work } = await import("../app/db/schema");
@@ -22,6 +22,7 @@ async function makeWork(over: { authors?: string[]; seriesName?: string; seriesP
     seriesName: over.seriesName, seriesPosition: over.seriesPosition,
   }).workId;
   if (over.year) db.update(work).set({ firstPublicationYear: over.year }).where(eq(work.id, id)).run();
+  if (over.mediaType) db.update(work).set({ mediaType: over.mediaType }).where(eq(work.id, id)).run();
   return id;
 }
 
@@ -156,4 +157,15 @@ test("Remove my cover shows only for a user cover", async () => {
   const html = await render(mine);
   expect(html).toContain(">Remove my cover</button>");
   expect(html).toMatch(/name="intent" value="remove_cover"/);
+});
+
+test("a movie with no creators says so plainly; a book with none keeps the gap hint", async () => {
+  const { GAP } = await import("../app/lib/ui");
+  const gapHint = `<span class="${GAP}">No creators</span>`;
+  const count = (html: string, s: string) => html.split(s).length - 1;
+  const movie = await render(await makeWork({ authors: [], mediaType: "movie" }));
+  expect(count(movie, "No creators")).toBe(2);
+  expect(count(movie, gapHint)).toBe(0);
+  const book = await render(await makeWork({ authors: [] }));
+  expect(count(book, gapHint)).toBe(2);
 });

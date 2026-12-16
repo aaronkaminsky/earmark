@@ -303,6 +303,8 @@ test("render: Not a duplicate beside Keep this one, and a kind select per no-pos
   expect(btn("Keep this one")).toContain("border");
   expect(btn("Not a duplicate")).not.toContain("border");
   expect(btn("Not a duplicate")).toContain("hover:underline");
+  expect(btn("Not a duplicate")).toContain("focus-visible:outline-gray-600");
+  expect(btn("Not a duplicate")).toContain("dark:focus-visible:outline-gray-300");
   expect(html).toContain('name="intent" value="not_duplicate"');
   expect(html).toContain('name="otherIds" value="32"');
   const sel = html.match(/<select[^>]*aria-label="Kind of Unplaced in Saga"[^>]*>[\s\S]*?<\/select>/)?.[0] ?? "";

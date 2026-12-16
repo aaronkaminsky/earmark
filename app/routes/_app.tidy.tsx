@@ -148,11 +148,11 @@ export default function Tidy() {
                         value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
                       />
                       <button
-                      type="submit"
-                      className="rounded px-1 py-1 text-xs text-gray-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400 dark:text-gray-300"
-                    >
-                      Not a duplicate
-                    </button>
+                        type="submit"
+                        className="rounded px-1 py-1 text-xs text-gray-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-600 dark:text-gray-300 dark:focus-visible:outline-gray-300"
+                      >
+                        Not a duplicate
+                      </button>
                     </Form>
                     <Form method="post" preventScrollReset>
                       <input type="hidden" name="intent" value="merge_duplicate_work" />

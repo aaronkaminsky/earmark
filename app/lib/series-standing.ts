@@ -104,7 +104,7 @@ const KIND_ORDER: GroupKind[] = ["main", "spinoff", "stories", "other"];
  */
 export function applyKinds(gc: GroupedComparison): GroupedComparison {
   type Draft = { kind: GroupKind; name: string | null; rows: CompareRow[]; unlisted: LibraryWork[]; touched: boolean };
-  const drafts: Draft[] = gc.groups.map((g) => ({ kind: g.kind, name: g.name, rows: g.rows, unlisted: g.unlisted, touched: false }));
+  const drafts: Draft[] = gc.groups.map((g) => ({ kind: g.kind, name: g.name, rows: g.rows, unlisted: [...g.unlisted], touched: false }));
   const target = (kind: GroupKind): Draft => {
     const found = drafts.find((d) => d.kind === kind && d.name === null);
     if (found) return found;
@@ -115,25 +115,32 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
     drafts.splice(at, 0, created);
     return created;
   };
-  const moved = new Map<Draft, CompareRow[]>();
+  const workOf = (r: CompareRow) => (r.kind === "owned" || r.kind === "assumed" ? r.work : null);
+  // A collection's nested contained and typed rows follow it, so they travel as one unit.
+  const nestedOf = (rows: CompareRow[], workId: number) => rows.filter((r) =>
+    (r.kind === "typed" || (r.kind === "contained" && r.nested)) && r.collection.workId === workId);
+  const moved = new Map<Draft, CompareRow[][]>();
   for (const d of [...drafts]) {
-    const stay: CompareRow[] = [];
+    const leaving = new Set<CompareRow>();
+    const units: { target: Draft; unit: CompareRow[] }[] = [];
     for (const row of d.rows) {
-      const kind = (row.kind === "owned" || row.kind === "assumed") ? row.work.kind : null;
-      if (!kind || kind === d.kind) { stay.push(row); continue; }
-      const t = target(kind);
-      moved.set(t, [...(moved.get(t) ?? []), row]);
+      const kind = workOf(row)?.kind ?? null;
+      if (!kind || kind === d.kind) continue;
+      const unit = [row, ...nestedOf(d.rows, workOf(row)!.workId)];
+      unit.forEach((r) => leaving.add(r));
+      units.push({ target: target(kind), unit });
       d.touched = true;
     }
-    d.rows = stay;
+    for (const { target: t, unit } of units) moved.set(t, [...(moved.get(t) ?? []), unit]);
+    d.rows = d.rows.filter((r) => !leaving.has(r));
   }
-  const workOf = (r: CompareRow) => (r.kind === "owned" || r.kind === "assumed" ? r.work : null);
-  for (const [t, rows] of moved) {
-    rows.sort((a, b) =>
-      (workOf(a)?.position ?? Infinity) - (workOf(b)?.position ?? Infinity)
-      || (a.member.releaseYear ?? Infinity) - (b.member.releaseYear ?? Infinity)
-      || a.member.title.localeCompare(b.member.title));
-    t.rows = [...t.rows, ...rows];
+  for (const [t, units] of moved) {
+    const lead = (u: CompareRow[]) => u[0];
+    units.sort((a, b) =>
+      (workOf(lead(a))?.position ?? Infinity) - (workOf(lead(b))?.position ?? Infinity)
+      || (lead(a).member.releaseYear ?? Infinity) - (lead(b).member.releaseYear ?? Infinity)
+      || lead(a).member.title.localeCompare(lead(b).member.title));
+    t.rows = [...t.rows, ...units.flat()];
   }
   const withKind = (w: LibraryWork) => w.kind != null;
   for (const w of [...gc.extras, ...gc.inList].filter(withKind)) target(w.kind!).unlisted.push(w);

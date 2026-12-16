@@ -97,8 +97,8 @@ const KIND_ORDER: GroupKind[] = ["main", "spinoff", "stories", "other"];
 /**
  * Places each book the user gave a kind into the group of that kind. An owned or assumed row (a
  * rescued stray included) moves out of a group of another kind; a user "spinoff" goes to an unnamed
- * spinoff group after the Hardcover-named ones. Moved rows are appended after the target's own rows,
- * ordered by library position, then Hardcover release year, then title. An extra or inList work with
+ * spinoff group after the Hardcover-named ones. Moved rows are placed among the target's own rows by
+ * library position (after the numbered rows when unnumbered), ties by Hardcover release year, then title. An extra or inList work with
  * a kind leaves those lists for the target group's unlisted. Missing target groups are created in
  * main, spinoff, stories, other order; a group emptied by moves is dropped. Re-tallies.
  */
@@ -119,6 +119,8 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
   // A collection's nested contained and typed rows follow it, so they travel as one unit.
   const nestedOf = (rows: CompareRow[], workId: number) => rows.filter((r) =>
     (r.kind === "typed" || (r.kind === "contained" && r.nested)) && r.collection.workId === workId);
+  const isNested = (r: CompareRow) => r.kind === "typed" || (r.kind === "contained" && r.nested);
+  const numberOf = (r: CompareRow) => (r.member as GroupedMember).groupPosition ?? r.member.position;
   const moved = new Map<Draft, CompareRow[][]>();
   for (const d of [...drafts]) {
     const leaving = new Set<CompareRow>();
@@ -135,12 +137,19 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
     d.rows = d.rows.filter((r) => !leaving.has(r));
   }
   for (const [t, units] of moved) {
+    t.rows = [...t.rows];
     const lead = (u: CompareRow[]) => u[0];
     units.sort((a, b) =>
       (workOf(lead(a))?.position ?? Infinity) - (workOf(lead(b))?.position ?? Infinity)
       || (lead(a).member.releaseYear ?? Infinity) - (lead(b).member.releaseYear ?? Infinity)
       || lead(a).member.title.localeCompare(lead(b).member.title));
-    t.rows = [...t.rows, ...units.flat()];
+    // Each unit goes before the first of the target's own numbered-or-not rows that comes after it: a
+    // numbered unit before the first row with a higher number or none; an unnumbered one at the end.
+    for (const unit of units) {
+      const no = workOf(lead(unit))?.position ?? null;
+      const at = t.rows.findIndex((r) => !isNested(r) && (no == null ? false : (numberOf(r) ?? Infinity) > no));
+      t.rows.splice(at < 0 ? t.rows.length : at, 0, ...unit);
+    }
   }
   const withKind = (w: LibraryWork) => w.kind != null;
   for (const w of [...gc.extras, ...gc.inList].filter(withKind)) target(w.kind!).unlisted.push(w);

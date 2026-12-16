@@ -297,6 +297,14 @@ test("moved rows follow the group's rows, ordered by position, then year, then t
     .toEqual(["Built One", "Built Three", "Built Two"]);
 });
 
+test("a moved numbered row lands among the target's numbered rows; an unnumbered one goes after them", () => {
+  const gs = built(["Built One", "Built Three"], ["Built Mid", "Built Loose"]);
+  const gc = applyKinds(compare(gs, [
+    w("Built Mid", "read", { kind: "main", position: 1.5 }), w("Built Loose", "read", { kind: "main" }),
+  ]));
+  expect(titlesIn(gc, "main")).toEqual(["Built One", "Built Mid", "Built Three", "Built Loose"]);
+});
+
 test("an extra with a kind leaves extras and is listed, counted, in that group's unlisted", () => {
   const extra = w("Stray", "read", { kind: "other" });
   const plain = w("Stray Two", "want_to_read");

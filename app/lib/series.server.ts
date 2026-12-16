@@ -275,7 +275,7 @@ export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name, media_type mediaType FROM series WHERE id=?")
     .all(seriesId) as { name: string; mediaType: string }[];
   const works = db.$client.prepare(
-    `SELECT w.id workId, w.title, sw.position, le.status,
+    `SELECT w.id workId, w.title, sw.position, sw.kind, le.status,
             ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
@@ -290,7 +290,7 @@ export function seriesProgress(db: Db, seriesId: number) {
               w.first_publication_year IS NULL, w.first_publication_year,
               w.title COLLATE NOCASE`,
   ).all(seriesId) as {
-    workId: number; title: string; position: number | null; status: string | null;
+    workId: number; title: string; position: number | null; kind: SeriesKind | null; status: string | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
   }[];
 
@@ -305,11 +305,28 @@ export function seriesProgress(db: Db, seriesId: number) {
     }
   }
 
-  let nextUnreadWorkId: number | null = null;
-  const lastIdx = works.findIndex((w) => w.workId === lastReadWorkId);
-  for (let i = lastIdx + 1; i < works.length; i++) {
-    const w = works[i];
-    if (!w.status || w.status === "want_to_read") { nextUnreadWorkId = w.workId; break; }
+  const isMain = (w: { kind: SeriesKind | null }) => w.kind == null || w.kind === "main";
+  const isUnread = (w: { status: string | null }) => !w.status || w.status === "want_to_read";
+  const mains = works.filter(isMain);
+  let lastMainRead = -1;
+  let bestMain: { at: string; ord: number } | null = null;
+  mains.forEach((w, i) => {
+    if (w.status !== "read") return;
+    const cur = { at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 };
+    if (!bestMain || cur.at > bestMain.at || (cur.at === bestMain.at && cur.ord >= bestMain.ord)) {
+      bestMain = cur;
+      lastMainRead = i;
+    }
+  });
+  const nextMain = mains.slice(lastMainRead + 1).find(isUnread) ?? mains.find(isUnread);
+  const nextUnreadWorkId = nextMain?.workId ?? null;
+
+  let alsoNext: { workId: number; kind: SeriesKind } | null = null;
+  if (nextUnreadWorkId == null) {
+    for (const kind of ["spinoff", "stories", "other"] as const) {
+      const hit = works.find((w) => w.kind === kind && isUnread(w));
+      if (hit) { alsoNext = { workId: hit.workId, kind }; break; }
+    }
   }
 
   return {
@@ -318,6 +335,7 @@ export function seriesProgress(db: Db, seriesId: number) {
     works,
     lastReadWorkId,
     nextUnreadWorkId,
+    alsoNext,
   };
 }
 

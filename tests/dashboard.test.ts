@@ -2,10 +2,11 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test, vi } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { consumptionEvent, creator, edition, follow, libraryEntry, release, series, work } from "../app/db/schema";
+import { consumptionEvent, creator, edition, follow, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
 import { deleteWork, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { nextUpWidget, readingNow, recentlyChanged } from "../app/lib/dashboard.server";
 import { setCreatorFollowStatus, setSeriesFollowStatus, suggestedFollows, suppressSeriesSuggestion } from "../app/lib/follows.server";
+import { setSeriesKind } from "../app/lib/series.server";
 import { matchKey } from "../app/lib/normalize";
 import { latestNewReleases, newReleaseCount, newReleasesBySeries, runReleaseCheck } from "../app/lib/releases.server";
 import type { GroupedMember, SeriesGrouping } from "../app/lib/series-groups";
@@ -367,4 +368,28 @@ test("newReleasesBySeries counts only new English-or-unknown releases per follow
   const counts = newReleasesBySeries(db);
   expect(counts.get(sid)).toBe(2);
   expect(counts.size).toBe(1);
+});
+
+test("nextUpWidget shows an unmatched series' unread story as an also row once the main books are read", async () => {
+  const db = createTestDb();
+  const sid = seedSeries(db, "Kinded", ["M1", "M2", "S1", "O1"], 2);
+  const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, sid)).orderBy(seriesWork.position).all();
+  setSeriesKind(db, sid, links[2].workId, "stories");
+  setSeriesKind(db, sid, links[3].workId, "other");
+  setSeriesFollowStatus(db, sid, "active");
+  const rows = await nextUpWidget(db, null);
+  expect(rows).toEqual([{
+    seriesId: sid, seriesName: "Kinded", workId: links[2].workId, title: "S1", kind: "also",
+    groupName: "Short stories & novellas", bookId: null, status: null, read: 0, total: 1, coverUrl: null,
+  }]);
+});
+
+test("nextUpWidget's main row counts only main books", async () => {
+  const db = createTestDb();
+  const sid = seedSeries(db, "Kinded2", ["M1", "M2", "S1"], 1);
+  const links = db.select().from(seriesWork).where(eq(seriesWork.seriesId, sid)).orderBy(seriesWork.position).all();
+  setSeriesKind(db, sid, links[2].workId, "stories");
+  setSeriesFollowStatus(db, sid, "active");
+  const [row] = await nextUpWidget(db, null);
+  expect(row).toMatchObject({ title: "M2", kind: "main", groupName: null, read: 1, total: 2 });
 });

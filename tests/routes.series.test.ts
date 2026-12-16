@@ -696,3 +696,105 @@ test("the series loader drops a malformed findUnavailable", async () => {
   });
   expect(result.findUnavailable).toEqual([]);
 });
+
+async function setKind(seriesId: number, workId: number, kind: string) {
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "set_kind");
+  form.set("workId", String(workId));
+  form.set("kind", kind);
+  return (action as any)({
+    request: await authedRequest(`http://x/series/${seriesId}`, { method: "POST", body: form }),
+    params: { id: String(seriesId) },
+  }) as Promise<Response>;
+}
+
+test("set_kind stores a kind, leaves the position, and an empty value clears it", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "SK1", title: "Kind Me", authors: [], isbns: [], seriesName: "Kind Series", seriesPosition: 4,
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Kind Series");
+  const res = await setKind(s.id, workId, "stories");
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe(`/series/${s.id}`);
+  const link = () => db.select().from(seriesWork).where(eq(seriesWork.workId, workId)).get()!;
+  expect(link().kind).toBe("stories");
+  expect(link().position).toBe(4);
+  await setKind(s.id, workId, "");
+  expect(link().kind).toBeNull();
+  expect(link().position).toBe(4);
+});
+
+test("set_kind rejects an unknown kind with 400 and changes nothing", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "SK2", title: "Bad Kind", authors: [], isbns: [], seriesName: "Bad Kind Series",
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Bad Kind Series");
+  await expect(setKind(s.id, workId, "bogus")).rejects.toMatchObject({ status: 400 });
+  expect(db.select().from(seriesWork).where(eq(seriesWork.workId, workId)).get()!.kind).toBeNull();
+});
+
+test("the unmatched series page groups books by kind, with a kind select on each edit row", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createRoutesStub } = await import("react-router");
+  const { createElement } = await import("react");
+  const route = await import("../app/routes/_app.series_.$id");
+  const w = (workId: number, title: string, position: number | null, kind: string | null) =>
+    ({ workId, title, position, kind, status: null, coverUrl: null });
+  const data = {
+    seriesName: "Kinds Page", mediaType: "book", works: [
+      w(1, "Core One", 1, null), w(2, "Odd Tale", null, "stories"), w(3, "Core Two", null, "main"), w(4, "Wider Thing", 2, "other"),
+    ],
+    lastReadWorkId: null, nextUnreadWorkId: null, alsoNext: { workId: 2, kind: "stories" },
+    addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, pendingUndo: null, candidates: [],
+    nowWatching: false, findError: false, findUnavailable: [], providerNames: [], hardcover: null,
+    hardcoverAuthRejected: false, hardcoverError: null, compare: null, compareLoadable: false, compareError: null,
+  };
+  const Stub = createRoutesStub([{ id: "series", path: "/series/:id", Component: route.default as any, loader: () => data }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/series/1"], hydrationData: { loaderData: { series: data } } }));
+  const at = (s: string) => html.indexOf(s);
+  const h = (t: string) => at(`dark:text-gray-100">${t}</h3>`);
+  expect(h("Main series")).toBeGreaterThan(-1);
+  expect(h("Main series")).toBeLessThan(h("Short stories &amp; novellas"));
+  expect(h("Short stories &amp; novellas")).toBeLessThan(h("Other books in this world"));
+  expect(h("Main series")).toBeLessThan(at("Core Two"));
+  expect(at("Core Two")).toBeLessThan(h("Short stories &amp; novellas"));
+  expect(html).toContain('aria-label="Kind of Odd Tale"');
+  expect(html).toMatch(/<option value="stories" selected="">Short story or novella<\/option>/);
+  expect(html).toContain('<option value="">Not set</option>');
+  // Next up falls to the other group's book, named with its group.
+  expect(html).toMatch(/Next up:<\/strong> (<!-- -->)?Odd Tale(<!-- -->)? \(Short stories &amp; novellas\)/);
+  // A non-main book with no position is not a gap.
+  const odd = html.slice(at("Odd Tale"), at("Odd Tale") + 400);
+  expect(odd).not.toContain("set position");
+});
+
+test("an unmatched series of only unset and main books has no group headings", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createRoutesStub } = await import("react-router");
+  const { createElement } = await import("react");
+  const route = await import("../app/routes/_app.series_.$id");
+  const data = {
+    seriesName: "Plain", mediaType: "book",
+    works: [{ workId: 1, title: "Only", position: 1, kind: null, status: null, coverUrl: null }],
+    lastReadWorkId: null, nextUnreadWorkId: 1, alsoNext: null,
+    addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, pendingUndo: null, candidates: [],
+    nowWatching: false, findError: false, findUnavailable: [], providerNames: [], hardcover: null,
+    hardcoverAuthRejected: false, hardcoverError: null, compare: null, compareLoadable: false, compareError: null,
+  };
+  const Stub = createRoutesStub([{ id: "series", path: "/series/:id", Component: route.default as any, loader: () => data }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/series/1"], hydrationData: { loaderData: { series: data } } }));
+  expect(html).not.toContain("Main series</h3>");
+});
+
+test("the set_kind forms keep the scroll position", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["../app/components/SeriesComparison.tsx"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    const forms = [...src.matchAll(/<Form\b[^>]*>\s*<input type="hidden" name="intent" value="set_kind"/g)];
+    expect(forms.length, f).toBeGreaterThan(0);
+    for (const m of forms) expect(m[0]).toMatch(/<Form\b[^>]*\bpreventScrollReset\b/);
+  }
+});

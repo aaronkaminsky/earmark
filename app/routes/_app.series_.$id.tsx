@@ -10,13 +10,14 @@ import { EditSection } from "../components/EditSection";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { RowMenu } from "../components/RowMenu";
-import { SeriesComparison } from "../components/SeriesComparison";
+import { KindForm, SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { GAP } from "../lib/ui";
+import { SERIES_KINDS, isSeriesKind, type SeriesKind } from "../lib/series-kinds";
 import {
   clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries,
 } from "../lib/hardcover-link.server";
@@ -35,7 +36,7 @@ import {
 } from "../lib/releases.server";
 import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
-  removeWorkFromSeries, seriesOtherThan, seriesProgress, setWorkPosition, undoLastMerge, worksNotInSeries,
+  removeWorkFromSeries, seriesOtherThan, seriesProgress, setSeriesKind, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
 import { hardcoverAuthRejected } from "../providers/hardcover.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
@@ -160,7 +161,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     addWorksToSeries(db, seriesId, workIds);
     return backToSeries(seriesId, form);
   }
-  if (intent === "remove_work" || intent === "set_position") {
+  if (intent === "remove_work" || intent === "set_position" || intent === "set_kind") {
     const workId = Number(form.get("workId"));
     if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
     const seriesId = Number(params.id);
@@ -169,6 +170,10 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     if (intent === "remove_work") {
       removeWorkFromSeries(db, seriesId, workId);
+    } else if (intent === "set_kind") {
+      const rawKind = String(form.get("kind") ?? "");
+      if (rawKind !== "" && !isSeriesKind(rawKind)) throw new Response("bad kind", { status: 400 });
+      setSeriesKind(db, seriesId, workId, rawKind === "" ? null : (rawKind as SeriesKind));
     } else {
       const rawPosition = form.get("position");
       let position: number | null = null;
@@ -379,10 +384,27 @@ function HardcoverSetForm() {
   );
 }
 
+type KindedWork = { kind: SeriesKind | null };
+
+/**
+ * An unmatched series' books in kind groups (Main series first). A series with no non-main book
+ * has one unlabelled group, so a plain series renders as it always has.
+ */
+function kindGroups<T extends KindedWork>(works: T[]): { kind: SeriesKind; heading: string | null; works: T[] }[] {
+  const grouped = works.some((w) => w.kind !== null && w.kind !== "main");
+  const out = SERIES_KINDS.map((kind) => ({
+    kind,
+    heading: grouped ? groupLabel({ kind, name: null }) : null,
+    works: works.filter((w) => (w.kind ?? "main") === kind),
+  }));
+  return grouped ? out.filter((g) => g.works.length) : [{ ...out[0], works }];
+}
+
 export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
   const last = p.works.find((w) => w.workId === p.lastReadWorkId);
   const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
+  const also = p.works.find((w) => w.workId === p.alsoNext?.workId);
   const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const visibleIds = p.addableWorks.map((w) => w.id);
   const selected = new Set([...selectedRaw].filter((id) => visibleIds.includes(id)));
@@ -460,7 +482,9 @@ export default function SeriesPage() {
       <Card className="mb-6 space-y-1 text-sm">
         <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
         {p.compare ? null : (
-          <p><strong className="font-semibold">Next up:</strong> {next ? next.title : "caught up (or nothing tracked)"}</p>
+          <p><strong className="font-semibold">Next up:</strong> {next
+            ? next.title
+            : also && p.alsoNext ? `${also.title} (${groupLabel({ kind: p.alsoNext.kind, name: null })})` : "caught up (or nothing tracked)"}</p>
         )}
       </Card>
 
@@ -595,47 +619,62 @@ export default function SeriesPage() {
             <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
           </>
         ) : (
-          <ol className="space-y-2">
-            {p.works.map((w) => (
-              <li key={w.workId} value={w.position ?? undefined} className="flex items-center gap-3">
-                <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
-                <div>
-                  <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-                  {w.position !== null ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
-                  {" — "}
-                  {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
-                  {w.position === null ? <>{" "}<span className={GAP}>#? set position</span></> : null}
-                </div>
-              </li>
+          <div className="space-y-3">
+            {kindGroups(p.works).map((g) => (
+              <div key={g.kind}>
+                {g.heading ? <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">{g.heading}</h3> : null}
+                <ol className="space-y-2">
+                  {g.works.map((w) => (
+                    <li key={w.workId} value={w.position ?? undefined} className="flex items-center gap-3">
+                      <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
+                      <div>
+                        <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+                        {w.position !== null ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
+                        {" — "}
+                        {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
+                        {w.position === null && (w.kind === null || w.kind === "main") ? <>{" "}<span className={GAP}>#? set position</span></> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             ))}
-          </ol>
+          </div>
         )}
       >
         {p.compare ? null : (
           <>
-            <ul className="space-y-2">
-              {p.works.map((w) => (
-                <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{w.title}</span>
-                  <div className="flex items-center gap-2">
-                    <Form method="post" preventScrollReset className="flex items-center gap-1">
-                      <input type="hidden" name="intent" value="set_position" />
-                      <input type="hidden" name="workId" value={w.workId} />
-                      <Input
-                        name="position" type="number" step="any" defaultValue={w.position ?? ""}
-                        placeholder="#" className="w-16" aria-label={`Position of ${w.title}`}
-                      />
-                      <Button type="submit" variant="secondary" size="sm">Set</Button>
-                    </Form>
-                    <Form method="post" preventScrollReset>
-                      <input type="hidden" name="intent" value="remove_work" />
-                      <input type="hidden" name="workId" value={w.workId} />
-                      <Button type="submit" variant="secondary" size="sm">Remove</Button>
-                    </Form>
-                  </div>
-                </li>
+            <div className="space-y-3">
+              {kindGroups(p.works).map((g) => (
+                <div key={g.kind}>
+                  {g.heading ? <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">{g.heading}</h3> : null}
+                  <ul className="space-y-2">
+                    {g.works.map((w) => (
+                      <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium">{w.title}</span>
+                        <div className="flex items-center gap-2">
+                          <Form method="post" preventScrollReset className="flex items-center gap-1">
+                            <input type="hidden" name="intent" value="set_position" />
+                            <input type="hidden" name="workId" value={w.workId} />
+                            <Input
+                              name="position" type="number" step="any" defaultValue={w.position ?? ""}
+                              placeholder="#" className="w-16" aria-label={`Position of ${w.title}`}
+                            />
+                            <Button type="submit" variant="secondary" size="sm">Set</Button>
+                          </Form>
+                          <KindForm work={w} />
+                          <Form method="post" preventScrollReset>
+                            <input type="hidden" name="intent" value="remove_work" />
+                            <input type="hidden" name="workId" value={w.workId} />
+                            <Button type="submit" variant="secondary" size="sm">Remove</Button>
+                          </Form>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
             <p className="text-xs text-gray-500 dark:text-gray-400">
               Position sets reading order (decimals like 1.5 are fine, to slot a book between two others). Books without a
               position fall back to sorting by first-publication year, then title.

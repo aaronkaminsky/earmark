@@ -484,3 +484,23 @@ test("a Hardcover-flagged collection gets neither item; a main-group row and a d
   expect(dup).toContain("Open Plain Book");
   expect(dup).not.toContain("Treat as a collection");
 });
+
+test("an unlisted book renders inside its group with the tag and a kind select; owned rows get one too", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 0, total: 1, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("M", "Listed Book", { group: "main", groupPosition: 1 }),
+          work: { ...work(1, "Listed Book", 1), kind: "spinoff" } },
+      ],
+      unlisted: [{ ...work(9, "Stray Tale", null), kind: "stories" }],
+    }],
+  });
+  expect(html).toContain("Stray Tale");
+  expect(html).toContain("not in Hardcover&#x27;s list");
+  expect(html).toContain('aria-label="Kind of Stray Tale"');
+  expect(html).toMatch(/<option value="stories" selected="">Short story or novella<\/option>/);
+  expect(html).toContain('aria-label="Kind of Listed Book"');
+  expect(html).toMatch(/<option value="spinoff" selected="">Side story<\/option>/);
+  expect(html.indexOf("Listed Book")).toBeLessThan(html.indexOf("Stray Tale"));
+});

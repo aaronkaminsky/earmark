@@ -169,3 +169,34 @@ test("a movie with no creators says so plainly; a book with none keeps the gap h
   const book = await render(await makeWork({ authors: [] }));
   expect(count(book, gapHint)).toBe(2);
 });
+
+test("the Series section has one form per series with its number and kind, and the summary names a non-main kind", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const db = getDb();
+  const id = await makeWork();
+  const [a] = db.insert(series).values({ name: "Kind Saga Side", mediaType: "book" }).returning().all();
+  const [b] = db.insert(series).values({ name: "Kind Saga Main", mediaType: "book" }).returning().all();
+  db.insert(seriesWork).values({ seriesId: a.id, workId: id, position: 4, kind: "spinoff" }).run();
+  db.insert(seriesWork).values({ seriesId: b.id, workId: id, position: 1, kind: "main" }).run();
+  const html = await render(id);
+  expect(html.match(/value="set_series_membership"/g)).toHaveLength(2);
+  expect(html).toContain('aria-label="Position in Kind Saga Side"');
+  expect(html).toContain('aria-label="Kind in Kind Saga Main"');
+  expect(html).toMatch(/<select[^>]*aria-label="Kind in Kind Saga Side"[\s\S]*?<option value="spinoff" selected/);
+  expect(html).toContain("Kind Saga Side</a> #4 · Side story");
+  expect(html).not.toContain("Kind Saga Main</a> · ");
+  expect(html).not.toContain("· Main series");
+});
+
+test("a side-story membership with no number is not a position gap", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const db = getDb();
+  const id = await makeWork();
+  const [s] = db.insert(series).values({ name: "Kind Saga Gap", mediaType: "book" }).returning().all();
+  db.insert(seriesWork).values({ seriesId: s.id, workId: id, position: null, kind: "spinoff" }).run();
+  expect(await render(id)).not.toContain("#? set position");
+  db.update(seriesWork).set({ kind: null }).run();
+  expect(await render(id)).toContain("#? set position");
+});

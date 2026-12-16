@@ -812,3 +812,48 @@ test("the book page's search and filter GET forms keep the scroll position", asy
   }
   expect(maint).toMatch(/<Link\b[^>]*\bto=\{`\?mergeWith=[^>]*\bpreventScrollReset\b/);
 });
+
+async function seriesLink(position: number | null, kind: string | null) {
+  const workId = await freshWork();
+  const { getDb } = await import("../app/db/client.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: `Membership Series ${workId}`, mediaType: "book" }).returning().all();
+  db.insert(seriesWork).values({ seriesId: s.id, workId, position, kind: kind as any }).run();
+  return { workId, seriesId: s.id, db, seriesWork };
+}
+
+async function setMembership(workId: number, fields: Record<string, string>) {
+  const { action } = await import("../app/routes/_app.works.$id");
+  const form = new FormData();
+  form.set("intent", "set_series_membership");
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  try {
+    return await (action as any)({
+      request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+      params: { id: String(workId) },
+    });
+  } catch (e) { return e; }
+}
+
+test("set_series_membership sets the position and kind together, and clears both", async () => {
+  const { workId, seriesId, db, seriesWork } = await seriesLink(null, null);
+  const { and, eq } = await import("drizzle-orm");
+  const row = () => db.select().from(seriesWork)
+    .where(and(eq(seriesWork.workId, workId), eq(seriesWork.seriesId, seriesId))).all()[0];
+
+  expect(await setMembership(workId, { seriesId: String(seriesId), position: "2.5", kind: "spinoff" })).toBeNull();
+  expect(row()).toMatchObject({ position: 2.5, kind: "spinoff" });
+
+  expect(await setMembership(workId, { seriesId: String(seriesId), position: "", kind: "" })).toBeNull();
+  expect(row()).toMatchObject({ position: null, kind: null });
+});
+
+test("set_series_membership rejects bad kind, position and series with 400, and a non-member with 404", async () => {
+  const { workId, seriesId } = await seriesLink(1, "main");
+  const bad = async (fields: Record<string, string>) => (await setMembership(workId, fields)) as Response;
+  expect((await bad({ seriesId: String(seriesId), position: "1", kind: "nope" })).status).toBe(400);
+  expect((await bad({ seriesId: String(seriesId), position: "x", kind: "main" })).status).toBe(400);
+  expect((await bad({ seriesId: "abc", position: "1", kind: "main" })).status).toBe(400);
+  expect((await bad({ seriesId: "999999", position: "1", kind: "main" })).status).toBe(404);
+});

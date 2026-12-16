@@ -140,24 +140,29 @@ export default function Tidy() {
                 <div key={w.id} className="flex items-center justify-between gap-2">
                   <Link to={`/works/${w.id}`} className={LINK}>{w.title}</Link>
                   <div className="flex gap-1.5">
-                  <Form method="post" preventScrollReset>
-                    <input type="hidden" name="intent" value="not_duplicate" />
-                    <input type="hidden" name="workId" value={w.id} />
-                    <input
-                      type="hidden" name="otherIds"
-                      value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
-                    />
-                    <Button type="submit" variant="secondary" size="sm">Not a duplicate</Button>
-                  </Form>
-                  <Form method="post" preventScrollReset>
-                    <input type="hidden" name="intent" value="merge_duplicate_work" />
-                    <input type="hidden" name="targetId" value={w.id} />
-                    <input
-                      type="hidden" name="sourceIds"
-                      value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
-                    />
-                    <Button type="submit" variant="secondary" size="sm">Keep this one</Button>
-                  </Form>
+                    <Form method="post" preventScrollReset>
+                      <input type="hidden" name="intent" value="not_duplicate" />
+                      <input type="hidden" name="workId" value={w.id} />
+                      <input
+                        type="hidden" name="otherIds"
+                        value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
+                      />
+                      <button
+                      type="submit"
+                      className="rounded px-1 py-1 text-xs text-gray-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400 dark:text-gray-300"
+                    >
+                      Not a duplicate
+                    </button>
+                    </Form>
+                    <Form method="post" preventScrollReset>
+                      <input type="hidden" name="intent" value="merge_duplicate_work" />
+                      <input type="hidden" name="targetId" value={w.id} />
+                      <input
+                        type="hidden" name="sourceIds"
+                        value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
+                      />
+                      <Button type="submit" variant="secondary" size="sm">Keep this one</Button>
+                    </Form>
                   </div>
                 </div>
               ))}

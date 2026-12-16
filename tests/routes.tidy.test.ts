@@ -299,6 +299,10 @@ test("render: Not a duplicate beside Keep this one, and a kind select per no-pos
   });
   expect(html.match(/>Not a duplicate</g)).toHaveLength(2);
   expect(html.match(/>Keep this one</g)).toHaveLength(2);
+  const btn = (label: string) => html.match(new RegExp(`<button[^>]*>\\s*${label}\\s*</button>`))?.[0] ?? "";
+  expect(btn("Keep this one")).toContain("border");
+  expect(btn("Not a duplicate")).not.toContain("border");
+  expect(btn("Not a duplicate")).toContain("hover:underline");
   expect(html).toContain('name="intent" value="not_duplicate"');
   expect(html).toContain('name="otherIds" value="32"');
   const sel = html.match(/<select[^>]*aria-label="Kind of Unplaced in Saga"[^>]*>[\s\S]*?<\/select>/)?.[0] ?? "";

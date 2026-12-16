@@ -20,7 +20,7 @@ export function listDataGaps(db: Db): DataGaps {
      FROM series_work sw
      JOIN series s ON s.id = sw.series_id
      JOIN work w ON w.id = sw.work_id
-     WHERE sw.position IS NULL
+     WHERE sw.position IS NULL AND (sw.kind IS NULL OR sw.kind = 'main')
        AND NOT EXISTS (SELECT 1 FROM gap_ignore gi
                        WHERE gi.kind = ? AND gi.work_id = w.id AND gi.series_id = s.id)
      ORDER BY s.name COLLATE NOCASE, w.title COLLATE NOCASE`,

@@ -153,9 +153,28 @@ export function findDuplicateWorkGroups(db: Db): { key: string; works: { id: num
     const key = looseDuplicateKey(r.title, r.name ?? undefined);
     groups.set(key, [...(groups.get(key) ?? []), { id: r.id, title: r.title }]);
   }
+  const dismissed = new Set(
+    (db.$client.prepare("SELECT work_a a, work_b b FROM duplicate_dismissal").all() as { a: number; b: number }[])
+      .map((d) => `${d.a}:${d.b}`),
+  );
+  const isDismissed = (x: number, y: number) => dismissed.has(`${Math.min(x, y)}:${Math.max(x, y)}`);
   return [...groups.entries()]
-    .filter(([, works]) => works.length > 1)
-    .map(([key, works]) => ({ key, works }));
+    .map(([key, works]) => ({
+      key,
+      works: works.filter((w) => works.some((o) => o.id !== w.id && !isDismissed(w.id, o.id))),
+    }))
+    .filter((g) => g.works.length > 1);
+}
+
+/** Records "these are not duplicates" for one book against each other; pairs are stored (min, max). */
+export function dismissDuplicate(db: Db, workId: number, otherIds: number[]): void {
+  db.transaction(() => {
+    for (const other of otherIds) {
+      if (other === workId) continue;
+      db.run(sql`INSERT OR IGNORE INTO duplicate_dismissal (work_a, work_b)
+        VALUES (${Math.min(workId, other)}, ${Math.max(workId, other)})`);
+    }
+  });
 }
 
 export function mergeWorks(db: Db, targetId: number, sourceId: number): void {

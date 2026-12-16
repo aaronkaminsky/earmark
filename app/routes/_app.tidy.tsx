@@ -3,15 +3,18 @@ import { Form, Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.tidy";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
+import { Select } from "../components/Select";
 import { PageHeader } from "../components/PageHeader";
 import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import { ReleasesInbox } from "../components/ReleasesInbox";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
-import { findDuplicateWorkGroups } from "../lib/catalog.server";
+import { dismissDuplicate, findDuplicateWorkGroups } from "../lib/catalog.server";
 import { handleCleanupAction } from "../lib/cleanup-actions.server";
 import { suggestedFollows } from "../lib/follows.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
+import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
+import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { GAP_KINDS, type GapKind, ignoreGap, listDataGaps } from "../lib/tidy.server";
@@ -46,6 +49,26 @@ export async function action({ request }: Route.ActionArgs) {
     if (workId === null) throw new Response("bad work", { status: 400 });
     if (kind === "series_position" && seriesId === null) throw new Response("bad series", { status: 400 });
     ignoreGap(db, kind as GapKind, workId, kind === "series_position" ? seriesId! : undefined);
+    return redirect("/tidy");
+  }
+
+  if (form.get("intent") === "not_duplicate") {
+    const workId = positiveInt(form.get("workId"));
+    const parts = String(form.get("otherIds") ?? "").split(",").map((p) => positiveInt(p));
+    if (workId === null) throw new Response("bad work", { status: 400 });
+    if (parts.length === 0 || parts.some((p) => p === null)) throw new Response("bad others", { status: 400 });
+    dismissDuplicate(db, workId, parts as number[]);
+    return redirect("/tidy");
+  }
+
+  if (form.get("intent") === "set_series_kind") {
+    const workId = positiveInt(form.get("workId"));
+    const seriesId = positiveInt(form.get("seriesId"));
+    const kind = String(form.get("kind"));
+    if (workId === null) throw new Response("bad work", { status: 400 });
+    if (seriesId === null) throw new Response("bad series", { status: 400 });
+    if (!isSeriesKind(kind)) throw new Response("bad kind", { status: 400 });
+    setSeriesKind(db, seriesId, workId, kind);
     return redirect("/tidy");
   }
 
@@ -116,6 +139,16 @@ export default function Tidy() {
               {g.works.map((w) => (
                 <div key={w.id} className="flex items-center justify-between gap-2">
                   <Link to={`/works/${w.id}`} className={LINK}>{w.title}</Link>
+                  <div className="flex gap-1.5">
+                  <Form method="post" preventScrollReset>
+                    <input type="hidden" name="intent" value="not_duplicate" />
+                    <input type="hidden" name="workId" value={w.id} />
+                    <input
+                      type="hidden" name="otherIds"
+                      value={g.works.filter((o) => o.id !== w.id).map((o) => o.id).join(",")}
+                    />
+                    <Button type="submit" variant="secondary" size="sm">Not a duplicate</Button>
+                  </Form>
                   <Form method="post" preventScrollReset>
                     <input type="hidden" name="intent" value="merge_duplicate_work" />
                     <input type="hidden" name="targetId" value={w.id} />
@@ -125,6 +158,7 @@ export default function Tidy() {
                     />
                     <Button type="submit" variant="secondary" size="sm">Keep this one</Button>
                   </Form>
+                  </div>
                 </div>
               ))}
             </li>
@@ -174,7 +208,18 @@ export default function Tidy() {
                     {" in "}
                     <Link to={`/series/${g.seriesId}`} className={LINK}>{g.seriesName}</Link>
                   </span>
-                  <IgnoreForm kind="series_position" workId={g.workId} seriesId={g.seriesId} />
+                  <div className="flex items-center gap-1.5">
+                    <Form method="post" preventScrollReset className="flex items-center gap-1">
+                      <input type="hidden" name="intent" value="set_series_kind" />
+                      <input type="hidden" name="seriesId" value={g.seriesId} />
+                      <input type="hidden" name="workId" value={g.workId} />
+                      <Select name="kind" defaultValue="main" aria-label={`Kind of ${g.title} in ${g.seriesName}`}>
+                        {SERIES_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                      </Select>
+                      <Button type="submit" variant="secondary" size="sm">Set</Button>
+                    </Form>
+                    <IgnoreForm kind="series_position" workId={g.workId} seriesId={g.seriesId} />
+                  </div>
                 </li>
               ))}
             </ul>

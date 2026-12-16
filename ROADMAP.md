@@ -33,6 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
+- **(Possible) Side series with their own name and numbering** (Crocodile #1, #2 under Dungeon Crawler Carl). Deferred 2026-12-16: just the group for now.
 - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools.** Merge duplicates through a preview, apply all Hardcover numbers with a preview, rename to Hardcover's name, clear a matched series' old author-search suggestions (about 115 sit unreviewed on series pages), and a "Needs review" worklist on `/series`.
 - **The work page doesn't show that a book is a collection.** A collection's contents (ticked Hardcover stories and typed-in stories) are visible only on the series page, so `/works/:id` for e.g. Galactic North (work 659) gives no sign it holds anything. Show that it's a collection and list its contents there; consider the reverse too, "in *Side Jobs*", on a contained story's own page. Raised by the user 2026-11-20.
@@ -104,6 +105,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-16 — **Series book kinds:** each book's place in a series can be marked Main series, Side story, Short story or novella, or Other book in this world, from the series page or Tidy up; the series page groups by kind, and Tidy up's "Possible duplicates" gets a "Not a duplicate" button. Spec: `docs/superpowers/specs/2026-12-16-series-book-kinds-design.md`.
 - 2026-12-13 — **Data gaps by media type:** only books count as missing creators, in Tidy up and on the book page; the no-year list is titled "No year" and tags movies and shows. Spec: `docs/superpowers/specs/2026-12-13-media-type-gaps-design.md`.
 - 2026-12-13 — **Tech-debt batch:** the book page's creator, series and merge searches (and picking a merge result) keep the scroll position; a failed ⌘K search says "Search failed. Try again." instead of breaking; the Docker image ships the `sqlite3` CLI so the README's backup command works, checked in CI.
 - 2026-12-12 — **UI refresh slice 6, ⌘K search:** ⌘K / Ctrl+K (and the sidebar box or phone Search tab) opens a palette that jumps to books, series and creators by name and runs Add book, Scan, Import, Export and Tidy up; built on cmdk (PR #96).

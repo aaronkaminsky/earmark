@@ -28,6 +28,12 @@ const UNFINISHED_COUNT =
   `count(CASE WHEN le.status IS NULL OR le.status IN ('want_to_read', 'in_progress')
               THEN sw.work_id END)`;
 
+/** `UNFINISHED_COUNT` restricted to main-series books (unset kind counts as main). */
+const MAIN_UNFINISHED_COUNT =
+  `count(CASE WHEN (le.status IS NULL OR le.status IN ('want_to_read', 'in_progress'))
+                AND (sw.kind IS NULL OR sw.kind = 'main')
+              THEN sw.work_id END)`;
+
 const FOLLOW_STATUS_RANK =
   "CASE f.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END";
 
@@ -399,7 +405,7 @@ export function listAllSeries(
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   return db.$client.prepare(
     `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus,
-            ${UNFINISHED_COUNT} unreadCount
+            ${UNFINISHED_COUNT} unreadCount, ${MAIN_UNFINISHED_COUNT} mainUnreadCount
      FROM series s
      LEFT JOIN series_work sw ON sw.series_id = s.id
      LEFT JOIN library_entry le ON le.work_id = sw.work_id
@@ -409,7 +415,7 @@ export function listAllSeries(
      ORDER BY ${sortCol} ${dir}, s.name COLLATE NOCASE`,
   ).all(...params) as {
     id: number; name: string; mediaType: string; workCount: number;
-    followStatus: string | null; unreadCount: number;
+    followStatus: string | null; unreadCount: number; mainUnreadCount: number;
   }[];
 }
 

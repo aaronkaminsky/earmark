@@ -188,3 +188,23 @@ test("each row's menu offers the action for its state", async () => {
   expect(rowHtml("Plain")).not.toContain(" new<");
   expect(rowHtml("Plain")).toContain('name="returnTo" value="?q=x"');
 });
+
+test("the unread badge shows main-series unread, with the total when it differs", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createRoutesStub } = await import("react-router");
+  const route = await import("../app/routes/_app.series");
+  const row = (id: number, name: string, mainUnreadCount: number, unreadCount: number) => ({
+    id, name, mediaType: "book", workCount: 3, followStatus: "active", unreadCount, mainUnreadCount, newCount: 0,
+  });
+  const data = {
+    rows: [row(1, "Mixed Kinds", 1, 3), row(2, "Main Only", 2, 2), row(3, "Stories Only", 0, 2)],
+  };
+  const Stub = createRoutesStub([{ id: "series", path: "/series", Component: route.default as any, loader: () => data }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/series"], hydrationData: { loaderData: { series: data } } }));
+  const rowHtml = (name: string) => html.split("<tr").find((t) => t.includes(`>${name}</a>`)) ?? "";
+  expect(rowHtml("Mixed Kinds")).toContain("1 unread (3 total)");
+  expect(rowHtml("Main Only")).toContain(">2 unread<");
+  expect(rowHtml("Main Only")).not.toContain("total)");
+  expect(rowHtml("Stories Only")).toContain("0 unread (2 total)");
+});

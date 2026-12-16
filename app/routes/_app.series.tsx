@@ -135,7 +135,7 @@ export default function SeriesList() {
                         "which of the series I am keeping up with still have something left",
                         so an archived or unfollowed series showing a count would be noise. */}
                     {r.followStatus === "active" && r.unreadCount > 0 ? (
-                      <> <Badge tone="neutral">{r.unreadCount} unread</Badge></>
+                      <> <Badge tone="neutral">{`${r.mainUnreadCount} unread${r.mainUnreadCount !== r.unreadCount ? ` (${r.unreadCount} total)` : ""}`}</Badge></>
                     ) : null}
                   </td>
                   <td className="px-4 py-2 text-right">

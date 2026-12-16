@@ -370,7 +370,7 @@ test("mergeSeries snapshots moved works and a repointed follow", () => {
   const [snap] = db.select().from(seriesMergeUndo).all();
   expect(snap.sourceName).toBe("Snap Source");
   expect(snap.targetSeriesId).toBe(target.id);
-  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1, wasOnTargetBefore: false }]);
+  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1, kind: null, wasOnTargetBefore: false }]);
   expect(snap.repointedFollowId).toBe(sf.id);
   expect(snap.deletedFollowStatus).toBeNull();
 });

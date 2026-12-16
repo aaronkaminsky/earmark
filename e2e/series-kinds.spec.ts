@@ -57,7 +57,6 @@ test("a side story is split from its main book, kinded, and leaves the no-positi
   await page.goto("/series");
   await page.getByRole("link", { name: "Kindcheck Saga", exact: true }).first().click();
   await page.waitForURL(/\/series\/\d+/);
-  const seriesUrl = page.url();
 
   const books = page.locator("section", { has: page.getByRole("heading", { name: "Books", exact: true }) });
   await books.getByText("Edit", { exact: true }).click();
@@ -70,5 +69,4 @@ test("a side story is split from its main book, kinded, and leaves the no-positi
   await list.locator("summary").click();
   await expect(list.locator("li", { hasText: MAIN }).first()).toBeVisible();
   await expect(list.locator("li", { hasText: "Sidestep" })).toHaveCount(0);
-  expect(seriesUrl).toMatch(/\/series\//);
 });

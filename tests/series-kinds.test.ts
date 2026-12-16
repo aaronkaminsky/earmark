@@ -152,6 +152,19 @@ test("mergeSeries keeps kinds, applies the collision rule, and undo restores the
   expect(restored?.kind).toBe("spinoff");
 });
 
+test("mergeSeries keeps the target's kind when it already has one and the source differs", () => {
+  const db = createTestDb();
+  const target = addSeries(db, "Target");
+  const source = addSeries(db, "Source");
+  const both = addWork(db, "Both");
+  db.insert(seriesWork).values([
+    { seriesId: source, workId: both, kind: "stories" },
+    { seriesId: target, workId: both, kind: "other" },
+  ]).run();
+  mergeSeries(db, target, source);
+  expect(kinds(db, target, both)).toBe("other");
+});
+
 test("undoLastMerge restores null for an old snapshot without kind", () => {
   const db = createTestDb();
   const target = addSeries(db, "Target");

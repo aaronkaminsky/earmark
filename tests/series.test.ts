@@ -1087,14 +1087,19 @@ test("seriesProgress follows the last-read main book, not a later-read story", (
   const db = createTestDb();
   const { sid, ids } = seedKinds(db, [
     { t: "A", pos: 1, status: "read" },
-    { t: "B", pos: 3 },
-    { t: "Story", pos: 5, status: "read", kind: "stories" },
+    { t: "B", pos: 2 },
+    { t: "C", pos: 3, status: "read" },
+    { t: "D", pos: 4 },
+    { t: "Story", pos: 1.5, status: "read", kind: "stories" },
   ]);
+  addConsumptionEvent(db, ids[0], { source: "manual", occurredAt: "2024-01-01T00:00:00Z" });
+  addConsumptionEvent(db, ids[2], { source: "manual", occurredAt: "2024-02-01T00:00:00Z" });
+  addConsumptionEvent(db, ids[4], { source: "manual", occurredAt: "2024-03-01T00:00:00Z" });
   const p = seriesProgress(db, sid);
-  expect(p.works.map((w) => w.title)).toEqual(["A", "B", "Story"]);
-  expect(p.works.map((w) => w.kind)).toEqual([null, null, "stories"]);
-  expect(p.lastReadWorkId).toBe(ids[2]);
-  expect(p.nextUnreadWorkId).toBe(ids[1]);
+  expect(p.works.map((w) => w.title)).toEqual(["A", "Story", "B", "C", "D"]);
+  expect(p.works.map((w) => w.kind)).toEqual([null, "stories", null, null, null]);
+  expect(p.lastReadWorkId).toBe(ids[4]);
+  expect(p.nextUnreadWorkId).toBe(ids[3]);
   expect(p.alsoNext).toBeNull();
 });
 

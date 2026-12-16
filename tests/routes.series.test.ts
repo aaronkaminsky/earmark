@@ -767,8 +767,15 @@ test("the unmatched series page groups books by kind, with a kind select on each
   // Next up falls to the other group's book, named with its group.
   expect(html).toMatch(/Next up:<\/strong> (<!-- -->)?Odd Tale(<!-- -->)? \(Short stories &amp; novellas\)/);
   // A non-main book with no position is not a gap.
-  const odd = html.slice(at("Odd Tale"), at("Odd Tale") + 400);
-  expect(odd).not.toContain("set position");
+  const row = (workId: number) => {
+    const from = html.lastIndexOf("<li", at(`href="/works/${workId}"`));
+    return html.slice(from, html.indexOf("</li>", from));
+  };
+  expect(row(2)).toContain("Odd Tale");
+  expect(row(2)).not.toContain("set position");
+  // Positive control: a main book with no position is a gap.
+  expect(row(3)).toContain("Core Two");
+  expect(row(3)).toContain("set position");
 });
 
 test("an unmatched series of only unset and main books has no group headings", async () => {

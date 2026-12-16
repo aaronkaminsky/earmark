@@ -7,9 +7,17 @@ import { getSeriesSource } from "../app/providers/index.server";
 
 // Sets each unnumbered, unkinded membership's kind from Hardcover's grouping of its series.
 // Dry run by default; --apply [--exclude=workId:seriesId,...] applies all the others.
-const apply = process.argv.includes("--apply");
-const excludeArg = process.argv.find((a) => a.startsWith("--exclude="));
-const excluded = new Set((excludeArg?.slice("--exclude=".length) ?? "").split(",").filter(Boolean));
+let apply = false;
+const excluded = new Set<string>();
+for (const arg of process.argv.slice(2)) {
+  if (arg === "--apply") apply = true;
+  else if (arg.startsWith("--exclude=")) {
+    for (const k of arg.slice("--exclude=".length).split(",")) {
+      if (!/^\d+:\d+$/.test(k)) throw new Error(`bad --exclude entry "${k}": expected workId:seriesId`);
+      excluded.add(k);
+    }
+  } else throw new Error(`unknown argument "${arg}" (use --apply and --exclude=workId:seriesId,...)`);
+}
 
 const db = getDb();
 const source = getSeriesSource(db);
@@ -42,9 +50,11 @@ for (const s of seriesRows) {
 }
 
 const key = (p: Proposal) => `${p.workId}:${p.seriesId}`;
+const known = new Set(proposals.map(key));
+for (const k of excluded) if (!known.has(k)) throw new Error(`--exclude ${k} matches no proposal; nothing done`);
 for (const p of proposals) {
   const mark = excluded.has(key(p)) ? " [excluded]" : "";
-  console.log(`${p.seriesId} ${p.workId} ${p.kind} "${p.series}" "${p.title}" [${p.reason}]${mark}`);
+  console.log(`${key(p)} ${p.seriesId} ${p.workId} ${p.kind} "${p.series}" "${p.title}" [${p.reason}]${mark}`);
 }
 console.log(`\nskipped (list not cached): ${skipped.length}`);
 for (const s of skipped) console.log(`  ${s}`);

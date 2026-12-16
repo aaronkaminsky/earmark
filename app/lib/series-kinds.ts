@@ -15,7 +15,7 @@ export function isSeriesKind(value: string): value is SeriesKind {
 
 export const KIND_LABEL: Record<SeriesKind, string> = {
   main: "Main series",
-  spinoff: "Spinoff",
+  spinoff: "Side story",
   stories: "Short story or novella",
-  other: "Other",
+  other: "Other book in this world",
 };

@@ -90,6 +90,11 @@ test("isSeriesKind accepts the four kinds and rejects others", () => {
   expect(isSeriesKind("novella")).toBe(false);
 });
 
-test("KIND_LABEL.stories is the UI label", () => {
-  expect(KIND_LABEL.stories).toBe("Short story or novella");
+test("KIND_LABEL matches the design labels", () => {
+  expect(KIND_LABEL).toEqual({
+    main: "Main series",
+    spinoff: "Side story",
+    stories: "Short story or novella",
+    other: "Other book in this world",
+  });
 });

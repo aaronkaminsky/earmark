@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { coverSql } from "./covers.server";
 import { normalizeSeriesName } from "./normalize";
+import type { SeriesKind } from "./series-kinds";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
 // every row. Pair with `LIKE ? ESCAPE '\'`.
@@ -152,6 +153,11 @@ export function removeWorkFromSeries(db: Db, seriesId: number, workId: number): 
 
 export function setWorkPosition(db: Db, seriesId: number, workId: number, position: number | null): void {
   db.update(seriesWork).set({ position })
+    .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
+}
+
+export function setSeriesKind(db: Db, seriesId: number, workId: number, kind: SeriesKind | null): void {
+  db.update(seriesWork).set({ kind })
     .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
 }
 

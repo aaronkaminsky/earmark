@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { SERIES_KINDS } from "../lib/series-kinds";
 import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
@@ -71,7 +72,15 @@ export const seriesWork = sqliteTable("series_work", {
   seriesId: integer("series_id").notNull().references(() => series.id),
   workId: integer("work_id").notNull().references(() => work.id),
   position: real("position"),
+  kind: text("kind", { enum: SERIES_KINDS }),
 }, (t) => [primaryKey({ columns: [t.seriesId, t.workId] })]);
+
+/** A "these two works are not duplicates" answer. Always stored with work_a < work_b. */
+export const duplicateDismissal = sqliteTable("duplicate_dismissal", {
+  workA: integer("work_a").notNull(),
+  workB: integer("work_b").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (t) => [primaryKey({ columns: [t.workA, t.workB] })]);
 
 export const collectionContent = sqliteTable("collection_content", {
   collectionWorkId: integer("collection_work_id").notNull().references(() => work.id, { onDelete: "cascade" }),

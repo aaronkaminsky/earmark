@@ -12,7 +12,7 @@ const member = (id: string, title: string, over: Partial<GroupedMember>): Groupe
   group: "other", groupName: null, groupPosition: null, tags: [], compilation: false, anthology: false, ...over,
 });
 const work = (workId: number, title: string, position: number | null): LibraryWork => ({
-  workId, title, author: "A", position, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false,
+  workId, title, author: "A", position, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, kind: null,
 });
 
 function render(compare: GroupedComparison): string {
@@ -26,7 +26,7 @@ test("a row rescued from hidden into Other gets no Link and no Use, while a visi
   const html = render({
     ...base,
     groups: [{
-      kind: "other", name: null, read: 2, total: 3, rows: [
+      kind: "other", name: null, read: 2, total: 3, unlisted: [], rows: [
         { kind: "assumed", via: "title", member: member("V", "Visible Side Book", {}), work: work(1, "Visible Side Book", null) },
         { kind: "assumed", via: "isbn", member: member("B", "Saga Omnibus", { tags: ["box set"], rescued: true }), work: work(2, "Saga Omnibus", null) },
         // Its member position was 3 before the rescue, so 2a would offer "Use 3".
@@ -50,7 +50,7 @@ test("a visible row tagged anthology is not rescued: it keeps its Link", () => {
   const html = render({
     ...base,
     groups: [{
-      kind: "stories", name: null, read: 1, total: 1, rows: [
+      kind: "stories", name: null, read: 1, total: 1, unlisted: [], rows: [
         { kind: "assumed", via: "title", member: member("A", "Shadowed Souls", { group: "stories", tags: ["anthology"] }),
           work: work(5, "Shadowed Souls", null) },
       ],
@@ -63,7 +63,7 @@ test("the Same as list numbers a story by its group position", () => {
   const html = render({
     ...base,
     groups: [{
-      kind: "stories", name: null, read: 0, total: 1, rows: [
+      kind: "stories", name: null, read: 0, total: 1, unlisted: [], rows: [
         { kind: "missing", release: null, member: member("S", "The Warrior", { group: "stories", position: null, groupPosition: 10.3 }) },
       ],
     }],
@@ -76,7 +76,7 @@ test("the number column shows a story's group position", () => {
   const html = render({
     ...base,
     groups: [{
-      kind: "stories", name: null, read: 0, total: 1, rows: [
+      kind: "stories", name: null, read: 0, total: 1, unlisted: [], rows: [
         { kind: "missing", release: null, member: member("S", "The Warrior", { group: "stories", position: null, groupPosition: 10.3 }) },
       ],
     }],
@@ -89,7 +89,7 @@ test("a main row with a differing position still offers Use, numbered by its gro
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 1, total: 1, rows: [
+      kind: "main", name: null, read: 1, total: 1, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: true, member: member("M", "Main Two", { group: "main", position: 2, groupPosition: 2 }),
           work: work(4, "Main Two", 9) },
       ],
@@ -103,7 +103,7 @@ test("a main row with a differing position still offers Use, numbered by its gro
 
 test("the hidden list renders only when something is hidden", () => {
   const groups: GroupedComparison["groups"] = [{
-    kind: "main", name: null, read: 0, total: 1, rows: [
+    kind: "main", name: null, read: 0, total: 1, unlisted: [], rows: [
       { kind: "missing", release: null, member: member("M1", "Main One", { group: "main", position: 1, groupPosition: 1 }) },
     ],
   }];
@@ -121,7 +121,7 @@ test("an owned row shows one title, linked to its work, with no second title whe
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 2, total: 2, rows: [
+      kind: "main", name: null, read: 2, total: 2, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Same Title", { group: "main", position: 1, groupPosition: 1 }),
           work: work(11, "  same title ", 1) },
         { kind: "owned", via: "link", positionDiffers: false, member: member("B", "Small Favor", { group: "main", position: 2, groupPosition: 2 }),
@@ -141,7 +141,7 @@ test("row actions live in the row menu, once each", () => {
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 1, total: 2, rows: [
+      kind: "main", name: null, read: 1, total: 2, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: true, member: member("M", "Main Two", { group: "main", position: 2, groupPosition: 2 }),
           work: work(4, "Main Two", 9) },
         { kind: "missing", release: null, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }) },
@@ -164,7 +164,7 @@ test("a missing row has no link, an owned row in the same render has one", () =>
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 1, total: 2, rows: [
+      kind: "main", name: null, read: 1, total: 2, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(21, "Owned One", 1) },
         { kind: "missing", release: null, member: member("B", "Missing Two", { group: "main", position: 2, groupPosition: 2 }) },
       ],
@@ -180,7 +180,7 @@ test("a nested contained row has no menu, an owned row in the same group does", 
   const html = render({
     ...base,
     groups: [{
-      kind: "stories", name: null, read: 2, total: 2, rows: [
+      kind: "stories", name: null, read: 2, total: 2, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: work(30, "Tales Collected", null) },
         { kind: "contained", nested: true, member: member("D", "Tale Alpha", { group: "stories" }), collection: work(30, "Tales Collected", null) },
       ],
@@ -198,7 +198,7 @@ test("a non-nested contained row in the main group has no menu, an owned row in 
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 2, total: 2, rows: [
+      kind: "main", name: null, read: 2, total: 2, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(40, "Owned One", 1) },
         { kind: "contained", nested: false, member: member("B", "Held Two", { group: "main", position: 2, groupPosition: 2 }), collection: work(41, "Big Box", null) },
       ],
@@ -217,7 +217,7 @@ test("dismissed rows are listed under Show N dismissed, not in the group", () =>
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 0, total: 1, rows: [
+      kind: "main", name: null, read: 0, total: 1, unlisted: [], rows: [
         { kind: "missing", release: null, member: member("M1", "Kept Missing", { group: "main", position: 1, groupPosition: 1 }) },
         { kind: "dismissed", release: { id: 1, matchKey: "k", state: "dismissed" }, member: member("D1", "Gone Away", { group: "main", position: 2, groupPosition: 2 }) },
       ],
@@ -243,7 +243,7 @@ test("a shown member has Hide again; a normal row does not", () => {
   const html = render({
     ...base,
     groups: [{
-      kind: "other", name: null, read: 0, total: 2, rows: [
+      kind: "other", name: null, read: 0, total: 2, unlisted: [], rows: [
         { kind: "missing", release: null, member: member("S1", "Shown One", { shown: true }) },
         { kind: "missing", release: null, member: member("N1", "Normal One", {}) },
       ],
@@ -258,7 +258,7 @@ test("a shown member has Hide again; a normal row does not", () => {
 const coll = work(50, "Tales Collected", null);
 const typedStories = { 50: [{ id: 7, title: "Typed Tale", position: 3 }] };
 const collectionGroups = (withNested: boolean): GroupedComparison["groups"] => [{
-  kind: "stories", name: null, read: 0, total: 4, rows: [
+  kind: "stories", name: null, read: 0, total: 4, unlisted: [], rows: [
     { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
     ...(withNested ? [
       { kind: "contained", nested: true, member: member("D", "Tale Alpha", { group: "stories" }), collection: coll },
@@ -325,7 +325,7 @@ test("typed stories sit among the Hardcover items by number then title, unnumber
     { id: 3, title: "Alpha Unnumbered", position: null }, { id: 4, title: "Early Tale", position: 1 },
   ] };
   const groups: GroupedComparison["groups"] = [{
-    kind: "stories", name: null, read: 0, total: 4, rows: [
+    kind: "stories", name: null, read: 0, total: 4, unlisted: [], rows: [
       { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
       { kind: "missing", release: null, member: member("H3", "Hc Three", { group: "stories", groupPosition: 3 }) },
       { kind: "missing", release: null, member: member("H15", "Hc One Half", { group: "stories", groupPosition: 1.5 }) },
@@ -342,7 +342,7 @@ const keepOnlyHtml = (workStatus: string | null, collectionStatus: string | null
   return render({
     ...base, contents: { 61: ["H"] },
     groups: [{
-      kind: "main", name: null, read: 0, total: 2, rows: [
+      kind: "main", name: null, read: 0, total: 2, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: false, member: member("H", "Held Story", { group: "main", position: 1, groupPosition: 1 }), work: held },
         { kind: "owned", via: "link", positionDiffers: false, member: member("B", "Big Box", { group: "main", position: 2, groupPosition: 2 }), work: box },
       ],
@@ -373,7 +373,7 @@ test("a duplicate row's menu opens each copy and sets position or removes it per
   const html = render({
     ...base,
     groups: [{
-      kind: "main", name: null, read: 0, total: 1, rows: [
+      kind: "main", name: null, read: 0, total: 1, unlisted: [], rows: [
         { kind: "duplicate", member: member("D", "Twin Book", { group: "main", position: 1, groupPosition: 1 }), works: [workWith(70, "Twin Book", "read"), workWith(71, "Twin Book Deluxe", null)] },
       ],
     }],
@@ -417,7 +417,7 @@ test("folding a collection drops its nested rows and nothing else", () => {
 test("a shown contained row has a menu with Hide again; an ordinary contained row has none", () => {
   const html = render({
     ...base, groups: [{
-      kind: "stories", name: null, read: 0, total: 3, rows: [
+      kind: "stories", name: null, read: 0, total: 3, unlisted: [], rows: [
         { kind: "owned", via: "link", positionDiffers: false, member: member("C", "Tales Collected", { group: "stories", compilation: true }), work: coll },
         { kind: "contained", nested: true, member: member("D", "Shown Tale", { group: "stories", shown: true }), collection: coll },
         { kind: "contained", nested: true, member: member("F", "Plain Tale", { group: "stories" }), collection: coll },
@@ -447,7 +447,7 @@ const plainRow = (kind: "owned" | "assumed", group: "stories" | "main", flagged:
     : ({ kind, via: "title", member: m, work: wk } as const);
 };
 const renderRows = (rows: Rows, kind: "stories" | "main" = "stories") =>
-  render({ ...base, groups: [{ kind, name: null, read: 1, total: rows.length, rows }] });
+  render({ ...base, groups: [{ kind, name: null, read: 1, total: rows.length, unlisted: [], rows }] });
 const plainMenu = (html: string) => menuSlices(html).find((s) => s.includes('aria-label="Actions for Plain Book"'))!;
 
 test("an unflagged owned story-group book offers Treat as a collection (intent, workId, on=1) and no Contents", () => {

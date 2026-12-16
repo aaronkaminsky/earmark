@@ -8,7 +8,7 @@ import { groupComparison, type GroupedComparison } from "../app/lib/series-stand
 let nextId = 100;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: false, ...o,
+  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: false, kind: null, ...o,
 });
 const dismissedRelease = (title: string): ReleaseRef => ({ id: 1, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 

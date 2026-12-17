@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { redirect } from "react-router";
 import type { Db } from "../db/client.server";
 import { series } from "../db/schema";
-import { mergeWorks } from "./catalog.server";
+import { mergeWorks, notDuplicatesOf } from "./catalog.server";
 import { setSeriesFollowStatus, suppressSeriesSuggestion } from "./follows.server";
 
 export function handleCleanupAction(db: Db, form: FormData, redirectTarget: string): Response | null {
@@ -14,9 +14,12 @@ export function handleCleanupAction(db: Db, form: FormData, redirectTarget: stri
     if (!Number.isInteger(targetId) || !sourceIds.length || sourceIds.some((n) => !Number.isInteger(n))) {
       throw new Response("bad work", { status: 400 });
     }
+    // A book already answered "not a duplicate" of the kept one is never merged into it, even when
+    // a later arrival puts both back in one group.
+    const notDuplicates = notDuplicatesOf(db, targetId);
     try {
       db.transaction(() => {
-        for (const sourceId of sourceIds) mergeWorks(db, targetId, sourceId);
+        for (const sourceId of sourceIds) if (!notDuplicates.has(sourceId)) mergeWorks(db, targetId, sourceId);
       });
     } catch {
       throw new Response("work not found", { status: 404 });

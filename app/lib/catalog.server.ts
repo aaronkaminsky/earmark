@@ -177,6 +177,14 @@ export function dismissDuplicate(db: Db, workId: number, otherIds: number[]): vo
   });
 }
 
+/** The books the user has said are not duplicates of this one. */
+export function notDuplicatesOf(db: Db, workId: number): Set<number> {
+  const rows = db.$client.prepare(
+    "SELECT work_b other FROM duplicate_dismissal WHERE work_a = ? UNION SELECT work_a FROM duplicate_dismissal WHERE work_b = ?",
+  ).all(workId, workId) as { other: number }[];
+  return new Set(rows.map((r) => r.other));
+}
+
 export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
   if (targetId === sourceId) return;
   db.transaction(() => {

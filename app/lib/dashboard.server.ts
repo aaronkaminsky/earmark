@@ -6,6 +6,7 @@ import { coverSql, displayCover } from "./covers.server";
 import type { LibraryStatus } from "./import.server";
 import { loadComparison } from "./series-compare.server";
 import { groupLabel, standingRef, standingRows, standingStatus } from "./series-standing";
+import type { SeriesKind } from "./series-kinds";
 import { seriesProgress } from "./series.server";
 
 export type NextUpRow = {
@@ -58,14 +59,25 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
       });
       continue;
     }
-    if (!p.nextUnreadWorkId) continue;
-    const next = p.works.find((w) => w.workId === p.nextUnreadWorkId)!;
-    rows.push({
-      ...base, workId: next.workId, title: next.title, kind: "main", groupName: null,
-      bookId: null, status: next.status,
-      read: p.works.filter((w) => w.status != null && DONE.has(w.status)).length, total: p.works.length,
-      sourceCover: null,
-    });
+    const isMain = (w: { kind: SeriesKind | null }) => w.kind == null || w.kind === "main";
+    const counts = (inGroup: (w: { kind: SeriesKind | null }) => boolean) => {
+      const g = p.works.filter(inGroup);
+      return { read: g.filter((w) => w.status != null && DONE.has(w.status)).length, total: g.length };
+    };
+    if (p.nextUnreadWorkId) {
+      const next = p.works.find((w) => w.workId === p.nextUnreadWorkId)!;
+      rows.push({
+        ...base, workId: next.workId, title: next.title, kind: "main", groupName: null,
+        bookId: null, status: next.status, ...counts(isMain), sourceCover: null,
+      });
+    } else if (p.alsoNext) {
+      const { workId, kind } = p.alsoNext;
+      const next = p.works.find((w) => w.workId === workId)!;
+      rows.push({
+        ...base, workId, title: next.title, kind: "also", groupName: groupLabel({ kind, name: null }),
+        bookId: null, status: next.status, ...counts((w) => w.kind === kind), sourceCover: null,
+      });
+    }
   }
   const rank = (r: Omit<NextUpRow, "coverUrl">) => (r.kind === "main" ? 0 : 1);
   rows.sort((a, b) => rank(a) - rank(b)

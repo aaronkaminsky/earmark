@@ -3,12 +3,12 @@ import { matchKey } from "../app/lib/normalize";
 import { compareSeries, type CompareRow, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
 import { visibleMembers, type GroupedMember, type GroupKind, type SeriesGrouping } from "../app/lib/series-groups";
 import { applyContents, contentsWork, holdingCollections } from "../app/lib/series-contents";
-import { groupComparison, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, groupComparison, type GroupedComparison } from "../app/lib/series-standing";
 
 let nextId = 100;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: false, ...o,
+  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: false, kind: null, ...o,
 });
 const dismissedRelease = (title: string): ReleaseRef => ({ id: 1, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 
@@ -310,4 +310,42 @@ test("typed stories of an unflagged book do not appear; flagged they do", () => 
   const hasTyped = (gc: GroupedComparison) => gc.groups.flatMap((g) => g.rows).some((r) => r.kind === "typed");
   expect(hasTyped(build(plain()))).toBe(false);
   expect(hasTyped(build(plain({ collection: true })))).toBe(true);
+});
+
+test("a collection moved by its kind takes its nested and typed rows with it, right after it", () => {
+  const c = w("C", "read", { kind: "other" });
+  const g = grouping();
+  const cmp = compareSeries(visibleMembers(g), [w("M1", "read"), c], [], []);
+  const base = applyContents(
+    groupComparison(g, cmp, "volumes"), { [c.workId]: ["B-S2"] }, { [c.workId]: [{ id: 1, title: "Typed Tale", position: 2.3 }] },
+  );
+  const before = titles(base, "stories");
+  expect(before.indexOf("S2")).toBe(before.indexOf("C") + 1);
+  const gc = applyKinds(base);
+  expect(titles(gc, "other")).toEqual(["C", "S2", "Typed Tale"]);
+  const left = titles(gc, "stories");
+  expect(left).not.toContain("S2");
+  expect(left).not.toContain("Typed Tale");
+  expect(left).not.toContain("C");
+  expect(rowOf(gc, "S2").kind === "contained" && (rowOf(gc, "S2") as { nested: boolean }).nested).toBe(true);
+});
+
+test("a contained story shown as its own row (not nested) stays when its collection moves", () => {
+  const c = w("C", "read", { kind: "other" });
+  const gc = applyKinds(compare([c], { [c.workId]: ["B-M2"] }));
+  expect(nestedOf(rowOf(gc, "M2"))).toBe(false);
+  expect(titles(gc, "main")).toContain("M2");
+  expect(titles(gc, "other")).toEqual(["C"]);
+});
+
+test("applyKinds leaves its input unchanged and is idempotent", () => {
+  const extra = w("Stray", "read", { kind: "stories" });
+  const moved = w("M2", "read", { kind: "stories" });
+  const base = compare([w("M1", "read"), moved, extra]);
+  const withExtra = { ...base, extras: [extra] };
+  const snapshot = structuredClone(withExtra);
+  const once = applyKinds(withExtra);
+  expect(withExtra).toEqual(snapshot);
+  expect(applyKinds(once)).toEqual(once);
+  expect(once.groups.find((g) => g.kind === "stories")!.unlisted).toHaveLength(1);
 });

@@ -6,6 +6,7 @@ import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
 import { loadComparison } from "../app/lib/series-compare.server";
+import { setSeriesKind } from "../app/lib/series.server";
 import { allRows } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 import type { CacheOpts, SeriesMember, SeriesSource } from "../app/providers/types";
@@ -232,4 +233,40 @@ test("hidden entries carry their book id", async () => {
   expect(c.hidden.map((h) => [h.title, h.bookId]).sort()).toEqual(
     grouping.hidden.map((h) => [h.member.title, h.member.externalId]).sort());
   expect(c.hidden.every((h) => h.bookId !== "" && h.bookId != null)).toBe(true);
+});
+
+test("a kind set on a series membership moves its book to that group, re-tallied; clearing it puts it back", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-1");
+  const workId = db.select().from(externalId).all().find((x) => x.value === "HC-GRP-1")!.entityId;
+  const load = async () => (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  const tally = (c: Awaited<ReturnType<typeof load>>, kind: string) => c.groups.find((g) => g.kind === kind && g.name === null)!;
+  const before = await load();
+  expect(tally(before, "main").rows.map((r) => r.member.title)).toContain("Group Dawn");
+  expect(tally(before, "stories").rows.map((r) => r.member.title)).not.toContain("Group Dawn");
+
+  setSeriesKind(db, id, workId, "stories");
+  const moved = await load();
+  expect(tally(moved, "main").rows.map((r) => r.member.title)).not.toContain("Group Dawn");
+  const stories = tally(moved, "stories");
+  expect(stories.rows.map((r) => r.member.title)).toContain("Group Dawn");
+  expect([stories.read, stories.total]).toEqual([tally(before, "stories").read, tally(before, "stories").total + 1]);
+  expect(tally(moved, "main").total).toBe(tally(before, "main").total - 1);
+
+  setSeriesKind(db, id, workId, null);
+  const back = await load();
+  expect(tally(back, "main").rows.map((r) => r.member.title)).toContain("Group Dawn");
+  expect(tally(back, "stories").total).toBe(tally(before, "stories").total);
+});
+
+test("a kind on a work that is not in Hardcover's list shows in that group's unlisted", async () => {
+  const db = createTestDb();
+  const id = seedGroupSaga(db, "HC-GRP-1");
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: "my-stray", title: "My Stray Tale", authors: ["Group Testauthor"],
+    isbns: [], seriesName: "Group Saga" });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  setSeriesKind(db, id, workId, "stories");
+  const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
+  expect(c.groups.find((g) => g.kind === "stories" && g.name === null)!.unlisted.map((w) => w.title)).toEqual(["My Stray Tale"]);
+  expect(c.extras.map((w) => w.title)).not.toContain("My Stray Tale");
 });

@@ -6,6 +6,7 @@ import {
 } from "../db/schema";
 import { mergeCovers } from "./covers.server";
 import type { WorkCandidate } from "../providers/types";
+import type { SeriesKind } from "./series-kinds";
 import type { LibraryStatus } from "./import.server";
 import { combineEntries } from "./merge-entries";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
@@ -152,9 +153,36 @@ export function findDuplicateWorkGroups(db: Db): { key: string; works: { id: num
     const key = looseDuplicateKey(r.title, r.name ?? undefined);
     groups.set(key, [...(groups.get(key) ?? []), { id: r.id, title: r.title }]);
   }
+  const dismissed = new Set(
+    (db.$client.prepare("SELECT work_a a, work_b b FROM duplicate_dismissal").all() as { a: number; b: number }[])
+      .map((d) => `${d.a}:${d.b}`),
+  );
+  const isDismissed = (x: number, y: number) => dismissed.has(`${Math.min(x, y)}:${Math.max(x, y)}`);
   return [...groups.entries()]
-    .filter(([, works]) => works.length > 1)
-    .map(([key, works]) => ({ key, works }));
+    .map(([key, works]) => ({
+      key,
+      works: works.filter((w) => works.some((o) => o.id !== w.id && !isDismissed(w.id, o.id))),
+    }))
+    .filter((g) => g.works.length > 1);
+}
+
+/** Records "these are not duplicates" for one book against each other; pairs are stored (min, max). */
+export function dismissDuplicate(db: Db, workId: number, otherIds: number[]): void {
+  db.transaction(() => {
+    for (const other of otherIds) {
+      if (other === workId) continue;
+      db.run(sql`INSERT OR IGNORE INTO duplicate_dismissal (work_a, work_b)
+        VALUES (${Math.min(workId, other)}, ${Math.max(workId, other)})`);
+    }
+  });
+}
+
+/** The books the user has said are not duplicates of this one. */
+export function notDuplicatesOf(db: Db, workId: number): Set<number> {
+  const rows = db.$client.prepare(
+    "SELECT work_b other FROM duplicate_dismissal WHERE work_a = ? UNION SELECT work_a FROM duplicate_dismissal WHERE work_b = ?",
+  ).all(workId, workId) as { other: number }[];
+  return new Set(rows.map((r) => r.other));
 }
 
 export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
@@ -180,13 +208,26 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
       const [existing] = db.select().from(seriesWork)
         .where(and(eq(seriesWork.seriesId, link.seriesId), eq(seriesWork.workId, targetId))).all();
       if (!existing) {
-        db.insert(seriesWork).values({ seriesId: link.seriesId, workId: targetId, position: link.position }).run();
-      } else if (existing.position === null && link.position !== null) {
-        db.update(seriesWork).set({ position: link.position })
-          .where(and(eq(seriesWork.seriesId, link.seriesId), eq(seriesWork.workId, targetId))).run();
+        db.insert(seriesWork).values({ seriesId: link.seriesId, workId: targetId, position: link.position, kind: link.kind }).run();
+      } else {
+        const patch: { position?: number; kind?: SeriesKind } = {};
+        if (existing.position === null && link.position !== null) patch.position = link.position;
+        if (existing.kind === null && link.kind !== null) patch.kind = link.kind;
+        if (Object.keys(patch).length) {
+          db.update(seriesWork).set(patch)
+            .where(and(eq(seriesWork.seriesId, link.seriesId), eq(seriesWork.workId, targetId))).run();
+        }
       }
     }
     db.delete(seriesWork).where(eq(seriesWork.workId, sourceId)).run();
+
+    db.run(sql`INSERT OR IGNORE INTO duplicate_dismissal (work_a, work_b, created_at)
+      SELECT min(${targetId}, other), max(${targetId}, other), created_at FROM (
+        SELECT work_b AS other, created_at FROM duplicate_dismissal WHERE work_a = ${sourceId}
+        UNION ALL
+        SELECT work_a AS other, created_at FROM duplicate_dismissal WHERE work_b = ${sourceId}
+      ) WHERE other <> ${targetId}`);
+    db.run(sql`DELETE FROM duplicate_dismissal WHERE work_a = ${sourceId} OR work_b = ${sourceId}`);
 
     const [targetEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, targetId)).all();
     const [sourceEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, sourceId)).all();
@@ -233,6 +274,7 @@ export function deleteWork(db: Db, workId: number): void {
     db.delete(edition).where(eq(edition.workId, workId)).run();
     db.delete(workCreator).where(eq(workCreator.workId, workId)).run();
     db.delete(seriesWork).where(eq(seriesWork.workId, workId)).run();
+    db.run(sql`DELETE FROM duplicate_dismissal WHERE work_a = ${workId} OR work_b = ${workId}`);
     db.delete(externalId).where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).run();
     db.delete(libraryEntry).where(eq(libraryEntry.workId, workId)).run();
     db.update(importItem).set({ workId: null }).where(eq(importItem.workId, workId)).run();

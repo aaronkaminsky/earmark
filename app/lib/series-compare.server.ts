@@ -15,7 +15,7 @@ import {
 import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
-import { allRows, groupComparison, type GroupedComparison } from "./series-standing";
+import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
 import { workSnapshot } from "./work-maintenance.server";
 
 function matchedSeries(db: Db, seriesId: number) {
@@ -46,7 +46,7 @@ export async function loadComparison(
     `SELECT w.id workId, w.title, sw.position, le.status,
             (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
              WHERE wc.work_id = w.id ORDER BY wc.rowid LIMIT 1) author,
-            w.treat_as_collection collection,
+            w.treat_as_collection collection, sw.kind,
             (SELECT COALESCE(e.isbn_13, e.isbn_10) FROM edition e
              WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL ORDER BY e.id LIMIT 1) isbn
      FROM series_work sw
@@ -82,7 +82,7 @@ export async function loadComparison(
     : [];
   const grouped = groupComparison(grouping, compareSeries(members, works, releases, fallback), s.trackMode);
   const workIds = works.map((w) => w.workId);
-  return applyContents(grouped, collectionContents(db, workIds), collectionStories(db, seriesId, workIds));
+  return applyKinds(applyContents(grouped, collectionContents(db, workIds), collectionStories(db, seriesId, workIds)));
 }
 
 /** A grouping for a source with no listGrouping: the positioned members as the main series, the rest as other. */

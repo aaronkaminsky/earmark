@@ -2,6 +2,7 @@ import type { SeriesMember } from "../providers/types";
 import { matchKey, stripParentheticals } from "./normalize";
 import type { CollectionStory } from "./series-contents";
 import { numberLinePosition } from "./series-groups";
+import type { SeriesKind } from "./series-kinds";
 
 export type LibraryWork = {
   workId: number; title: string; author: string | null; position: number | null; status: string | null;
@@ -13,6 +14,8 @@ export type LibraryWork = {
   inHardcoverList: boolean;
   /** The user set "treat as a collection" on this work, whatever Hardcover flags. */
   collection: boolean;
+  /** The kind the user gave this membership; null keeps Hardcover's placement. */
+  kind: SeriesKind | null;
 };
 export type ReleaseRef = { id: number; matchKey: string; state: "new" | "seen" | "added" | "dismissed" };
 

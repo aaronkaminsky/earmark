@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
 import { creator, follow, libraryEntry, release, series, seriesWork, work, workCreator } from "../app/db/schema";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
+import { dismissDuplicate, findDuplicateWorkGroups } from "../app/lib/catalog.server";
 import { ignoreGap, listDataGaps, tidyCount } from "../app/lib/tidy.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -144,4 +145,53 @@ test("tidyCount sums duplicates, new releases, all suggestions and gaps", () => 
 test("migration 0018 creates gap_ignore", () => {
   const cols = getDb().$client.prepare("PRAGMA table_info(gap_ignore)").all() as { name: string }[];
   expect(cols.map((c) => c.name)).toEqual(["kind", "work_id", "series_id", "created_at"]);
+});
+
+test("a membership with kind stories is not a position gap; main and unset still are", () => {
+  const db = createTestDb();
+  const sid = addSeries(db, "Kinded");
+  const a = addWork(db, "Stories A");
+  const b = addWork(db, "Main B");
+  const c = addWork(db, "Unset C");
+  db.insert(seriesWork).values([
+    { seriesId: sid, workId: a, position: null, kind: "stories" },
+    { seriesId: sid, workId: b, position: null, kind: "main" },
+    { seriesId: sid, workId: c, position: null },
+  ]).run();
+  expect(listDataGaps(db).seriesPosition.map((g) => g.workId).sort()).toEqual([b, c].sort());
+});
+
+function twins(db: TestDb, n: number) {
+  const [au] = db.insert(creator).values({ name: "Twin Author" }).returning().all();
+  return Array.from({ length: n }, () => {
+    const [w] = db.insert(work).values({ title: "Twin Book", firstPublicationYear: 2001 }).returning().all();
+    db.insert(workCreator).values({ workId: w.id, creatorId: au.id }).run();
+    return w.id;
+  });
+}
+
+test("dismissing a 2-book duplicate group removes it", () => {
+  const db = createTestDb();
+  const [a, b] = twins(db, 2);
+  expect(findDuplicateWorkGroups(db)).toHaveLength(1);
+  dismissDuplicate(db, b, [a]);
+  dismissDuplicate(db, a, [b]);
+  expect(findDuplicateWorkGroups(db)).toHaveLength(0);
+  expect(db.$client.prepare("SELECT work_a, work_b FROM duplicate_dismissal").all()).toEqual([{ work_a: a, work_b: b }]);
+});
+
+test("in a 3-book group, dismissing c from a and b keeps a and b", () => {
+  const db = createTestDb();
+  const [a, b, c] = twins(db, 3);
+  dismissDuplicate(db, c, [a, b]);
+  const groups = findDuplicateWorkGroups(db);
+  expect(groups).toHaveLength(1);
+  expect(groups[0].works.map((w) => w.id).sort()).toEqual([a, b].sort());
+});
+
+test("a group stays when one pair is dismissed but both still pair with a third", () => {
+  const db = createTestDb();
+  const [a, b, c] = twins(db, 3);
+  dismissDuplicate(db, a, [b]);
+  expect(findDuplicateWorkGroups(db)[0].works.map((w) => w.id).sort()).toEqual([a, b, c].sort());
 });

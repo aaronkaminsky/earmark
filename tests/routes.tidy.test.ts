@@ -9,6 +9,7 @@ import {
   creator, follow, followSuppression, gapIgnore, libraryEntry, release, series, seriesWork, work, workCreator,
 } from "../app/db/schema";
 import { matchKey } from "../app/lib/normalize";
+import { findDuplicateWorkGroups } from "../app/lib/catalog.server";
 import { listDataGaps } from "../app/lib/tidy.server";
 
 beforeAll(() => {
@@ -255,4 +256,59 @@ test.each([
   const body = html.slice(html.indexOf("New releases"), html.indexOf("Suggested follows"));
   expect(body).toContain('name="intent" value="check"');
   expect(body).toContain('href="/releases"');
+});
+
+test("not_duplicate dismisses the pair and redirects to /tidy", async () => {
+  const a = addWork("Dismiss Twin", { creatorName: "Dismiss Author" });
+  const b = addWork("Dismiss Twin", { creatorName: "Dismiss Author" });
+  const has = () => findDuplicateWorkGroups(getDb()).some((g) => g.works.some((w) => w.id === a));
+  expect(has()).toBe(true);
+  const res = await post({ intent: "not_duplicate", workId: String(a), otherIds: String(b) });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/tidy");
+  expect(has()).toBe(false);
+});
+
+test.each([{ otherIds: "" }, { otherIds: "x,2" }])("not_duplicate with otherIds=$otherIds is a 400", async ({ otherIds }) => {
+  const res = await post({ intent: "not_duplicate", workId: "1", otherIds }).catch((e) => e);
+  expect(res.status).toBe(400);
+});
+
+test("set_series_kind sets the kind, keeps position, redirects; bad kind is a 400", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Kind Series" }).returning().all();
+  const w = addWork("Kind Book");
+  db.insert(seriesWork).values({ seriesId: s.id, workId: w, position: null }).run();
+  const row = () => db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, w))).all()[0];
+
+  const bad = await post({ intent: "set_series_kind", seriesId: String(s.id), workId: String(w), kind: "novella" }).catch((e) => e);
+  expect(bad.status).toBe(400);
+  expect(row().kind).toBeNull();
+
+  const res = await post({ intent: "set_series_kind", seriesId: String(s.id), workId: String(w), kind: "stories" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/tidy");
+  expect(row().kind).toBe("stories");
+  expect(row().position).toBeNull();
+});
+
+test("render: Not a duplicate beside Keep this one, and a kind select per no-position row", async () => {
+  const html = await render({
+    duplicates: [{ key: "k", works: [{ id: 31, title: "Dup A" }, { id: 32, title: "Dup B" }] }],
+    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [] },
+  });
+  expect(html.match(/>Not a duplicate</g)).toHaveLength(2);
+  expect(html.match(/>Keep this one</g)).toHaveLength(2);
+  const btn = (label: string) => html.match(new RegExp(`<button[^>]*>\\s*${label}\\s*</button>`))?.[0] ?? "";
+  expect(btn("Keep this one")).toContain("border");
+  expect(btn("Not a duplicate")).not.toContain("border");
+  expect(btn("Not a duplicate")).toContain("hover:underline");
+  expect(btn("Not a duplicate")).toContain("focus-visible:outline-gray-600");
+  expect(btn("Not a duplicate")).toContain("dark:focus-visible:outline-gray-300");
+  expect(html).toContain('name="intent" value="not_duplicate"');
+  expect(html).toContain('name="otherIds" value="32"');
+  const sel = html.match(/<select[^>]*aria-label="Kind of Unplaced in Saga"[^>]*>[\s\S]*?<\/select>/)?.[0] ?? "";
+  for (const l of ["Main series", "Side story", "Short story or novella", "Other book in this world"]) expect(sel).toContain(`>${l}<`);
+  expect(html).toContain('name="intent" value="set_series_kind"');
+  expect(html).toMatch(/<button[^>]*>Set<\/button>/);
 });

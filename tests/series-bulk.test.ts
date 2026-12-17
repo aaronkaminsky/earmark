@@ -6,14 +6,14 @@ import type { SeriesMember } from "../app/providers/types";
 
 const lw = (workId: number, title: string, status: string | null): LibraryWork => ({
   workId, title, author: null, position: null, status, linkedBookId: null, isbnBookId: null,
-  inHardcoverList: false, collection: false,
+  inHardcoverList: false, collection: false, kind: null,
 });
 const m = (id: string, title: string): SeriesMember =>
   ({ externalId: id, title, authors: [], position: null, releaseDate: null, releaseYear: null });
 const owned = (id: string, work: LibraryWork): CompareRow =>
   ({ kind: "owned", member: m(id, work.title), work, via: "link", positionDiffers: false });
 const grp = (rows: CompareRow[], kind: GroupedRows["kind"] = "main", name: string | null = null): GroupedRows =>
-  ({ kind, name, rows, read: 0, total: rows.length });
+  ({ kind, name, rows, unlisted: [], read: 0, total: rows.length });
 const ids = (ws: LibraryWork[] | null) => ws?.map((w) => w.workId);
 
 describe("groupKey and findGroup", () => {

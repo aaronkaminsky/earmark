@@ -5,7 +5,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
 import { applyContents } from "../app/lib/series-contents";
-import { groupComparison, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, groupComparison, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
 async function grouping(): Promise<SeriesGrouping> {
@@ -15,7 +15,7 @@ async function grouping(): Promise<SeriesGrouping> {
 let nextId = 1;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, ...o,
+  linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, kind: null, ...o,
 });
 const dismissed = (title: string, id: number): ReleaseRef => ({ id, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 
@@ -263,4 +263,71 @@ test("next up names the collection of a typed story, not the story", () => {
   expect(seriesStanding(gc).also).toEqual({
     title: "Built Side", workId: unread.workId, groupName: "Spinoff: Built Spin",
   });
+});
+
+// ---- kinds override Hardcover's grouping ----
+const inGroup = (gc: GroupedComparison, kind: string, name: string | null = null) =>
+  gc.groups.find((x) => x.kind === kind && x.name === name);
+
+test("an owned main row with kind stories moves to the stories group; unset stays (positive control)", () => {
+  const g = built(["Built One", "Built Two"]);
+  const kept = applyKinds(compare(g, [w("Built One", "read"), w("Built Two", "read")]));
+  expect(titlesIn(kept, "main")).toEqual(["Built One", "Built Two"]);
+  const moved = applyKinds(compare(g, [w("Built One", "read"), w("Built Two", "read", { kind: "stories" })]));
+  expect(titlesIn(moved, "main")).toEqual(["Built One"]);
+  expect(titlesIn(moved, "stories")).toEqual(["Built Two"]);
+  expect(groupLabel(inGroup(moved, "stories")!)).toBe("Short stories & novellas");
+  expect(progress(moved)).toEqual([["main", 1, 1], ["stories", 1, 1]]);
+});
+
+test("a spinoff-kind row lands in an unnamed group after the Hardcover-named spinoff", () => {
+  const gc = applyKinds(compare(built(["Built One", "Built Two"], ["Built Side"]), [w("Built Two", "read", { kind: "spinoff" })]));
+  expect(gc.groups.map((x) => [x.kind, x.name])).toEqual([["main", null], ["spinoff", "Built Spin"], ["spinoff", null]]);
+  expect(titlesIn({ ...gc, groups: [gc.groups[2]] }, "spinoff")).toEqual(["Built Two"]);
+  expect(groupLabel(gc.groups[2])).toBe("Side stories");
+});
+
+test("moved rows follow the group's rows, ordered by position, then year, then title", () => {
+  const g = built(["Built One", "Built Two", "Built Three"], ["Built Side"]);
+  const gc = applyKinds(compare(g, [
+    w("Built Three", "read", { kind: "spinoff", position: 5 }), w("Built One", "read", { kind: "spinoff", position: 2 }),
+    w("Built Two", "read", { kind: "spinoff" }),
+  ]));
+  expect(gc.groups.find((x) => x.kind === "spinoff" && x.name === null)!.rows.map((r) => r.member.title))
+    .toEqual(["Built One", "Built Three", "Built Two"]);
+});
+
+test("a moved numbered row lands among the target's numbered rows; an unnumbered one goes after them", () => {
+  const gs = built(["Built One", "Built Three"], ["Built Mid", "Built Loose"]);
+  const gc = applyKinds(compare(gs, [
+    w("Built Mid", "read", { kind: "main", position: 1.5 }), w("Built Loose", "read", { kind: "main" }),
+  ]));
+  expect(titlesIn(gc, "main")).toEqual(["Built One", "Built Mid", "Built Three", "Built Loose"]);
+});
+
+test("an extra with a kind leaves extras and is listed, counted, in that group's unlisted", () => {
+  const extra = w("Stray", "read", { kind: "other" });
+  const plain = w("Stray Two", "want_to_read");
+  const cmp = compare(built(["Built One"]), [w("Built One", "read"), extra, plain]);
+  expect(cmp.extras.map((x) => x.title)).toEqual(["Stray", "Stray Two"]);
+  const gc = applyKinds(cmp);
+  expect(gc.extras.map((x) => x.title)).toEqual(["Stray Two"]);
+  const other = inGroup(gc, "other")!;
+  expect(other.unlisted.map((x) => x.title)).toEqual(["Stray"]);
+  expect([other.rows.length, other.read, other.total]).toEqual([0, 1, 1]);
+  expect(gc.groups.map((x) => x.kind)).toEqual(["main", "other"]);
+});
+
+test("an inList work with a kind moves to that group's unlisted and leaves inList", () => {
+  const gc = applyKinds(compare(built(["Built One"], ["Built Side"]), [
+    w("Built One", "read"), w("Omnibus", "want_to_read", { kind: "stories", inHardcoverList: true }),
+  ]));
+  expect(gc.inList).toEqual([]);
+  expect(inGroup(gc, "stories")!.unlisted.map((x) => x.title)).toEqual(["Omnibus"]);
+  expect(gc.groups.map((x) => x.kind)).toEqual(["main", "spinoff", "stories"]);
+});
+
+test("groupLabel names an unnamed spinoff group Side stories", () => {
+  expect(groupLabel({ kind: "spinoff", name: null })).toBe("Side stories");
+  expect(groupLabel({ kind: "spinoff", name: "Khaavren" })).toBe("Spinoff: Khaavren");
 });

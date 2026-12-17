@@ -138,3 +138,33 @@ test("the library loader returns only rows", async () => {
   })) as Record<string, unknown>;
   expect(Object.keys(data)).toEqual(["rows"]);
 });
+
+test("merge_duplicate_work leaves out a book already marked not a duplicate of the kept one", async () => {
+  const db = getDb();
+  const { dismissDuplicate } = await import("../app/lib/catalog.server");
+  // The Crocodile case: the side story was answered "not a duplicate" of book 1, then a second
+  // copy of book 1 arrived and Tidy shows all three together.
+  const { workId: keptId } = ingestCandidate(db, {
+    provider: "t", externalId: "L6", title: "Keepcheck Saga", authors: ["A"], isbns: [],
+  });
+  const { workId: copyId } = ingestCandidate(db, {
+    provider: "t", externalId: "L7", title: "Keepcheck Saga Copy", authors: ["A"], isbns: [],
+  });
+  const { workId: sideId } = ingestCandidate(db, {
+    provider: "t", externalId: "L8", title: "Keepcheck Saga: Side", authors: ["A"], isbns: [],
+  });
+  dismissDuplicate(db, sideId, [keptId]);
+  const { action } = await import("../app/routes/_app.tidy");
+  const form = new FormData();
+  form.set("intent", "merge_duplicate_work");
+  form.set("targetId", String(keptId));
+  form.set("sourceIds", `${copyId},${sideId}`);
+  const res = (await (action as any)({
+    request: await authedRequest("http://x/tidy", { method: "POST", body: form }),
+    params: {},
+  })) as Response;
+  expect(res.status).toBe(302);
+  expect(db.select().from(work).where(eq(work.id, copyId)).all()).toHaveLength(0);
+  expect(db.select().from(work).where(eq(work.id, sideId)).all()).toHaveLength(1);
+  expect(db.select().from(work).where(eq(work.id, keptId)).all()).toHaveLength(1);
+});

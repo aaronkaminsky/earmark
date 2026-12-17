@@ -6,6 +6,7 @@ import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
+import { KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -63,6 +64,21 @@ function PositionForm({ work }: { work: LibraryWork }) {
         placeholder="#" className="w-16" aria-label={`Position of ${work.title}`}
       />
       <Button type="submit" variant="secondary" size="sm" aria-label={`Set position of ${work.title}`}>Set</Button>
+    </Form>
+  );
+}
+
+/** The kind a book has in this series; empty clears it back to where Hardcover would put it. */
+export function KindForm({ work }: { work: Pick<LibraryWork, "workId" | "title" | "kind"> }) {
+  return (
+    <Form method="post" preventScrollReset className="flex items-center gap-1">
+      <input type="hidden" name="intent" value="set_kind" />
+      <input type="hidden" name="workId" value={work.workId} />
+      <Select name="kind" defaultValue={work.kind ?? ""} aria-label={`Kind of ${work.title}`}>
+        <option value="">Not set</option>
+        {SERIES_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+      </Select>
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Set kind of ${work.title}`}>Set</Button>
     </Form>
   );
 }
@@ -508,6 +524,7 @@ function MenuItems({ row, group, followed, contents, keepIn }: {
           <StatusForm work={row.work} />
           <MarkReadUpTo row={row} group={group} />
           <WorkControls work={row.work} />
+          <KindForm work={row.work} />
           {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsButton contents={contents} /> : null}
           <CollectionToggle row={row} />
@@ -527,6 +544,7 @@ function MenuItems({ row, group, followed, contents, keepIn }: {
           <StatusForm work={row.work} />
           <MarkReadUpTo row={row} group={group} />
           <WorkControls work={row.work} />
+          <KindForm work={row.work} />
           {keepIn.map((c) => <KeepOnly key={c.workId} work={row.work} collection={c} />)}
           {contents ? <ContentsButton contents={contents} /> : null}
           <CollectionToggle row={row} />
@@ -689,6 +707,7 @@ function WorkList({ title, works, pairable, inList }: {
             <RowMenu label={`Actions for ${w.title}`}>
               {pairable.length ? <PairForm work={w} pairable={pairable} /> : null}
               {inList ? <PositionForm work={w} /> : <RemoveForm work={w} />}
+              <KindForm work={w} />
             </RowMenu>
           </li>
         ))}
@@ -758,7 +777,26 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
               <th className="w-10 py-1"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody>{body}</tbody>
+          <tbody>
+            {body}
+            {group.unlisted.map((w) => (
+              <tr key={`unlisted-${w.workId}`} className="border-t border-gray-100 align-top dark:border-gray-800">
+                <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{w.position ?? ""}</td>
+                <td className="py-1">
+                  <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+                  <Tag>not in Hardcover's list</Tag>
+                </td>
+                <td className="py-1"><StatusBadge work={w} /></td>
+                <td className="py-1 text-right">
+                  <RowMenu label={`Actions for ${w.title}`}>
+                    <PositionForm work={w} />
+                    <KindForm work={w} />
+                    <RemoveForm work={w} />
+                  </RowMenu>
+                </td>
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
     </div>

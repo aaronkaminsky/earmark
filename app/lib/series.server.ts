@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { coverSql } from "./covers.server";
 import { normalizeSeriesName } from "./normalize";
+import type { SeriesKind } from "./series-kinds";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
 // every row. Pair with `LIKE ? ESCAPE '\'`.
@@ -25,6 +26,12 @@ function likeContains(term: string): string {
  */
 const UNFINISHED_COUNT =
   `count(CASE WHEN le.status IS NULL OR le.status IN ('want_to_read', 'in_progress')
+              THEN sw.work_id END)`;
+
+/** `UNFINISHED_COUNT` restricted to main-series books (unset kind counts as main). */
+const MAIN_UNFINISHED_COUNT =
+  `count(CASE WHEN (le.status IS NULL OR le.status IN ('want_to_read', 'in_progress'))
+                AND (sw.kind IS NULL OR sw.kind = 'main')
               THEN sw.work_id END)`;
 
 const FOLLOW_STATUS_RANK =
@@ -68,10 +75,15 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     for (const link of sourceLinks) {
       const existing = byWork.get(link.workId);
       if (!existing) {
-        db.insert(seriesWork).values({ seriesId: targetId, workId: link.workId, position: link.position }).run();
-      } else if (existing.position === null && link.position !== null) {
-        db.update(seriesWork).set({ position: link.position })
-          .where(and(eq(seriesWork.seriesId, targetId), eq(seriesWork.workId, link.workId))).run();
+        db.insert(seriesWork).values({ seriesId: targetId, workId: link.workId, position: link.position, kind: link.kind }).run();
+      } else {
+        const patch: { position?: number; kind?: SeriesKind } = {};
+        if (existing.position === null && link.position !== null) patch.position = link.position;
+        if (existing.kind === null && link.kind !== null) patch.kind = link.kind;
+        if (Object.keys(patch).length) {
+          db.update(seriesWork).set(patch)
+            .where(and(eq(seriesWork.seriesId, targetId), eq(seriesWork.workId, link.workId))).run();
+        }
       }
     }
     db.delete(seriesWork).where(eq(seriesWork.seriesId, sourceId)).run();
@@ -129,7 +141,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       sourceName: source.name,
       sourceMediaType: source.mediaType,
       targetSeriesId: targetId,
-      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position, wasOnTargetBefore: byWork.has(l.workId) }))),
+      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position, kind: l.kind, wasOnTargetBefore: byWork.has(l.workId) }))),
       repointedFollowId,
       deletedFollowStatus,
       deletedFollowLastCheckedAt,
@@ -152,6 +164,11 @@ export function removeWorkFromSeries(db: Db, seriesId: number, workId: number): 
 
 export function setWorkPosition(db: Db, seriesId: number, workId: number, position: number | null): void {
   db.update(seriesWork).set({ position })
+    .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
+}
+
+export function setSeriesKind(db: Db, seriesId: number, workId: number, kind: SeriesKind | null): void {
+  db.update(seriesWork).set({ kind })
     .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).run();
 }
 
@@ -258,7 +275,7 @@ export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name, media_type mediaType FROM series WHERE id=?")
     .all(seriesId) as { name: string; mediaType: string }[];
   const works = db.$client.prepare(
-    `SELECT w.id workId, w.title, sw.position, le.status,
+    `SELECT w.id workId, w.title, sw.position, sw.kind, le.status,
             ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
@@ -273,7 +290,7 @@ export function seriesProgress(db: Db, seriesId: number) {
               w.first_publication_year IS NULL, w.first_publication_year,
               w.title COLLATE NOCASE`,
   ).all(seriesId) as {
-    workId: number; title: string; position: number | null; status: string | null;
+    workId: number; title: string; position: number | null; kind: SeriesKind | null; status: string | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
   }[];
 
@@ -288,11 +305,28 @@ export function seriesProgress(db: Db, seriesId: number) {
     }
   }
 
-  let nextUnreadWorkId: number | null = null;
-  const lastIdx = works.findIndex((w) => w.workId === lastReadWorkId);
-  for (let i = lastIdx + 1; i < works.length; i++) {
-    const w = works[i];
-    if (!w.status || w.status === "want_to_read") { nextUnreadWorkId = w.workId; break; }
+  const isMain = (w: { kind: SeriesKind | null }) => w.kind == null || w.kind === "main";
+  const isUnread = (w: { status: string | null }) => !w.status || w.status === "want_to_read";
+  const mains = works.filter(isMain);
+  let lastMainRead = -1;
+  let bestMain: { at: string; ord: number } | null = null;
+  mains.forEach((w, i) => {
+    if (w.status !== "read") return;
+    const cur = { at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 };
+    if (!bestMain || cur.at > bestMain.at || (cur.at === bestMain.at && cur.ord >= bestMain.ord)) {
+      bestMain = cur;
+      lastMainRead = i;
+    }
+  });
+  const nextMain = mains.slice(lastMainRead + 1).find(isUnread) ?? mains.find(isUnread);
+  const nextUnreadWorkId = nextMain?.workId ?? null;
+
+  let alsoNext: { workId: number; kind: SeriesKind } | null = null;
+  if (nextUnreadWorkId == null) {
+    for (const kind of ["spinoff", "stories", "other"] as const) {
+      const hit = works.find((w) => w.kind === kind && isUnread(w));
+      if (hit) { alsoNext = { workId: hit.workId, kind }; break; }
+    }
   }
 
   return {
@@ -301,6 +335,7 @@ export function seriesProgress(db: Db, seriesId: number) {
     works,
     lastReadWorkId,
     nextUnreadWorkId,
+    alsoNext,
   };
 }
 
@@ -321,20 +356,20 @@ export function undoLastMerge(db: Db): number {
       mediaType: snap.sourceMediaType as "book" | "movie" | "tv" | "podcast",
     }).returning().all();
 
-    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; wasOnTargetBefore: boolean }[];
+    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; kind?: SeriesKind | null; wasOnTargetBefore: boolean }[];
     // A moved work may since have been deleted, or merged away (mergeWorks deletes its source), and
     // re-linking it would fail the foreign key and roll back the whole undo.
     const movedIds = movedWorks.map((m) => m.workId);
     const stillThere = new Set(movedIds.length
       ? db.select({ id: work.id }).from(work).where(inArray(work.id, movedIds)).all().map((r) => r.id)
       : []);
-    for (const { workId, position, wasOnTargetBefore } of movedWorks) {
+    for (const { workId, position, kind, wasOnTargetBefore } of movedWorks) {
       if (!stillThere.has(workId)) continue;
       if (!wasOnTargetBefore) {
         db.delete(seriesWork)
           .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
       }
-      db.insert(seriesWork).values({ seriesId: newSource.id, workId, position }).run();
+      db.insert(seriesWork).values({ seriesId: newSource.id, workId, position, kind: kind ?? null }).run();
     }
 
     if (snap.repointedFollowId !== null) {
@@ -388,7 +423,7 @@ export function listAllSeries(
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   return db.$client.prepare(
     `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus,
-            ${UNFINISHED_COUNT} unreadCount
+            ${UNFINISHED_COUNT} unreadCount, ${MAIN_UNFINISHED_COUNT} mainUnreadCount
      FROM series s
      LEFT JOIN series_work sw ON sw.series_id = s.id
      LEFT JOIN library_entry le ON le.work_id = sw.work_id
@@ -398,7 +433,7 @@ export function listAllSeries(
      ORDER BY ${sortCol} ${dir}, s.name COLLATE NOCASE`,
   ).all(...params) as {
     id: number; name: string; mediaType: string; workCount: number;
-    followStatus: string | null; unreadCount: number;
+    followStatus: string | null; unreadCount: number; mainUnreadCount: number;
   }[];
 }
 

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ExternalLink } from "lucide-react";
 import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
@@ -27,7 +27,8 @@ import { isLibraryStatus } from "../lib/library-status";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
 import { creditGroups, externalLinks } from "../lib/work-page";
 import { searchLibrary } from "../lib/search.server";
-import { addWorkToSeries, seriesNotContainingWork } from "../lib/series.server";
+import { isSeriesKind, KIND_LABEL, SERIES_KINDS, type SeriesKind } from "../lib/series-kinds";
+import { addWorkToSeries, seriesNotContainingWork, setSeriesKind, setWorkPosition } from "../lib/series.server";
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
@@ -41,7 +42,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const creators = db.select({ id: creator.id, name: creator.name, role: workCreator.role })
     .from(workCreator)
     .innerJoin(creator, eq(creator.id, workCreator.creatorId)).where(eq(workCreator.workId, id)).all();
-  const seriesRows = db.select({ id: series.id, name: series.name, position: seriesWork.position })
+  const seriesRows = db.select({ id: series.id, name: series.name, position: seriesWork.position, kind: seriesWork.kind })
     .from(seriesWork).innerJoin(series, eq(series.id, seriesWork.seriesId))
     .where(eq(seriesWork.workId, id)).all();
   const editions = db.select().from(edition).where(eq(edition.workId, id)).all();
@@ -120,6 +121,30 @@ export async function action({ request, params }: Route.ActionArgs) {
       throw new Response("work is a different media type to this series", { status: 400 });
     }
     addWorkToSeries(db, seriesId, Number(params.id), position);
+    return null;
+  }
+
+  if (intent === "set_series_membership") {
+    const seriesId = Number(form.get("seriesId"));
+    if (!Number.isInteger(seriesId) || seriesId <= 0) throw new Response("bad series", { status: 400 });
+    const rawKind = String(form.get("kind") ?? "");
+    if (rawKind !== "" && !isSeriesKind(rawKind)) throw new Response("bad kind", { status: 400 });
+    const rawPosition = form.get("position");
+    let position: number | null = null;
+    if (rawPosition !== null && rawPosition !== "") {
+      const n = Number(rawPosition);
+      if (!Number.isFinite(n)) throw new Response("bad position", { status: 400 });
+      position = n;
+    }
+    const db = getDb();
+    const workId = Number(params.id);
+    const [link] = db.select().from(seriesWork)
+      .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).all();
+    if (!link) throw new Response("work is not in this series", { status: 404 });
+    db.transaction(() => {
+      setWorkPosition(db, seriesId, workId, position);
+      setSeriesKind(db, seriesId, workId, rawKind === "" ? null : (rawKind as SeriesKind));
+    });
     return null;
   }
 
@@ -280,7 +305,8 @@ export default function WorkPage() {
   const seriesLinks = seriesRows.map((s) => (
     <span key={s.id} className="inline-flex items-center gap-1">
       <Link to={`/series/${s.id}`} className={LINK}>{s.name}</Link>
-      {s.position !== null ? ` #${s.position}` : positionGap}
+      {s.position !== null ? ` #${s.position}` : (s.kind === null || s.kind === "main") ? positionGap : null}
+      {s.kind !== null && s.kind !== "main" ? ` · ${KIND_LABEL[s.kind as SeriesKind]}` : null}
     </span>
   ));
 
@@ -407,6 +433,22 @@ export default function WorkPage() {
           <ul className="space-y-0.5">{seriesLinks.map((l, i) => <li key={i}>{l}</li>)}</ul>
         ) : <span className={GAP}>Not in a series</span>}
       >
+        {seriesRows.map((s) => (
+          <Form key={s.id} method="post" preventScrollReset className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="intent" value="set_series_membership" />
+            <input type="hidden" name="seriesId" value={s.id} />
+            <span className="min-w-40 text-sm">{s.name}</span>
+            <Input
+              name="position" type="number" step="any" placeholder="#" defaultValue={s.position ?? ""}
+              className="w-16" aria-label={`Position in ${s.name}`}
+            />
+            <Select name="kind" defaultValue={s.kind ?? ""} aria-label={`Kind in ${s.name}`}>
+              <option value="">Not set</option>
+              {SERIES_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+            </Select>
+            <Button type="submit" variant="secondary" size="sm" aria-label={`Save ${s.name}`}>Save</Button>
+          </Form>
+        ))}
         <Form method="get" preventScrollReset className="flex flex-wrap items-center gap-2">
           <Input
             name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"

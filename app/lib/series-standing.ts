@@ -4,7 +4,11 @@ import type { CompareRow, Comparison, LibraryWork } from "./series-compare";
 import type { GroupedMember, GroupKind, HiddenReason, SeriesGrouping, TrackMode } from "./series-groups";
 
 /** read: rows whose work is done; total: rows not dismissed. */
-export type GroupedRows = { kind: GroupKind; name: string | null; rows: CompareRow[]; read: number; total: number };
+export type GroupedRows = {
+  kind: GroupKind; name: string | null; rows: CompareRow[]; read: number; total: number;
+  /** Works the user gave this group's kind that are not (numbered) entries of Hardcover's list; counted in read/total. */
+  unlisted: LibraryWork[];
+};
 export type GroupedComparison = {
   groups: GroupedRows[]; extras: LibraryWork[]; inList: LibraryWork[];
   hidden: { bookId: string; title: string; reason: HiddenReason }[]; trackMode: TrackMode;
@@ -28,9 +32,12 @@ function isDone(row: CompareRow): boolean {
   return false;
 }
 
-export function tally(kind: GroupKind, name: string | null, rows: CompareRow[]): GroupedRows {
+export function tally(kind: GroupKind, name: string | null, rows: CompareRow[], unlisted: LibraryWork[] = []): GroupedRows {
   const counted = rows.filter((r) => r.kind !== "dismissed");
-  return { kind, name, rows, read: counted.filter(isDone).length, total: counted.length };
+  return {
+    kind, name, rows, unlisted,
+    read: counted.filter(isDone).length + unlisted.filter(isDoneWork).length, total: counted.length + unlisted.length,
+  };
 }
 
 /** Every row of every group, in group order. */
@@ -85,6 +92,74 @@ export function groupComparison(grouping: SeriesGrouping, cmp: Comparison, track
   };
 }
 
+const KIND_ORDER: GroupKind[] = ["main", "spinoff", "stories", "other"];
+
+/**
+ * Places each book the user gave a kind into the group of that kind. An owned or assumed row (a
+ * rescued stray included) moves out of a group of another kind; a user "spinoff" goes to an unnamed
+ * spinoff group after the Hardcover-named ones. Moved rows are placed among the target's own rows by
+ * library position (after the numbered rows when unnumbered), ties by Hardcover release year, then title. An extra or inList work with
+ * a kind leaves those lists for the target group's unlisted. Missing target groups are created in
+ * main, spinoff, stories, other order; a group emptied by moves is dropped. Re-tallies.
+ */
+export function applyKinds(gc: GroupedComparison): GroupedComparison {
+  type Draft = { kind: GroupKind; name: string | null; rows: CompareRow[]; unlisted: LibraryWork[]; touched: boolean };
+  const drafts: Draft[] = gc.groups.map((g) => ({ kind: g.kind, name: g.name, rows: g.rows, unlisted: [...g.unlisted], touched: false }));
+  const target = (kind: GroupKind): Draft => {
+    const found = drafts.find((d) => d.kind === kind && d.name === null);
+    if (found) return found;
+    const created: Draft = { kind, name: null, rows: [], unlisted: [], touched: false };
+    const rank = KIND_ORDER.indexOf(kind);
+    let at = drafts.findIndex((d) => KIND_ORDER.indexOf(d.kind) > rank);
+    if (at < 0) at = drafts.length;
+    drafts.splice(at, 0, created);
+    return created;
+  };
+  const workOf = (r: CompareRow) => (r.kind === "owned" || r.kind === "assumed" ? r.work : null);
+  // A collection's nested contained and typed rows follow it, so they travel as one unit.
+  const nestedOf = (rows: CompareRow[], workId: number) => rows.filter((r) =>
+    (r.kind === "typed" || (r.kind === "contained" && r.nested)) && r.collection.workId === workId);
+  const isNested = (r: CompareRow) => r.kind === "typed" || (r.kind === "contained" && r.nested);
+  const numberOf = (r: CompareRow) => (r.member as GroupedMember).groupPosition ?? r.member.position;
+  const moved = new Map<Draft, CompareRow[][]>();
+  for (const d of [...drafts]) {
+    const leaving = new Set<CompareRow>();
+    const units: { target: Draft; unit: CompareRow[] }[] = [];
+    for (const row of d.rows) {
+      const kind = workOf(row)?.kind ?? null;
+      if (!kind || kind === d.kind) continue;
+      const unit = [row, ...nestedOf(d.rows, workOf(row)!.workId)];
+      unit.forEach((r) => leaving.add(r));
+      units.push({ target: target(kind), unit });
+      d.touched = true;
+    }
+    for (const { target: t, unit } of units) moved.set(t, [...(moved.get(t) ?? []), unit]);
+    d.rows = d.rows.filter((r) => !leaving.has(r));
+  }
+  for (const [t, units] of moved) {
+    t.rows = [...t.rows];
+    const lead = (u: CompareRow[]) => u[0];
+    units.sort((a, b) =>
+      (workOf(lead(a))?.position ?? Infinity) - (workOf(lead(b))?.position ?? Infinity)
+      || (lead(a).member.releaseYear ?? Infinity) - (lead(b).member.releaseYear ?? Infinity)
+      || lead(a).member.title.localeCompare(lead(b).member.title));
+    // Each unit goes before the first of the target's own numbered-or-not rows that comes after it: a
+    // numbered unit before the first row with a higher number or none; an unnumbered one at the end.
+    for (const unit of units) {
+      const no = workOf(lead(unit))?.position ?? null;
+      const at = t.rows.findIndex((r) => !isNested(r) && (no == null ? false : (numberOf(r) ?? Infinity) > no));
+      t.rows.splice(at < 0 ? t.rows.length : at, 0, ...unit);
+    }
+  }
+  const withKind = (w: LibraryWork) => w.kind != null;
+  for (const w of [...gc.extras, ...gc.inList].filter(withKind)) target(w.kind!).unlisted.push(w);
+  const groups = drafts.filter((d) => !(d.touched && d.rows.length === 0 && d.unlisted.length === 0))
+    .map((d) => tally(d.kind, d.name, d.rows, d.unlisted));
+  return {
+    ...gc, groups, extras: gc.extras.filter((w) => !withKind(w)), inList: gc.inList.filter((w) => !withKind(w)),
+  };
+}
+
 function ref(row: CompareRow): { title: string; workId: number | null } {
   if (row.kind === "contained" || row.kind === "typed") return { title: row.collection.title, workId: row.collection.workId };
   const workId = row.kind === "owned" || row.kind === "assumed" ? row.work.workId
@@ -95,7 +170,7 @@ function ref(row: CompareRow): { title: string; workId: number | null } {
 /** A group's heading on the series page. */
 export function groupLabel(g: Pick<GroupedRows, "kind" | "name">): string {
   if (g.kind === "main") return "Main series";
-  if (g.kind === "spinoff") return `Spinoff: ${g.name}`;
+  if (g.kind === "spinoff") return g.name ? `Spinoff: ${g.name}` : "Side stories";
   if (g.kind === "stories") return "Short stories & novellas";
   return "Other books in this world";
 }

@@ -32,6 +32,12 @@ const tidygapBook: WorkCandidate = {
   provider: "fixture", externalId: "F-TG1", title: "Tidygap One", authors: ["Tidygap Testauthor"],
   isbns: [], seriesName: "Tidygap Saga",
 };
+// Reserved for e2e/series-kinds.spec.ts: two books in one series, neither with a position, whose
+// titles match up to the colon (so they pair as possible duplicates). Found only by exact title.
+const kindcheckBooks: WorkCandidate[] = ["Kindcheck Saga", "Kindcheck Saga: Sidestep, Vol. 1"].map((title, i) => ({
+  provider: "fixture", externalId: `F-KC${i + 1}`, title, authors: ["Kindcheck Testauthor"],
+  isbns: [], seriesName: "Kindcheck Saga",
+}));
 // Reserved for e2e/series-list.spec.ts: a followable series for the row menu cycle.
 const rowmenuBook: WorkCandidate = {
   provider: "fixture", externalId: "F-RM1", title: "Rowmenu One", authors: ["Rowmenu Testauthor"],
@@ -227,6 +233,8 @@ export function fixtureProvider(): MetadataProvider {
       if (title?.toLowerCase() === tidygapBook.title.toLowerCase()) return [tidygapBook];
       if (title?.toLowerCase() === rowmenuBook.title.toLowerCase()) return [rowmenuBook];
       if (title?.toLowerCase() === paletteBook.title.toLowerCase()) return [paletteBook];
+      const kindcheckHit = kindcheckBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (kindcheckHit) return [kindcheckHit];
       const dragaeraMatch = dragaeraBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (dragaeraMatch) return [dragaeraMatch];
       const triageMatch = triageBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());

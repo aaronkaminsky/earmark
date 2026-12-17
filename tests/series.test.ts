@@ -18,6 +18,7 @@ import {
   seriesNotContainingWork,
   seriesOtherThan,
   seriesProgress,
+  setSeriesKind,
   setWorkPosition,
   undoLastMerge,
   worksMatchingSearch,
@@ -370,7 +371,7 @@ test("mergeSeries snapshots moved works and a repointed follow", () => {
   const [snap] = db.select().from(seriesMergeUndo).all();
   expect(snap.sourceName).toBe("Snap Source");
   expect(snap.targetSeriesId).toBe(target.id);
-  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1, wasOnTargetBefore: false }]);
+  expect(JSON.parse(snap.movedWorkIds)).toEqual([{ workId: w1, position: 1, kind: null, wasOnTargetBefore: false }]);
   expect(snap.repointedFollowId).toBe(sf.id);
   expect(snap.deletedFollowStatus).toBeNull();
 });
@@ -1065,4 +1066,60 @@ test("mergeSeries moves typed stories and put-back members to the target", () =>
   expect(stories[0]).toMatchObject({ seriesId: tgt, title: "Typed" });
   const shown = db.select().from(seriesMemberShown).all();
   expect(shown.map((r) => [r.seriesId, r.hardcoverBookId]).sort()).toEqual([[tgt, "1"], [tgt, "2"]]);
+});
+
+function seedKinds(db: ReturnType<typeof createTestDb>, items: { t: string; pos: number; status?: "read" | "want_to_read"; kind?: "spinoff" | "stories" | "other" }[]) {
+  const ids: number[] = [];
+  for (const [i, it] of items.entries()) {
+    const id = ingestCandidate(db, {
+      provider: "t", externalId: `K${i}`, title: it.t, authors: [], isbns: [],
+      seriesName: "Kinds", seriesPosition: it.pos,
+    }).workId;
+    if (it.status) upsertLibraryEntry(db, id, { status: it.status });
+    ids.push(id);
+  }
+  const [s] = db.select().from(series).where(eq(series.name, "Kinds")).all();
+  items.forEach((it, i) => { if (it.kind) setSeriesKind(db, s.id, ids[i], it.kind); });
+  return { sid: s.id, ids };
+}
+
+test("seriesProgress follows the last-read main book, not a later-read story", () => {
+  const db = createTestDb();
+  const { sid, ids } = seedKinds(db, [
+    { t: "A", pos: 1, status: "read" },
+    { t: "B", pos: 2 },
+    { t: "C", pos: 3, status: "read" },
+    { t: "D", pos: 4 },
+    { t: "Story", pos: 1.5, status: "read", kind: "stories" },
+  ]);
+  addConsumptionEvent(db, ids[0], { source: "manual", occurredAt: "2024-01-01T00:00:00Z" });
+  addConsumptionEvent(db, ids[2], { source: "manual", occurredAt: "2024-02-01T00:00:00Z" });
+  addConsumptionEvent(db, ids[4], { source: "manual", occurredAt: "2024-03-01T00:00:00Z" });
+  const p = seriesProgress(db, sid);
+  expect(p.works.map((w) => w.title)).toEqual(["A", "Story", "B", "C", "D"]);
+  expect(p.works.map((w) => w.kind)).toEqual([null, "stories", null, null, null]);
+  expect(p.lastReadWorkId).toBe(ids[4]);
+  expect(p.nextUnreadWorkId).toBe(ids[3]);
+  expect(p.alsoNext).toBeNull();
+});
+
+test("seriesProgress wraps to the first unread main book when none follows the last read one", () => {
+  const db = createTestDb();
+  const { sid, ids } = seedKinds(db, [
+    { t: "A", pos: 1 },
+    { t: "B", pos: 2, status: "read" },
+  ]);
+  expect(seriesProgress(db, sid).nextUnreadWorkId).toBe(ids[0]);
+});
+
+test("seriesProgress offers an also-next book, stories before other, only when the main books are done", () => {
+  const db = createTestDb();
+  const { sid, ids } = seedKinds(db, [
+    { t: "A", pos: 1, status: "read" },
+    { t: "Other", pos: 2, kind: "other" },
+    { t: "Story", pos: 3, kind: "stories" },
+  ]);
+  const p = seriesProgress(db, sid);
+  expect(p.nextUnreadWorkId).toBeNull();
+  expect(p.alsoNext).toEqual({ workId: ids[2], kind: "stories" });
 });

@@ -5,7 +5,7 @@ import { LIBRARY_STATUSES } from "../lib/library-status";
 import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
-import { groupLabel, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
+import { groupLabel, placeUnlisted, rowNumber, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import { KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
@@ -657,7 +657,7 @@ function MemberRow({ row, group, followed, compare, fold }: {
   return (
     <>
       <tr id={nested ? nestedRowId(row) : undefined} className="border-t border-gray-100 align-top dark:border-gray-800">
-        <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{m?.groupPosition ?? ""}</td>
+        <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{m ? rowNumber(row) ?? "" : ""}</td>
         <td className={nested ? "py-1 border-l-2 border-orange-300 pl-2" : "py-1"}>
           <TitleCell row={row} />{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}
           {fold ? <FoldToggle fold={fold} /> : null}
@@ -734,6 +734,27 @@ export function foldRows(rows: CompareRow[], folded: ReadonlySet<number>): { row
   return out;
 }
 
+/** A book Hardcover doesn't list that the user gave a kind, shown in its group. */
+function UnlistedRow({ work: w }: { work: LibraryWork }) {
+  return (
+    <tr className="border-t border-gray-100 align-top dark:border-gray-800">
+      <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{w.position ?? ""}</td>
+      <td className="py-1">
+        <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+        <Tag>not in Hardcover's list</Tag>
+      </td>
+      <td className="py-1"><StatusBadge work={w} /></td>
+      <td className="py-1 text-right">
+        <RowMenu label={`Actions for ${w.title}`}>
+          <PositionForm work={w} />
+          <KindForm work={w} />
+          <RemoveForm work={w} />
+        </RowMenu>
+      </td>
+    </tr>
+  );
+}
+
 function GroupTable({ group, followed, compare, folded, onToggle }: {
   group: GroupedRows; followed: boolean; compare: GroupedComparison;
   folded: ReadonlySet<number>; onToggle: (workId: number) => void;
@@ -741,12 +762,15 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
   const heading = groupLabel(group);
   const rows = group.rows.filter((r) => r.kind !== "dismissed");
   const missing = missingMembers(group);
-  const body = foldRows(rows, folded).map(({ row, fold }) => (
-    <MemberRow
-      key={row.member.externalId} row={row} group={group} followed={followed} compare={compare}
-      fold={fold && { ...fold, onToggle: () => onToggle(fold.key) }}
-    />
-  ));
+  // Books Hardcover doesn't list sit among the rows by number, not after them.
+  const body = placeUnlisted(foldRows(rows, folded), (x) => x.row, group.unlisted).map((e) => e.kind === "unlisted"
+    ? <UnlistedRow key={`unlisted-${e.work.workId}`} work={e.work} />
+    : (
+      <MemberRow
+        key={e.item.row.member.externalId} row={e.item.row} group={group} followed={followed} compare={compare}
+        fold={e.item.fold && { ...e.item.fold, onToggle: () => onToggle(e.item.fold!.key) }}
+      />
+    ));
   return (
     <div className="mb-4">
       <h3 className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -779,23 +803,6 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
           </thead>
           <tbody>
             {body}
-            {group.unlisted.map((w) => (
-              <tr key={`unlisted-${w.workId}`} className="border-t border-gray-100 align-top dark:border-gray-800">
-                <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{w.position ?? ""}</td>
-                <td className="py-1">
-                  <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-                  <Tag>not in Hardcover's list</Tag>
-                </td>
-                <td className="py-1"><StatusBadge work={w} /></td>
-                <td className="py-1 text-right">
-                  <RowMenu label={`Actions for ${w.title}`}>
-                    <PositionForm work={w} />
-                    <KindForm work={w} />
-                    <RemoveForm work={w} />
-                  </RowMenu>
-                </td>
-              </tr>
-            ))}
           </tbody>
         </table>
       </div>

@@ -504,3 +504,23 @@ test("an unlisted book renders inside its group with the tag and a kind select; 
   expect(html).toMatch(/<option value="spinoff" selected="">Side story<\/option>/);
   expect(html.indexOf("Listed Book")).toBeLessThan(html.indexOf("Stray Tale"));
 });
+
+test("the # column shows the user's number for a book they placed, and books Hardcover doesn't list sit in number order", () => {
+  const placed = { ...work(6, "Black Science Volume 6", 6), kind: "main" as const };
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 2, total: 4, rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("B4", "Vol. 4", { group: "main", position: 4, groupPosition: 4 }), work: work(4, "Vol. 4", 4) },
+        // Hardcover files the linked French edition as #26 in another group; the user set it to main, number 6.
+        { kind: "owned", via: "link", positionDiffers: false, member: member("T6", "Tome 6 (French)", { group: "spinoff", groupPosition: 26 }), work: placed },
+        { kind: "owned", via: "link", positionDiffers: false, member: member("B9", "Vol. 9", { group: "main", position: 9, groupPosition: 9 }), work: work(9, "Vol. 9", 9) },
+      ],
+      unlisted: [{ ...work(7, "Black Science Volume 7", 7), kind: "main" }],
+    }],
+  });
+  const cells = [...html.matchAll(/<tr[^>]*>\s*<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+  expect(cells).toEqual(["4", "6", "7", "9"]);
+  expect(html.indexOf("Black Science Volume 7")).toBeLessThan(html.indexOf("Vol. 9"));
+  expect(html).not.toContain(">26<");
+});

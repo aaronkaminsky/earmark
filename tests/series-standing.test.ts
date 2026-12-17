@@ -5,7 +5,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
 import { applyContents } from "../app/lib/series-contents";
-import { applyKinds, groupComparison, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
 async function grouping(): Promise<SeriesGrouping> {
@@ -330,4 +330,45 @@ test("an inList work with a kind moves to that group's unlisted and leaves inLis
 test("groupLabel names an unnamed spinoff group Side stories", () => {
   expect(groupLabel({ kind: "spinoff", name: null })).toBe("Side stories");
   expect(groupLabel({ kind: "spinoff", name: "Khaavren" })).toBe("Spinoff: Khaavren");
+});
+
+/** Black Science as the library had it on 2026-12-17: Hardcover numbers 2, 3, 4 and 9; Vol. 1 hidden as another
+ * edition; Vol. 6 linked to a French edition Hardcover files as #26 in a single-issues spinoff; Vols. 7 and 8 linked
+ * to books outside the list. The user numbered and set Main series on 1, 6, 7 and 8. */
+function blackScience(): GroupedComparison {
+  const gm = (id: string, title: string, group: GroupKind, n: number | null): GroupedMember => ({
+    externalId: id, title, authors: ["Group Testauthor"], position: group === "main" ? n : null,
+    releaseDate: null, releaseYear: 2015, group, groupName: group === "spinoff" ? "Single Issues" : null,
+    groupPosition: n, tags: [], compilation: false, anthology: false,
+  });
+  const g: SeriesGrouping = {
+    groups: [
+      { kind: "main", name: null, members: [gm("BS2", "Vol. 2", "main", 2), gm("BS3", "Vol. 3", "main", 3), gm("BS4", "Vol. 4", "main", 4), gm("BS9", "Vol. 9", "main", 9)] },
+      { kind: "spinoff", name: "Single Issues", members: [gm("BS-T6", "Tome 6 (French)", "spinoff", 26)] },
+    ],
+    hidden: [{ member: gm("BS1", "Vol. 1", "main", null), reason: "other edition" }],
+    tagged: [],
+  };
+  return applyKinds(compare(g, [
+    w("Black Science Volume 1", "read", { linkedBookId: "BS1", position: 1, kind: "main" }),
+    w("Vol. 2", "want_to_read", { linkedBookId: "BS2", position: 2 }),
+    w("Vol. 3", "read", { linkedBookId: "BS3", position: 3 }),
+    w("Vol. 4", "want_to_read", { linkedBookId: "BS4", position: 4 }),
+    w("Black Science Volume 6", "want_to_read", { linkedBookId: "BS-T6", position: 6, kind: "main" }),
+    w("Black Science Volume 7", "read", { linkedBookId: "BS7-elsewhere", position: 7, kind: "main" }),
+    w("Black Science Volume 8", "read", { linkedBookId: "BS8-elsewhere", position: 8, kind: "main" }),
+    w("Vol. 9", "want_to_read", { linkedBookId: "BS9", position: 9 }),
+  ]));
+}
+
+test("the main series reads in the user's number order, books Hardcover doesn't list included", () => {
+  const main = blackScience().groups.find((x) => x.kind === "main")!;
+  expect(groupEntries(main).map((e) => [entryNumber(e), e.kind === "row" ? e.row.member.title : e.work.title])).toEqual([
+    [1, "Vol. 1"], [2, "Vol. 2"], [3, "Vol. 3"], [4, "Vol. 4"], [6, "Tome 6 (French)"],
+    [7, "Black Science Volume 7"], [8, "Black Science Volume 8"], [9, "Vol. 9"],
+  ]);
+});
+
+test("next up follows that order: after the last read (Vol. 8, not listed by Hardcover) comes Vol. 9", () => {
+  expect(seriesStanding(blackScience()).main?.title).toBe("Vol. 9");
 });

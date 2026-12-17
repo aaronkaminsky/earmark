@@ -102,6 +102,44 @@ const KIND_ORDER: GroupKind[] = ["main", "spinoff", "stories", "other"];
  * a kind leaves those lists for the target group's unlisted. Missing target groups are created in
  * main, spinoff, stories, other order; a group emptied by moves is dropped. Re-tallies.
  */
+const workOfRow = (r: CompareRow) => (r.kind === "owned" || r.kind === "assumed" ? r.work : null);
+const isNestedRow = (r: CompareRow) => r.kind === "typed" || (r.kind === "contained" && r.nested);
+
+/**
+ * A row's number in its group. A book the user placed themselves (gave it a kind) has only their number, since
+ * Hardcover's may belong to another group or line. Otherwise Hardcover's, or the user's where Hardcover has none.
+ * The series page shows it in the # column and orders by it.
+ */
+export function rowNumber(r: CompareRow): number | null {
+  const w = workOfRow(r);
+  if (w?.kind != null) return w.position;
+  return (r.member as GroupedMember).groupPosition ?? r.member.position ?? w?.position ?? null;
+}
+
+/** A group's books in reading order: its rows, with the books Hardcover doesn't list placed among them by number. */
+export type GroupEntry = { kind: "row"; row: CompareRow } | { kind: "unlisted"; work: LibraryWork };
+
+export function entryNumber(e: GroupEntry): number | null {
+  return e.kind === "row" ? rowNumber(e.row) : e.work.position;
+}
+
+/** Places each unlisted work before the first (non-nested) item numbered after it; an unnumbered one goes last. */
+export function placeUnlisted<T>(items: T[], rowOf: (t: T) => CompareRow, unlisted: LibraryWork[]):
+  ({ kind: "row"; item: T } | { kind: "unlisted"; work: LibraryWork })[] {
+  const out: ({ kind: "row"; item: T } | { kind: "unlisted"; work: LibraryWork })[] = items.map((item) => ({ kind: "row" as const, item }));
+  const sorted = [...unlisted].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || a.title.localeCompare(b.title));
+  for (const work of sorted) {
+    const no = work.position;
+    const at = no == null ? -1 : out.findIndex((e) => e.kind === "row" && !isNestedRow(rowOf(e.item)) && (rowNumber(rowOf(e.item)) ?? Infinity) > no);
+    out.splice(at < 0 ? out.length : at, 0, { kind: "unlisted", work });
+  }
+  return out;
+}
+
+export function groupEntries(g: GroupedRows): GroupEntry[] {
+  return placeUnlisted(g.rows, (r) => r, g.unlisted).map((e) => (e.kind === "row" ? { kind: "row", row: e.item } : e));
+}
+
 export function applyKinds(gc: GroupedComparison): GroupedComparison {
   type Draft = { kind: GroupKind; name: string | null; rows: CompareRow[]; unlisted: LibraryWork[]; touched: boolean };
   const drafts: Draft[] = gc.groups.map((g) => ({ kind: g.kind, name: g.name, rows: g.rows, unlisted: [...g.unlisted], touched: false }));
@@ -119,8 +157,7 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
   // A collection's nested contained and typed rows follow it, so they travel as one unit.
   const nestedOf = (rows: CompareRow[], workId: number) => rows.filter((r) =>
     (r.kind === "typed" || (r.kind === "contained" && r.nested)) && r.collection.workId === workId);
-  const isNested = (r: CompareRow) => r.kind === "typed" || (r.kind === "contained" && r.nested);
-  const numberOf = (r: CompareRow) => (r.member as GroupedMember).groupPosition ?? r.member.position;
+  const isNested = isNestedRow;
   const moved = new Map<Draft, CompareRow[][]>();
   for (const d of [...drafts]) {
     const leaving = new Set<CompareRow>();
@@ -140,14 +177,14 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
     t.rows = [...t.rows];
     const lead = (u: CompareRow[]) => u[0];
     units.sort((a, b) =>
-      (workOf(lead(a))?.position ?? Infinity) - (workOf(lead(b))?.position ?? Infinity)
+      (rowNumber(lead(a)) ?? Infinity) - (rowNumber(lead(b)) ?? Infinity)
       || (lead(a).member.releaseYear ?? Infinity) - (lead(b).member.releaseYear ?? Infinity)
       || lead(a).member.title.localeCompare(lead(b).member.title));
     // Each unit goes before the first of the target's own numbered-or-not rows that comes after it: a
     // numbered unit before the first row with a higher number or none; an unnumbered one at the end.
     for (const unit of units) {
-      const no = workOf(lead(unit))?.position ?? null;
-      const at = t.rows.findIndex((r) => !isNested(r) && (no == null ? false : (numberOf(r) ?? Infinity) > no));
+      const no = rowNumber(lead(unit));
+      const at = t.rows.findIndex((r) => !isNested(r) && (no == null ? false : (rowNumber(r) ?? Infinity) > no));
       t.rows.splice(at < 0 ? t.rows.length : at, 0, ...unit);
     }
   }
@@ -160,7 +197,9 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
   };
 }
 
-function ref(row: CompareRow): { title: string; workId: number | null } {
+function ref(e: GroupEntry): { title: string; workId: number | null } {
+  if (e.kind === "unlisted") return { title: e.work.title, workId: e.work.workId };
+  const row = e.row;
   if (row.kind === "contained" || row.kind === "typed") return { title: row.collection.title, workId: row.collection.workId };
   const workId = row.kind === "owned" || row.kind === "assumed" ? row.work.workId
     : row.kind === "duplicate" ? row.works[0].workId : null;
@@ -175,25 +214,28 @@ export function groupLabel(g: Pick<GroupedRows, "kind" | "name">): string {
   return "Other books in this world";
 }
 
-export type StandingRow = { row: CompareRow; group: GroupedRows };
+export type StandingRow = { entry: GroupEntry; group: GroupedRows };
+
+const entryDone = (e: GroupEntry) => (e.kind === "row" ? isDone(e.row) : isDoneWork(e.work));
 
 /**
- * main: the main series' next book (the first unread after the last read one, else the first unread).
+ * main: the main series' next book (the first unread after the last read one, else the first unread), in the
+ * group's reading order, which includes the books Hardcover doesn't list.
  * also: once the main series is all done, the first unread book in the other groups, in their order.
  * Each comes with the group it was found in.
  */
 export function standingRows(gc: GroupedComparison): { main: StandingRow | null; also: StandingRow | null } {
-  const live = (g: GroupedRows) => g.rows.filter((r) => r.kind !== "dismissed");
+  const live = (g: GroupedRows) => groupEntries(g).filter((e) => e.kind === "unlisted" || e.row.kind !== "dismissed");
   const mainGroup = gc.groups.find((g) => g.kind === "main");
-  const mainRows = mainGroup ? live(mainGroup) : [];
-  const lastDone = mainRows.map(isDone).lastIndexOf(true);
-  const next = mainRows.slice(lastDone + 1).find((r) => !isDone(r)) ?? mainRows.find((r) => !isDone(r));
-  if (next) return { main: { row: next, group: mainGroup! }, also: null };
+  const mainEntries = mainGroup ? live(mainGroup) : [];
+  const lastDone = mainEntries.map(entryDone).lastIndexOf(true);
+  const next = mainEntries.slice(lastDone + 1).find((e) => !entryDone(e)) ?? mainEntries.find((e) => !entryDone(e));
+  if (next) return { main: { entry: next, group: mainGroup! }, also: null };
   if (lastDone < 0) return { main: null, also: null };
   for (const g of gc.groups) {
     if (g.kind === "main") continue;
-    const row = live(g).find((r) => !isDone(r));
-    if (row) return { main: null, also: { row, group: g } };
+    const entry = live(g).find((e) => !entryDone(e));
+    if (entry) return { main: null, also: { entry, group: g } };
   }
   return { main: null, also: null };
 }
@@ -202,16 +244,23 @@ export function standingRows(gc: GroupedComparison): { main: StandingRow | null;
 export function seriesStanding(gc: GroupedComparison): NextUp {
   const { main, also } = standingRows(gc);
   return {
-    main: main ? ref(main.row) : null,
-    also: also ? { ...ref(also.row), groupName: groupLabel(also.group) } : null,
+    main: main ? ref(main.entry) : null,
+    also: also ? { ...ref(also.entry), groupName: groupLabel(also.group) } : null,
   };
 }
 
-/** A standing row's title and work id, as seriesStanding reports them. */
+/** A standing entry's title and work id, as seriesStanding reports them. */
 export const standingRef = ref;
 
-/** The library status of the work a standing row points at, if any. */
-export function standingStatus(row: CompareRow): string | null {
+/** The Hardcover book a standing entry points at, and its cover; none for a book Hardcover doesn't list. */
+export function standingMember(e: GroupEntry): { bookId: string | null; coverUrl: string | null } {
+  return e.kind === "row" ? { bookId: e.row.member.externalId, coverUrl: e.row.member.coverUrl ?? null } : { bookId: null, coverUrl: null };
+}
+
+/** The library status of the work a standing entry points at, if any. */
+export function standingStatus(e: GroupEntry): string | null {
+  if (e.kind === "unlisted") return e.work.status;
+  const row = e.row;
   if (row.kind === "owned" || row.kind === "assumed") return row.work.status;
   if (row.kind === "duplicate") return row.works[0].status;
   if (row.kind === "contained" || row.kind === "typed") return row.collection.status;

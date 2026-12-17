@@ -5,7 +5,7 @@ import type { SeriesSource } from "../providers/types";
 import { coverSql, displayCover } from "./covers.server";
 import type { LibraryStatus } from "./import.server";
 import { loadComparison } from "./series-compare.server";
-import { groupLabel, standingRef, standingRows, standingStatus } from "./series-standing";
+import { groupLabel, standingMember, standingRef, standingRows, standingStatus } from "./series-standing";
 import type { SeriesKind } from "./series-kinds";
 import { seriesProgress } from "./series.server";
 
@@ -52,10 +52,10 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
       const pick = main ?? also;
       if (!pick) continue;
       rows.push({
-        ...base, ...standingRef(pick.row), kind: main ? "main" : "also",
+        ...base, ...standingRef(pick.entry), kind: main ? "main" : "also",
         groupName: main ? null : groupLabel(pick.group),
-        bookId: pick.row.member.externalId, status: standingStatus(pick.row),
-        read: pick.group.read, total: pick.group.total, sourceCover: pick.row.member.coverUrl ?? null,
+        bookId: standingMember(pick.entry).bookId, status: standingStatus(pick.entry),
+        read: pick.group.read, total: pick.group.total, sourceCover: standingMember(pick.entry).coverUrl,
       });
       continue;
     }

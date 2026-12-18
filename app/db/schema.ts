@@ -20,6 +20,10 @@ export const work = sqliteTable("work", {
   coverSource: text("cover_source", { enum: ["upload", "link"] }),
   /** Hardcover's cover, kept apart so removing the user's cover can fall back to it. */
   hardcoverCoverUrl: text("hardcover_cover_url"),
+  /** Not out yet. Set by the user, or by saving a future year; cleared when it comes out. See unpublished.server.ts. */
+  unpublished: integer("unpublished", { mode: "boolean" }).notNull().default(false),
+  /** When the app saw an Unpublished book come out; Tidy lists it as newly published until the user marks it seen. */
+  publishedNoticeAt: text("published_notice_at"),
   ...timestamps,
 });
 

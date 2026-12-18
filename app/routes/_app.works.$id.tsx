@@ -18,6 +18,7 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
+import { isUnpublished, unpublishedOnSave } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
@@ -60,7 +61,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const mergeWith = Number(url.searchParams.get("mergeWith"));
   const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   return {
-    w, cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
+    w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
     snapshot: workSnapshot(db, id)!,
@@ -98,6 +99,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       title,
       mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
       firstPublicationYear,
+      unpublished: unpublishedOnSave(form.get("unpublished") === "on", firstPublicationYear),
     }).where(eq(work.id, Number(params.id))).run();
     return null;
   }
@@ -286,8 +288,14 @@ export async function clientAction({ request, serverAction }: Route.ClientAction
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
+/** The year, "Unpublished" (with its expected year, if any), or the No year gap marker. */
+function YearLabel({ year, unpublished }: { year: number | null; unpublished: boolean }) {
+  if (unpublished) return <>{year != null ? `Unpublished · expected ${year}` : "Unpublished"}</>;
+  return <>{year ?? <span className={GAP}>No year</span>}</>;
+}
+
 export default function WorkPage() {
-  const { w, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl } = useLoaderData<typeof loader>();
+  const { w, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
@@ -357,7 +365,7 @@ export default function WorkPage() {
           </p>
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
             {seriesLinks.length ? <>{seriesLinks.map((l, i) => <span key={i}>{i > 0 ? ", " : ""}{l}</span>)} · </> : null}
-            {w.mediaType} · {w.firstPublicationYear ?? <span className={GAP}>No year</span>}
+            {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} />
           </p>
           <YourCopy key={w.id} entry={entry} />
           <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
@@ -474,7 +482,7 @@ export default function WorkPage() {
 
       <EditSection
         key={`details-`} id="details" heading="Details" defaultOpen={false}
-        summary={<span>{w.title} · {w.mediaType} · {w.firstPublicationYear ?? <span className={GAP}>No year</span>}</span>}
+        summary={<span>{w.title} · {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} /></span>}
       >
         <Form method="post" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="intent" value="edit_work" />
@@ -494,6 +502,10 @@ export default function WorkPage() {
               name="firstPublicationYear" type="number" defaultValue={w.firstPublicationYear ?? ""}
               placeholder="year" className="w-24"
             />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <input type="checkbox" name="unpublished" defaultChecked={w.unpublished} className="h-4 w-4 accent-orange-600" />
+            Unpublished
           </label>
           <Button type="submit">Save</Button>
         </Form>

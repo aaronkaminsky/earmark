@@ -86,8 +86,8 @@ export async function action({ request }: Route.ActionArgs) {
 
 const LINK = "hover:text-orange-600 dark:hover:text-orange-400";
 
-function Section({ title, count, aside, children }: {
-  title: string; count: number; aside?: ReactNode; children: ReactNode;
+function Section({ title, count, aside, after, children }: {
+  title: string; count: number; aside?: ReactNode; after?: ReactNode; children: ReactNode;
 }) {
   return (
     <details open className="mb-4 rounded-xl bg-white p-4 shadow-card dark:bg-gray-900 dark:shadow-card-dark">
@@ -99,6 +99,7 @@ function Section({ title, count, aside, children }: {
       <div className="mt-3">
         {aside}
         {count === 0 ? <Nothing /> : children}
+        {after}
       </div>
     </details>
   );
@@ -209,7 +210,24 @@ export default function Tidy() {
         </ul>
       </Section>
 
-      <Section title="Data gaps" count={gapCount}>
+      <Section
+        title="Data gaps" count={gapCount}
+        // Not a gap, so it shows even when there are none: the one place an undated Unpublished book stays findable.
+        after={gaps.waiting.length ? (
+          <div className="mt-2">
+            <GapList title="Waiting to be published" count={gaps.waiting.length} tone="neutral">
+              <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+                {gaps.waiting.map((g) => (
+                  <li key={g.workId} className="flex flex-wrap items-center gap-2 py-2">
+                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    {g.year != null ? <span className="text-gray-500 dark:text-gray-400">expected {g.year}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </GapList>
+          </div>
+        ) : null}
+      >
         <div className="space-y-2">
           <GapList title="Series links with no position" count={gaps.seriesPosition.length}>
             <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
@@ -274,16 +292,6 @@ export default function Tidy() {
                     ) : null}
                   </span>
                   <IgnoreForm kind="no_year" workId={g.workId} />
-                </li>
-              ))}
-            </ul>
-          </GapList>
-          <GapList title="Waiting to be published" count={gaps.waiting.length} tone="neutral">
-            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
-              {gaps.waiting.map((g) => (
-                <li key={g.workId} className="flex flex-wrap items-center gap-2 py-2">
-                  <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
-                  {g.year != null ? <span className="text-gray-500 dark:text-gray-400">expected {g.year}</span> : null}
                 </li>
               ))}
             </ul>

@@ -25,6 +25,7 @@ import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
 import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
+import { isPriority } from "../lib/priority";
 import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
 import { creditGroups, externalLinks } from "../lib/work-page";
 import { searchLibrary } from "../lib/search.server";
@@ -225,6 +226,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     const status = String(form.get("status"));
     if (!isLibraryStatus(status)) return data({ error: "That isn't a status." }, { status: 400 });
     upsertLibraryEntry(getDb(), id, { status, statusOverridden: true });
+    return { ok: true as const };
+  }
+
+  if (intent === "set_priority") {
+    const raw = String(form.get("priority") ?? "");
+    if (raw !== "" && !isPriority(raw)) return data({ error: "That isn't a priority." }, { status: 400 });
+    upsertLibraryEntry(getDb(), id, { priority: raw === "" ? null : raw });
     return { ok: true as const };
   }
 

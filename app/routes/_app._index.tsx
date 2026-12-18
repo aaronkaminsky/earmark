@@ -21,7 +21,7 @@ import { addSeriesMember, CompareError } from "../lib/series-compare.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 
 /** The library page's own query params. Any of them on `/` is an old library link. */
-export const LIBRARY_QUERY_PARAMS = ["q", "status", "type", "sort", "dir", "removed"] as const;
+export const LIBRARY_QUERY_PARAMS = ["q", "status", "type", "priority", "sort", "dir", "removed"] as const;
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

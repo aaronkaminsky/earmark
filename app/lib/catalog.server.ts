@@ -1,4 +1,5 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import type { Priority } from "./priority";
 import type { Db } from "../db/client.server";
 import {
   collectionContent, consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
@@ -122,6 +123,7 @@ export function upsertLibraryEntry(
     rating?: number | null;
     notes?: string | null;
     statusOverridden?: boolean;
+    priority?: Priority | null;
   },
 ): { entryId: number; existed: boolean } {
   const [existing] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();

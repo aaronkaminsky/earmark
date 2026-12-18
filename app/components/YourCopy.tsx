@@ -1,10 +1,11 @@
 import { useFetcher } from "react-router";
 import { cn } from "../lib/cn";
 import type { LibraryStatus } from "../lib/import.server";
+import { PRIORITIES, PRIORITY_LABEL, type Priority } from "../lib/priority";
 import { STATUS_BUTTONS } from "../lib/work-page";
 import { NoteField, SaveFeedback, type SaveResult } from "./NoteField";
 
-type Entry = { status: LibraryStatus; rating: number | null; notes: string | null };
+type Entry = { status: LibraryStatus; rating: number | null; notes: string | null; priority: Priority | null };
 
 const CHIP = "rounded-full border px-3 py-1 text-sm transition-colors";
 const CHIP_IDLE = "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800";
@@ -18,6 +19,9 @@ const CHIP_ON = "border-gray-800 bg-gray-800 font-semibold text-white dark:borde
 export function YourCopy({ entry }: { entry: Entry | null }) {
   const status = useFetcher<SaveResult>();
   const rating = useFetcher<SaveResult>();
+  const priority = useFetcher<SaveResult>();
+  const pendingPriority = priority.formData?.get("priority");
+  const shownPriority = pendingPriority != null ? (pendingPriority === "" ? null : String(pendingPriority)) : entry?.priority ?? null;
 
   const shownStatus = (status.formData?.get("status") as LibraryStatus | null) ?? entry?.status ?? null;
   const pendingRating = rating.formData?.get("rating");
@@ -62,6 +66,23 @@ export function YourCopy({ entry }: { entry: Entry | null }) {
             </span>
             <SaveFeedback fetcher={rating} />
           </rating.Form>
+
+          <priority.Form method="post" aria-label="Priority" className="flex flex-wrap items-center gap-1.5">
+            <input type="hidden" name="intent" value="set_priority" />
+            <span className="text-xs text-gray-500 dark:text-gray-400">Up next</span>
+            {[{ value: "", label: "Normal" }, ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))].map((b) => {
+              const on = (shownPriority ?? "") === b.value;
+              return (
+                <button
+                  key={b.value} type="submit" name="priority" value={b.value} aria-pressed={on}
+                  className={cn(CHIP, "px-2.5 py-0.5 text-xs", on ? CHIP_ON : CHIP_IDLE)}
+                >
+                  {b.label}
+                </button>
+              );
+            })}
+            <SaveFeedback fetcher={priority} />
+          </priority.Form>
 
           <NoteField notes={entry.notes} />
         </>

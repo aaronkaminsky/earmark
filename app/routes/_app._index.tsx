@@ -33,7 +33,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const all = await nextUpWidget(db, source, Infinity);
   const newCounts = newReleasesBySeries(db);
   return {
-    upNext: { rows: all.slice(0, 5).map((r) => ({ ...r, newCount: newCounts.get(r.seriesId) ?? 0 })), total: all.length },
+    upNext: { rows: all.slice(0, 5).map((r) => ({ ...r, newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length },
     backup: backupHealth(db),
     releaseCheck: releaseCheckState(db),
     reading: readingNow(db),

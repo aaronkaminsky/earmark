@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
 import { consumptionEvent, creator, edition, follow, libraryEntry, release, series, seriesWork, work } from "../app/db/schema";
 import { deleteWork, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
@@ -41,7 +41,7 @@ test("nextUpWidget returns next unread per active follow only", async () => {
   const rows = await nextUpWidget(db, null);
   expect(rows).toEqual([{
     seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2", kind: "main", groupName: null,
-    bookId: null, status: null, read: 1, total: 2, coverUrl: null,
+    bookId: null, status: null, read: 1, total: 2, coverUrl: null, band: "default", priority: null,
   }]);
 });
 
@@ -380,7 +380,7 @@ test("nextUpWidget shows an unmatched series' unread story as an also row once t
   const rows = await nextUpWidget(db, null);
   expect(rows).toEqual([{
     seriesId: sid, seriesName: "Kinded", workId: links[2].workId, title: "S1", kind: "also",
-    groupName: "Short stories & novellas", bookId: null, status: null, read: 0, total: 1, coverUrl: null,
+    groupName: "Short stories & novellas", bookId: null, status: null, read: 0, total: 1, coverUrl: null, band: "default", priority: null,
   }]);
 });
 
@@ -392,4 +392,87 @@ test("nextUpWidget's main row counts only main books", async () => {
   setSeriesFollowStatus(db, sid, "active");
   const [row] = await nextUpWidget(db, null);
   expect(row).toMatchObject({ title: "M2", kind: "main", groupName: null, read: 1, total: 2 });
+});
+
+describe("reading priority", () => {
+  type Db = ReturnType<typeof createTestDb>;
+  const workOf = (db: Db, title: string) => db.select().from(work).all().find((w) => w.title === title)!.id;
+  function standalone(db: Db, title: string, status: "want_to_read" | "read" = "want_to_read") {
+    const { workId } = ingestCandidate(db, { provider: "t", externalId: title, title, authors: ["Solo Author"], isbns: [] });
+    upsertLibraryEntry(db, workId, { status });
+    return workId;
+  }
+  const view = (rows: Awaited<ReturnType<typeof nextUpWidget>>) => rows.map((r) => [r.title, r.band]);
+
+  test("a High book with no series leads Up next, with band high and no series", async () => {
+    const db = createTestDb();
+    setSeriesFollowStatus(db, seedSeries(db, "Alpha", ["A1", "A2"], 1), "active");
+    const solo = standalone(db, "Solo Pick");
+    upsertLibraryEntry(db, solo, { priority: "high" });
+    const rows = await nextUpWidget(db, null);
+    expect(view(rows)).toEqual([["Solo Pick", "high"], ["A2", "default"]]);
+    expect(rows[0]).toMatchObject({ seriesId: null, seriesName: null, priority: "high", read: 0, total: 0 });
+  });
+
+  test("a High book that is its series' next book appears once, in high", async () => {
+    const db = createTestDb();
+    setSeriesFollowStatus(db, seedSeries(db, "Alpha", ["A1", "A2"], 1), "active");
+    upsertLibraryEntry(db, workOf(db, "A2"), { status: "want_to_read", priority: "high" });
+    expect(view(await nextUpWidget(db, null))).toEqual([["A2", "high"]]);
+  });
+
+  test("a High book that is already read does not appear", async () => {
+    const db = createTestDb();
+    const done = standalone(db, "Finished Pick", "read");
+    upsertLibraryEntry(db, done, { priority: "high" });
+    expect(await nextUpWidget(db, null)).toEqual([]);
+  });
+
+  test("a Low series next-book moves after the default rows", async () => {
+    const db = createTestDb();
+    const a = seedSeries(db, "Alpha", ["A1", "A2"], 1);
+    const b = seedSeries(db, "Beta", ["B1", "B2"], 1);
+    setSeriesFollowStatus(db, a, "active");
+    setSeriesFollowStatus(db, b, "active");
+    const before = view(await nextUpWidget(db, null)).map(([t]) => t);
+    const first = before[0] === "A2" ? "A2" : "B2";
+    upsertLibraryEntry(db, workOf(db, first), { status: "want_to_read", priority: "low" });
+    const after = view(await nextUpWidget(db, null));
+    expect(after[after.length - 1]).toEqual([first, "low"]);
+  });
+
+  test("a snoozed next-book hides its series row; later volumes are not shown", async () => {
+    const db = createTestDb();
+    setSeriesFollowStatus(db, seedSeries(db, "Alpha", ["A1", "A2", "A3"], 1), "active");
+    upsertLibraryEntry(db, workOf(db, "A2"), { status: "want_to_read", priority: "snoozed" });
+    expect(await nextUpWidget(db, null)).toEqual([]);
+  });
+
+  test("a just-released standalone book sits after High and before default", async () => {
+    const db = createTestDb();
+    setSeriesFollowStatus(db, seedSeries(db, "Alpha", ["A1", "A2"], 1), "active");
+    const fresh = standalone(db, "Fresh Release");
+    db.update(work).set({ publishedNoticeAt: new Date().toISOString() }).where(eq(work.id, fresh)).run();
+    const pick = standalone(db, "Chosen One");
+    upsertLibraryEntry(db, pick, { priority: "high" });
+    expect(view(await nextUpWidget(db, null))).toEqual([["Chosen One", "high"], ["Fresh Release", "new"], ["A2", "default"]]);
+  });
+
+  test("a just-released series book that isn't the series' next book does not move up", async () => {
+    const db = createTestDb();
+    setSeriesFollowStatus(db, seedSeries(db, "Alpha", ["A1", "A2", "A3"], 1), "active");
+    const a3 = workOf(db, "A3");
+    upsertLibraryEntry(db, a3, { status: "want_to_read" });
+    db.update(work).set({ publishedNoticeAt: new Date().toISOString() }).where(eq(work.id, a3)).run();
+    expect(view(await nextUpWidget(db, null))).toEqual([["A2", "default"]]);
+  });
+
+  test("a just-released series next-book moves to band new", async () => {
+    const db = createTestDb();
+    setSeriesFollowStatus(db, seedSeries(db, "Alpha", ["A1", "A2"], 1), "active");
+    const a2 = workOf(db, "A2");
+    upsertLibraryEntry(db, a2, { status: "want_to_read" });
+    db.update(work).set({ publishedNoticeAt: new Date().toISOString() }).where(eq(work.id, a2)).run();
+    expect(view(await nextUpWidget(db, null))).toEqual([["A2", "new"]]);
+  });
 });

@@ -48,7 +48,7 @@ function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
           ) : row.bookId ? (
             <save.Form method="post" action="/?index">
               <input type="hidden" name="intent" value="want_series_member" />
-              <input type="hidden" name="seriesId" value={row.seriesId} />
+              <input type="hidden" name="seriesId" value={row.seriesId ?? ""} />
               <input type="hidden" name="bookId" value={row.bookId} />
               <Button type="submit" variant="secondary" size="sm">Add to want to read</Button>
             </save.Form>

@@ -128,7 +128,7 @@ test("want_series_member without a Hardcover source is a 400 with a message", as
   }
 });
 
-test("upNext shows 5 rows and counts them all", async () => {
+test("upNext returns every row (Show all reveals past 5 in place) and counts them all", async () => {
   const db = getDb();
   const { series } = await import("../app/db/schema");
   const { ingestCandidate, upsertLibraryEntry } = await import("../app/lib/catalog.server");
@@ -142,6 +142,6 @@ test("upNext shows 5 rows and counts them all", async () => {
     setSeriesFollowStatus(db, db.select().from(series).all().find((s) => s.name === name)!.id, "active");
   }
   const { upNext } = await load("http://x/");
-  expect(upNext.rows).toHaveLength(5);
   expect(upNext.total).toBe(before + 7);
+  expect(upNext.rows).toHaveLength(upNext.total);
 });

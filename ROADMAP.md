@@ -56,6 +56,8 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
 - **(Possible) Fill collection contents from Open Library.** Pre-tick a collection's checklist from an Open Library `table_of_contents` when one exists, for review — worth it once the library has more story collections. Parked from 2b slice 1b.
 
+- **Add a book by hand when no source has it.** Black Science Vol. 5 (*True Atonement*) is in neither Open Library nor Hardcover, so Add can't find it; a title/author/number form would cover it.
+
 ### Bugs and tech debt
 
 - **Bump cmdk's Radix dependencies after 2026-12-21.** Slice 6 installed them with `--before=2026-11-28` (dialog 1.3.1) under the two-week rule. 1.3.2 fixes overlay taps not closing a dialog on iOS Safari and a first-frame unclickable dialog. Once the 1.3.4 line is two weeks old, update and rerun the e2e suite. Decided with the user 2026-12-12.
@@ -77,6 +79,10 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - 14 works have no creator row at all (Hellboy, Transmetropolitan, the Lord of the Rings films), which is why the series picker still matches on title as well as author. The tool to fix them exists on the work page; using it is a separate pass.
   - Six same-title groups (`Runaways` ×4, `Adventure time` ×4, and four pairs) are SJPL-truncated titles, not duplicates; they need title edits.
   - **Transmetropolitan** is matched to Hardcover's "(Brazil)" series and needs a manual re-link (paste the right `hardcover.app/series/…` URL on its page).
+
+- **Unpublished: a Hardcover year with no date publishes at once.** When Hardcover gives a release year (no date) of this year or earlier, `checkUnpublished` takes the due path and publishes the book immediately (PR #105 review).
+- **Unpublished: re-flagging keeps the Newly published notice.** Marking a published book Unpublished again leaves `published_notice_at` set, so it shows in both Newly published and Waiting until Seen (PR #105 review).
+- **The release run's catch around `checkUnpublished` hides real database errors.** It should log them (PR #105 review).
 
 ### Known limits and deliberate choices
 
@@ -105,6 +111,8 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-18 — **Reading priority:** each library book has a priority (High, Low, Snoozed, or none) set on its page, from an Up next row's menu, or filtered in the Library; Up next orders High, then just-released books, then the usual series order, then Low, leaves Snoozed out, can show books with no series, and reveals past 5 with Show all. Spec `docs/superpowers/specs/2026-12-18-reading-priority-design.md`.
+- 2026-12-18 — **Unpublished books:** a book can be marked Unpublished (or gets it from a future year); it leaves Tidy's No year list, waits under "Waiting to be published", and returns under "Newly published" when Hardcover shows a past release date or its own year arrives (PR #105, #106). Spec `docs/superpowers/specs/2026-12-17-unpublished-books-design.md`.
 - 2026-12-16 — **Series book kinds:** each book's place in a series can be marked Main series, Side story, Short story or novella, or Other book in this world, from the series page or Tidy up; the series page groups by kind, and Tidy up's "Possible duplicates" gets a "Not a duplicate" button. Spec: `docs/superpowers/specs/2026-12-16-series-book-kinds-design.md`.
 - 2026-12-13 — **Data gaps by media type:** only books count as missing creators, in Tidy up and on the book page; the no-year list is titled "No year" and tags movies and shows. Spec: `docs/superpowers/specs/2026-12-13-media-type-gaps-design.md`.
 - 2026-12-13 — **Tech-debt batch:** the book page's creator, series and merge searches (and picking a merge result) keep the scroll position; a failed ⌘K search says "Search failed. Try again." instead of breaking; the Docker image ships the `sqlite3` CLI so the README's backup command works, checked in CI.

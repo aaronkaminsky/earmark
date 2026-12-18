@@ -90,7 +90,7 @@ test("Recently changed rating and note rows have no badge", async () => {
 
 const next = (seriesId: number, over: Record<string, unknown> = {}) => ({
   seriesId, seriesName: `Saga ${seriesId}`, title: `Next ${seriesId}`, workId: null, kind: "main", groupName: null,
-  bookId: null, status: null, read: 1, total: 3, coverUrl: null, newCount: 0, ...over,
+  bookId: null, status: null, read: 1, total: 3, coverUrl: null, newCount: 0, band: "default", priority: null, ...over,
 });
 const upNext = (rows: ReturnType<typeof next>[], total = rows.length) => ({ upNext: { rows, total } });
 /** One Up next row's markup, from its series link up to the next row. */
@@ -149,12 +149,40 @@ test("progress bar and new badge", async () => {
   expect(rowOf(html, 2)).not.toContain(" new<");
 });
 
-test("See all N appears only past 5", async () => {
-  const five = [1, 2, 3, 4, 5].map((i) => next(i));
-  expect(sectionOf(await render(upNext(five, 7)), "Up next")).toMatch(/href="\/series\?follow=next"[^>]*>See all 7/);
-  const html = sectionOf(await render(upNext(five, 5)), "Up next");
-  expect(html).toContain('href="/series/5"');
-  expect(html).not.toContain("See all");
+test("Up next shows 5 rows, and Show all N reveals the rest in place", async () => {
+  const seven = [1, 2, 3, 4, 5, 6, 7].map((i) => next(i));
+  const html = sectionOf(await render(upNext(seven)), "Up next");
+  const more = html.slice(html.indexOf("<details"));
+  expect(more).toMatch(/<summary[^>]*>Show all 7<\/summary>/);
+  expect(more).toContain('href="/series/6"');
+  expect(html.slice(0, html.indexOf("<details"))).toContain('href="/series/5"');
+  expect(html.slice(0, html.indexOf("<details"))).not.toContain('href="/series/6"');
+  expect(html).not.toContain("/series?follow=next");
+  const five = sectionOf(await render(upNext(seven.slice(0, 5))), "Up next");
+  expect(five).not.toContain("Show all");
+});
+
+test("a row with a library book has a Priority menu offering High, Low, Snooze and Clear", async () => {
+  const row = rowOf(await render(upNext([next(1, { workId: 5, priority: "high", band: "high" })])), 1);
+  expect(row).toContain('aria-label="Priority for Next 1"');
+  for (const [value, label] of [["high", "High"], ["low", "Low"], ["snoozed", "Snooze"], ["", "Clear"]]) {
+    const button = row.match(new RegExp(`<button[^>]*value="${value}"[^>]*>${label}</button>`))?.[0] ?? "";
+    expect(button, label).toContain('name="priority"');
+  }
+  expect(row).toMatch(/<form[^>]*action="\/works\/5"[^>]*>\s*<input type="hidden" name="intent" value="set_priority"/);
+});
+
+test("a High row says High and a just-released row says New", async () => {
+  const html = await render(upNext([next(1, { workId: 5, band: "high", priority: "high" }), next(2, { workId: 6, band: "new" })]));
+  expect(rowOf(html, 1)).toMatch(/>High</);
+  expect(rowOf(html, 2)).toMatch(/>New</);
+});
+
+test("a row outside a followed series shows no series link or progress", async () => {
+  const html = sectionOf(await render(upNext([next(0, { seriesId: null, seriesName: null, title: "Solo Pick", workId: 9, read: 0, total: 0, band: "high", priority: "high" })])), "Up next");
+  expect(html).toContain("Solo Pick");
+  expect(html).not.toContain('href="/series/');
+  expect(html).not.toContain("of 0 read");
 });
 
 test("with no followed series next, Up next says so", async () => {

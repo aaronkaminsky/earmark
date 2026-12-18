@@ -52,4 +52,8 @@ export interface SeriesSource {
    *  that a source which only lists members still satisfies the interface. */
   listGrouping?(seriesId: string, opts?: ListOpts): Promise<SeriesGrouping | null | undefined>;
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
+  /** Release dates for books by the source's own ids; ids it does not know are absent. Optional, like listGrouping. */
+  booksById?(ids: string[], opts?: CacheOpts): Promise<Map<string, BookRelease>>;
 }
+
+export type BookRelease = { releaseDate: string | null; releaseYear: number | null };

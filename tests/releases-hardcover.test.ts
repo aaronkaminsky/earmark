@@ -341,3 +341,28 @@ test("a put-back few-readers member is offered by the release check", async () =
   expect(await run(true)).toEqual(["Canon Early Story", "Canon Two"]);
   expect(await run(false)).toEqual(["Canon Two"]);
 });
+
+test("a release check run publishes an Unpublished book whose Hardcover date has passed", async () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "Out Now", unpublished: true }).returning().all();
+  db.insert(externalId).values({ entityType: "work", entityId: w.id, provider: "hardcover", value: "555" }).run();
+  const { s } = source([]);
+  s.booksById = async () => new Map([["555", { releaseDate: "2020-01-02", releaseYear: 2020 }]]);
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  const [after] = db.select().from(work).where(eq(work.id, w.id)).all();
+  expect(after).toMatchObject({ unpublished: false, firstPublicationYear: 2020 });
+  expect(after.publishedNoticeAt).not.toBeNull();
+  const runs = db.$client.prepare("SELECT status FROM job_run WHERE type = 'release_check'").all();
+  expect(runs).toEqual([{ status: "done" }]);
+});
+
+test("a release check run still finishes when the Unpublished check throws", async () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "Still Waiting", unpublished: true }).returning().all();
+  db.insert(externalId).values({ entityType: "work", entityId: w.id, provider: "hardcover", value: "556" }).run();
+  const { s } = source([]);
+  s.booksById = async () => { throw new Error("Hardcover down"); };
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(db.select().from(work).where(eq(work.id, w.id)).all()[0].unpublished).toBe(true);
+  expect(db.$client.prepare("SELECT status FROM job_run WHERE type = 'release_check'").all()).toEqual([{ status: "done" }]);
+});

@@ -504,7 +504,7 @@ export default function WorkPage() {
             />
           </label>
           <label className="flex items-center gap-2 pb-2 text-sm">
-            <input type="checkbox" name="unpublished" defaultChecked={w.unpublished} className="h-4 w-4 accent-orange-600" />
+            <input type="checkbox" name="unpublished" defaultChecked={unpublished} className="h-4 w-4 accent-orange-600" />
             Unpublished
           </label>
           <Button type="submit">Save</Button>

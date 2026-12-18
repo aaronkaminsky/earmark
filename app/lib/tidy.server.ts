@@ -5,6 +5,7 @@ import { CREATOR_MEDIA_TYPES } from "./media";
 import { findDuplicateWorkGroups } from "./catalog.server";
 import { suggestedFollows } from "./follows.server";
 import { newReleaseCount } from "./releases.server";
+import { thisYear } from "./unpublished.server";
 
 export const GAP_KINDS = ["series_position", "no_creators", "no_year"] as const;
 export type GapKind = (typeof GAP_KINDS)[number];
@@ -52,9 +53,9 @@ export function listDataGaps(db: Db): DataGaps {
   ).all() as DataGaps["newlyPublished"];
   const waiting = db.$client.prepare(
     `SELECT w.id workId, w.title title, w.first_publication_year year FROM work w
-     WHERE w.unpublished = 1
+     WHERE w.unpublished = 1 OR w.first_publication_year > ?
      ORDER BY w.title COLLATE NOCASE`,
-  ).all() as DataGaps["waiting"];
+  ).all(thisYear()) as DataGaps["waiting"];
   return { seriesPosition, noCreators, noYear, newlyPublished, waiting };
 }
 

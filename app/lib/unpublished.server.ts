@@ -25,6 +25,9 @@ export function unpublishedOnSave(checked: boolean, year: number | null, now = n
  * nothing it would have answered; the due path still runs.
  */
 export async function checkUnpublished(db: Db, source: SeriesSource | null, now = new Date()): Promise<{ published: number; dated: number }> {
+  // Any writer (Add, import, a release) can store a future year without the flag; flag those first, so the rest of
+  // this check, and the day their year arrives, sees them.
+  db.$client.prepare("UPDATE work SET unpublished = 1 WHERE unpublished = 0 AND first_publication_year > ?").run(thisYear(now));
   const rows = db.$client.prepare(
     `SELECT w.id id, w.first_publication_year year,
        (SELECT e.value FROM external_id e WHERE e.entity_type = 'work' AND e.entity_id = w.id AND e.provider = 'hardcover' LIMIT 1) hardcoverId

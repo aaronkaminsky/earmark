@@ -360,3 +360,8 @@ test("the page shows Newly published with a Seen button and Waiting to be publis
   expect(html).toContain("expected 2027");
   expect(html).toContain("Undated Future");
 });
+
+test("a book with a future year but no flag still shows as waiting", async () => {
+  const w = addWork("Announced Book", { year: 2999 });
+  expect(listDataGaps(getDb()).waiting).toContainEqual({ workId: w, title: "Announced Book", year: 2999 });
+});

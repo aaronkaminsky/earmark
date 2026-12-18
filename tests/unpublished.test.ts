@@ -109,3 +109,10 @@ test("already published works are never touched", async () => {
   await checkUnpublished(db, stub({ "1": { releaseDate: "2026-11-03", releaseYear: 2026 } }), now);
   expect(state(db, id)).toEqual({ year: 2020, unpublished: false, noticed: false });
 });
+
+test("a book given a future year without the flag (e.g. added from a release) is flagged by the next check", async () => {
+  const db = createTestDb();
+  const id = book(db, { year: 2027, unpublished: false });
+  await checkUnpublished(db, stub({}), now);
+  expect(state(db, id)).toEqual({ year: 2027, unpublished: true, noticed: false });
+});

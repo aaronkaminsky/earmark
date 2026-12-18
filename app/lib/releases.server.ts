@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { checkUnpublished } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
@@ -310,6 +311,8 @@ export async function runReleaseCheck(
       next = pending();
       progress(next.length);
     }
+    // Books waiting to be published ride along on every run; this step never fails the run.
+    try { await checkUnpublished(db, opts.seriesSource ?? null); } catch { /* checkUnpublished already fails soft */ }
   } catch (e) {
     db.update(jobRun).set({ status: "failed", summary: String(e), finishedAt: new Date().toISOString() })
       .where(eq(jobRun.id, run.id)).run();

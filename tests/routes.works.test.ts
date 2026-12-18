@@ -857,3 +857,35 @@ test("set_series_membership rejects bad kind, position and series with 400, and 
   expect((await bad({ seriesId: "abc", position: "1", kind: "main" })).status).toBe(400);
   expect((await bad({ seriesId: "999999", position: "1", kind: "main" })).status).toBe(404);
 });
+
+async function saveDetails(year: string, unpublished: boolean) {
+  const workId = await makeWork();
+  const { action } = await import("../app/routes/_app.works.$id");
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const form = new FormData();
+  form.set("intent", "edit_work");
+  form.set("title", "Some Title");
+  form.set("mediaType", "book");
+  form.set("firstPublicationYear", year);
+  if (unpublished) form.set("unpublished", "on");
+  await (action as any)({
+    request: await authedRequest(`http://x/works/${workId}`, { method: "POST", body: form }),
+    params: { id: String(workId) },
+  });
+  const [row] = getDb().select().from(work).where(eq(work.id, workId)).all();
+  return { unpublished: row.unpublished, year: row.firstPublicationYear };
+}
+
+test("edit_work with Unpublished ticked and no year stores unpublished with no year", async () => {
+  expect(await saveDetails("", true)).toEqual({ unpublished: true, year: null });
+});
+
+test("edit_work with a future year stores unpublished even when the box is unticked", async () => {
+  expect(await saveDetails("2999", false)).toEqual({ unpublished: true, year: 2999 });
+});
+
+test("edit_work with a past year and the box unticked stores not unpublished", async () => {
+  expect(await saveDetails("2001", false)).toEqual({ unpublished: false, year: 2001 });
+});

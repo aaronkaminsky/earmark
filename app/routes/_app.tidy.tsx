@@ -17,7 +17,7 @@ import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
-import { GAP_KINDS, type GapKind, ignoreGap, listDataGaps } from "../lib/tidy.server";
+import { GAP_KINDS, type GapKind, ignoreGap, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -49,6 +49,13 @@ export async function action({ request }: Route.ActionArgs) {
     if (workId === null) throw new Response("bad work", { status: 400 });
     if (kind === "series_position" && seriesId === null) throw new Response("bad series", { status: 400 });
     ignoreGap(db, kind as GapKind, workId, kind === "series_position" ? seriesId! : undefined);
+    return redirect("/tidy");
+  }
+
+  if (form.get("intent") === "published_seen") {
+    const workId = positiveInt(form.get("workId"));
+    if (workId === null) throw new Response("bad work", { status: 400 });
+    markPublishedSeen(db, workId);
     return redirect("/tidy");
   }
 
@@ -113,11 +120,11 @@ function IgnoreForm({ kind, workId, seriesId }: { kind: GapKind; workId: number;
   );
 }
 
-function GapList({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+function GapList({ title, count, tone = "accent", children }: { title: string; count: number; tone?: "accent" | "neutral"; children: ReactNode }) {
   return (
     <details className="rounded-lg border border-gray-100 px-3 py-2 dark:border-gray-800">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-200">
-        {title} <Badge tone="accent">{count}</Badge>
+        {title} <Badge tone={tone}>{count}</Badge>
       </summary>
       <div className="mt-2">{count === 0 ? <Nothing /> : children}</div>
     </details>
@@ -127,7 +134,7 @@ function GapList({ title, count, children }: { title: string; count: number; chi
 export default function Tidy() {
   const { duplicates, releases, checkState, suggestions, gaps } = useLoaderData<typeof loader>();
   const releaseCount = releases.groups.reduce((n, g) => n + g.rows.length, 0);
-  const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length;
+  const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length;
   return (
     <div>
       <PageHeader title="Tidy up" />
@@ -239,6 +246,23 @@ export default function Tidy() {
               ))}
             </ul>
           </GapList>
+          <GapList title="Newly published" count={gaps.newlyPublished.length}>
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.newlyPublished.map((g) => (
+                <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    {g.year != null ? <span className="text-gray-500 dark:text-gray-400">{g.year}</span> : null}
+                  </span>
+                  <Form method="post" preventScrollReset>
+                    <input type="hidden" name="intent" value="published_seen" />
+                    <input type="hidden" name="workId" value={g.workId} />
+                    <Button type="submit" variant="secondary" size="sm" aria-label={`Seen ${g.title}`}>Seen</Button>
+                  </Form>
+                </li>
+              ))}
+            </ul>
+          </GapList>
           <GapList title="No year" count={gaps.noYear.length}>
             <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
               {gaps.noYear.map((g) => (
@@ -250,6 +274,16 @@ export default function Tidy() {
                     ) : null}
                   </span>
                   <IgnoreForm kind="no_year" workId={g.workId} />
+                </li>
+              ))}
+            </ul>
+          </GapList>
+          <GapList title="Waiting to be published" count={gaps.waiting.length} tone="neutral">
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.waiting.map((g) => (
+                <li key={g.workId} className="flex flex-wrap items-center gap-2 py-2">
+                  <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                  {g.year != null ? <span className="text-gray-500 dark:text-gray-400">expected {g.year}</span> : null}
                 </li>
               ))}
             </ul>

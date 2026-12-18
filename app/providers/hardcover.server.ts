@@ -3,7 +3,7 @@ import { hardcoverApiToken } from "../lib/config.server";
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
 import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
-import type { CacheOpts, IsbnBook, ListOpts, SeriesMatch, SeriesSource } from "./types";
+import type { BookRelease, CacheOpts, IsbnBook, ListOpts, SeriesMatch, SeriesSource } from "./types";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
 const PROVIDER = "hardcover";
@@ -20,6 +20,7 @@ export function hardcoverAuthRejected(): boolean {
 
 const BOOK_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w, limit: 1) {
   book { id book_series { series { id name slug } } } } }`;
+const BOOKS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { id release_date release_year } }`;
 const SERIES_MEMBERS = `query ($id: Int!) { series_by_pk(id: $id) { id book_series {
   position book { id title release_year release_date compilation users_count image { url }
     contributions { contribution author { name } }
@@ -121,6 +122,17 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
     },
 
     listGrouping,
+
+    async booksById(ids, opts: CacheOpts = {}) {
+      const out = new Map<string, BookRelease>();
+      const numeric = ids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+      if (!numeric.length) return out;
+      // Release dates firm up over time, so a day, like the series lists.
+      const data = await request<{ books: { id: number; release_date: string | null; release_year: number | null }[] }>(
+        db, BOOKS_BY_ID, { ids: numeric }, DAY_S, !!opts.cacheOnly);
+      for (const b of data?.books ?? []) out.set(String(b.id), { releaseDate: b.release_date, releaseYear: b.release_year });
+      return out;
+    },
 
     async listMembers(seriesId, opts = {}) {
       const grouping = await listGrouping(seriesId, opts);

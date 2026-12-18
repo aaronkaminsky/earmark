@@ -143,3 +143,16 @@ test("adding a book you already have never changes its status", async () => {
   const [entry] = getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
   expect(entry.status).toBe("read");
 });
+
+test("search results keep every distinct book with the same title, and drop the same book from a second source", async () => {
+  const { distinctCandidates } = await import("../app/routes/_app.add");
+  const c = (provider: string, externalId: string, year: number) =>
+    ({ provider, externalId, title: "Black Science", authors: ["Rick Remender"], firstPublicationYear: year, isbns: [] });
+  const out = distinctCandidates([
+    [c("openlibrary", "/works/OL20022878W", 2015), c("openlibrary", "/works/OL20034049W", 2016), c("openlibrary", "/works/OL21339971W", 2016)],
+    [c("googlebooks", "GB-1", 2015), c("openlibrary", "/works/OL20034049W", 2016)],
+  ]);
+  expect(out.map((x) => `${x.provider}:${x.externalId}`)).toEqual([
+    "openlibrary:/works/OL20022878W", "openlibrary:/works/OL20034049W", "openlibrary:/works/OL21339971W",
+  ]);
+});

@@ -7,10 +7,13 @@ import type { LibraryStatus } from "./import.server";
 import { loadComparison } from "./series-compare.server";
 import { groupLabel, standingMember, standingRef, standingRows, standingStatus } from "./series-standing";
 import type { SeriesKind } from "./series-kinds";
+import type { Priority } from "./priority";
+import { recentReleases } from "./recent-release.server";
 import { seriesProgress } from "./series.server";
 
 export type NextUpRow = {
-  seriesId: number; seriesName: string; title: string; workId: number | null;
+  /** Null for a book shown on its own: no series, or one you don't follow. */
+  seriesId: number | null; seriesName: string | null; title: string; workId: number | null;
   kind: "main" | "also"; groupName: string | null;
   /** The Hardcover book id of the next book; null when the row comes from library progress. */
   bookId: string | null;
@@ -20,7 +23,13 @@ export type NextUpRow = {
   read: number; total: number;
   /** The next work's cover; null for a book only Hardcover lists. */
   coverUrl: string | null;
+  /** Why it sits where it does: the user's High, just released, the default order, or the user's Low. */
+  band: Band;
+  priority: Priority | null;
 };
+
+type Band = "high" | "new" | "default" | "low";
+const BAND_ORDER: Record<Band, number> = { high: 0, new: 1, default: 2, low: 3 };
 
 const DONE = new Set(["read", "abandoned", "excluded"]);
 
@@ -33,7 +42,7 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
   const active = db.select().from(follow)
     .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
   // sourceCover: the series source's cover, shown only for a next book with no library work.
-  const rows: (Omit<NextUpRow, "coverUrl"> & { sortKey: string; sourceCover: string | null })[] = [];
+  const rows: (Omit<NextUpRow, "coverUrl" | "band" | "priority"> & { sortKey: string; sourceCover: string | null })[] = [];
   for (const f of active) {
     const p = seriesProgress(db, f.targetId);
     const last = p.works.find((w) => w.workId === p.lastReadWorkId);
@@ -79,13 +88,71 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
       });
     }
   }
-  const rank = (r: Omit<NextUpRow, "coverUrl">) => (r.kind === "main" ? 0 : 1);
-  rows.sort((a, b) => rank(a) - rank(b)
-    || (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : a.seriesName.localeCompare(b.seriesName)));
-  return rows.slice(0, limit).map(({ sortKey: _sk, sourceCover, ...r }) => ({
+  return prioritize(db, rows, active.map((f) => f.targetId)).slice(0, limit).map(({ sortKey: _sk, sourceCover, ...r }) => ({
     ...r,
     coverUrl: r.workId == null ? sourceCover : displayCover(db, r.workId),
   }));
+}
+
+type BuiltRow = Omit<NextUpRow, "coverUrl" | "band" | "priority"> & { sortKey: string; sourceCover: string | null };
+
+/**
+ * Reshapes the followed-series rows by reading priority: High books first (added even when they aren't a series' next
+ * book), then just-released ones, then the default order, then Low. Snoozed books and their series' rows are dropped.
+ */
+function prioritize(db: Db, built: BuiltRow[], followedSeries: number[]): (BuiltRow & { band: Band; priority: Priority | null })[] {
+  const entries = new Map((db.$client.prepare(
+    "SELECT work_id workId, priority, status, priority_set_at prioritySetAt FROM library_entry",
+  ).all() as { workId: number; priority: Priority | null; status: string; prioritySetAt: string | null }[]).map((e) => [e.workId, e]));
+  const priorityOf = (workId: number | null) => (workId == null ? null : entries.get(workId)?.priority ?? null);
+  const rows = built.filter((r) => priorityOf(r.workId) !== "snoozed");
+  const present = new Set(rows.map((r) => r.workId).filter((x): x is number => x != null));
+  const followed = new Set(followedSeries);
+
+  const extra = (workId: number, title: string): BuiltRow => {
+    const sid = (db.$client.prepare("SELECT series_id s FROM series_work WHERE work_id = ? ORDER BY series_id").all(workId) as { s: number }[])
+      .map((x) => x.s).find((s) => followed.has(s)) ?? null;
+    const p = sid == null ? null : seriesProgress(db, sid);
+    const main = p?.works.filter((w) => w.kind == null || w.kind === "main") ?? [];
+    return {
+      seriesId: sid, seriesName: p?.seriesName ?? null, title, workId, kind: "main", groupName: null, bookId: null,
+      status: entries.get(workId)?.status ?? null, read: main.filter((w) => w.status != null && DONE.has(w.status)).length,
+      total: main.length, sortKey: "", sourceCover: null,
+    };
+  };
+  const titled = (ids: number[]) => (ids.length ? db.$client.prepare(
+    "SELECT id, title FROM work WHERE id IN (SELECT value FROM json_each(?))",
+  ).all(JSON.stringify(ids)) as { id: number; title: string }[] : []);
+
+  const high = [...entries.values()].filter((e) => e.priority === "high" && !DONE.has(e.status) && !present.has(e.workId));
+  for (const w of titled(high.map((e) => e.workId))) { rows.push(extra(w.id, w.title)); present.add(w.id); }
+
+  const standalone = (db.$client.prepare(
+    `SELECT le.work_id id FROM library_entry le
+     WHERE le.status = 'want_to_read' AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.work_id = le.work_id)`,
+  ).all() as { id: number }[]).map((r) => r.id);
+  const recent = recentReleases(db, [...present, ...standalone]);
+  for (const w of titled(standalone.filter((id) => recent.has(id) && !present.has(id) && priorityOf(id) !== "snoozed"))) {
+    rows.push(extra(w.id, w.title)); present.add(w.id);
+  }
+
+  const bandOf = (r: BuiltRow): Band => {
+    const p = priorityOf(r.workId);
+    if (p === "high") return "high";
+    if (p === "low") return "low";
+    return r.workId != null && recent.has(r.workId) ? "new" : "default";
+  };
+  const rank = (r: BuiltRow) => (r.kind === "main" ? 0 : 1);
+  const byDefault = (a: BuiltRow, b: BuiltRow) => rank(a) - rank(b)
+    || (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : (a.seriesName ?? a.title).localeCompare(b.seriesName ?? b.title));
+  const within = (band: Band, a: BuiltRow, b: BuiltRow) => {
+    if (band === "high") return (entries.get(b.workId!)?.prioritySetAt ?? "").localeCompare(entries.get(a.workId!)?.prioritySetAt ?? "");
+    if (band === "new") return recent.get(b.workId!)!.localeCompare(recent.get(a.workId!)!);
+    return byDefault(a, b);
+  };
+  return rows
+    .map((r) => ({ ...r, band: bandOf(r), priority: priorityOf(r.workId) }))
+    .sort((a, b) => BAND_ORDER[a.band] - BAND_ORDER[b.band] || within(a.band, a, b));
 }
 
 export type ReadingRow = {

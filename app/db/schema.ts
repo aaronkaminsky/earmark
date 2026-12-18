@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { PRIORITIES } from "../lib/priority";
 import { SERIES_KINDS } from "../lib/series-kinds";
 import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
@@ -138,6 +139,10 @@ export const libraryEntry = sqliteTable("library_entry", {
   rating: integer("rating"),
   notes: text("notes"),
   statusOverridden: integer("status_overridden", { mode: "boolean" }).notNull().default(false),
+  /** Placement on Now's Up next; null is the default. See app/lib/priority.ts. */
+  priority: text("priority", { enum: PRIORITIES }),
+  /** When the priority was last set (ISO). Orders High books; unlike updated_at, a rating or note edit leaves it alone. */
+  prioritySetAt: text("priority_set_at"),
   ...timestamps,
 });
 

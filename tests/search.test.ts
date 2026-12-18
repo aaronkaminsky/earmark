@@ -131,3 +131,12 @@ test("library search matches names only, never the entity_type column", () => {
   expect(searchLibrary(db, { q: "creator" }).map((r) => r.title)).toEqual(["Creator Y"]);
   expect(() => searchLibrary(db, { q: '"' })).not.toThrow();
 });
+
+test("the priority filter returns only books with that priority; none means no priority", () => {
+  const db = createTestDb();
+  const { a, b } = seed(db);
+  upsertLibraryEntry(db, a.workId, { priority: "snoozed" });
+  expect(searchLibrary(db, { priority: "snoozed" }).map((r) => r.workId)).toEqual([a.workId]);
+  expect(searchLibrary(db, { priority: "none" }).map((r) => r.workId)).toEqual([b.workId]);
+  expect(searchLibrary(db, {}).find((r) => r.workId === a.workId)?.priority).toBe("snoozed");
+});

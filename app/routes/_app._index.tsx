@@ -21,7 +21,7 @@ import { addSeriesMember, CompareError } from "../lib/series-compare.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 
 /** The library page's own query params. Any of them on `/` is an old library link. */
-export const LIBRARY_QUERY_PARAMS = ["q", "status", "type", "sort", "dir", "removed"] as const;
+export const LIBRARY_QUERY_PARAMS = ["q", "status", "type", "priority", "sort", "dir", "removed"] as const;
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -33,7 +33,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const all = await nextUpWidget(db, source, Infinity);
   const newCounts = newReleasesBySeries(db);
   return {
-    upNext: { rows: all.slice(0, 5).map((r) => ({ ...r, newCount: newCounts.get(r.seriesId) ?? 0 })), total: all.length },
+    upNext: { rows: all.map((r) => ({ ...r, newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length },
     backup: backupHealth(db),
     releaseCheck: releaseCheckState(db),
     reading: readingNow(db),
@@ -105,7 +105,7 @@ export default function Now() {
       </Section>
 
       <Section id="up-next" title="Up next">
-        <UpNextList rows={upNext.rows} total={upNext.total} borrowUrl={borrowUrl} />
+        <UpNextList rows={upNext.rows} borrowUrl={borrowUrl} />
       </Section>
 
       <Section title="Recently changed">

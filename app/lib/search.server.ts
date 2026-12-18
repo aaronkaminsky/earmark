@@ -1,10 +1,11 @@
+import type { Priority } from "./priority";
 import type { Db } from "../db/client.server";
 import { coverSql } from "./covers.server";
 
 export type LibraryRow = {
   workId: number; title: string; authors: string[]; seriesName: string | null;
   seriesId: number | null; mediaType: string; status: string; rating: number | null; updatedAt: string;
-  coverUrl: string | null;
+  coverUrl: string | null; priority: Priority | null;
 };
 
 type RawLibraryRow = Omit<LibraryRow, "authors"> & { authors: string; authorsSort: string | null };
@@ -16,7 +17,7 @@ function ftsQuery(q: string): string {
 
 export function searchLibrary(
   db: Db,
-  opts: { q?: string; status?: string; mediaType?: string; sort?: "title" | "author" | "series" | "updated"; dir?: "asc" | "desc" },
+  opts: { q?: string; status?: string; mediaType?: string; priority?: string; sort?: "title" | "author" | "series" | "updated"; dir?: "asc" | "desc" },
 ): LibraryRow[] {
   const params: unknown[] = [];
   let idFilter = "";
@@ -39,6 +40,10 @@ export function searchLibrary(
   if (opts.status) { statusFilter = "AND le.status = ?"; params.push(opts.status); }
   let typeFilter = "";
   if (opts.mediaType) { typeFilter = "AND w.media_type = ?"; params.push(opts.mediaType); }
+  // "none" finds books with no priority; any other value matches exactly.
+  let priorityFilter = "";
+  if (opts.priority === "none") priorityFilter = "AND le.priority IS NULL";
+  else if (opts.priority) { priorityFilter = "AND le.priority = ?"; params.push(opts.priority); }
 
   const sortCol = {
     title: "w.title COLLATE NOCASE",
@@ -49,7 +54,7 @@ export function searchLibrary(
   const dir = opts.dir === "asc" ? "ASC" : opts.dir === "desc" ? "DESC" : opts.sort ? "ASC" : "DESC";
 
   const rows = db.$client.prepare(
-    `SELECT w.id workId, w.title, w.media_type mediaType, le.status, le.rating, le.updated_at updatedAt,
+    `SELECT w.id workId, w.title, w.media_type mediaType, le.status, le.rating, le.priority, le.updated_at updatedAt,
             COALESCE(json_group_array(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '[]') authors,
             MIN(c.name) authorsSort,
             MIN(s.name) seriesName, MIN(s.id) seriesId,
@@ -60,7 +65,7 @@ export function searchLibrary(
      LEFT JOIN creator c ON c.id = wc.creator_id
      LEFT JOIN series_work sw ON sw.work_id = w.id
      LEFT JOIN series s ON s.id = sw.series_id
-     WHERE 1=1 ${idFilter} ${statusFilter} ${typeFilter}
+     WHERE 1=1 ${idFilter} ${statusFilter} ${typeFilter} ${priorityFilter}
      GROUP BY w.id
      ORDER BY ${sortCol} ${dir}`,
   ).all(...params) as RawLibraryRow[];

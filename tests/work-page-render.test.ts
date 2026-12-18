@@ -200,3 +200,38 @@ test("a side-story membership with no number is not a position gap", async () =>
   db.update(seriesWork).set({ kind: null }).run();
   expect(await render(id)).toContain("#? set position");
 });
+
+test("set_priority stores high, an empty value clears it, and an unknown value is a 400", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { libraryEntry } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const id = await makeWork();
+  await act(id, { intent: "set_status", status: "want_to_read" });
+  const priority = () => getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all()[0].priority;
+  await act(id, { intent: "set_priority", priority: "high" });
+  expect(priority()).toBe("high");
+  await act(id, { intent: "set_priority", priority: "" });
+  expect(priority()).toBeNull();
+  const bad = await act(id, { intent: "set_priority", priority: "urgent" });
+  expect(bad.init?.status ?? bad.status).toBe(400);
+});
+
+test("the book page offers Priority chips with the current one pressed", async () => {
+  const id = await makeWork();
+  await act(id, { intent: "set_status", status: "want_to_read" });
+  await act(id, { intent: "set_priority", priority: "snoozed" });
+  const html = await render(id);
+  const group = html.match(/<form[^>]*aria-label="Priority"[^>]*>[\s\S]*?<\/form>/)?.[0] ?? "";
+  expect([...group.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(["Normal", "High", "Low", "Snoozed"]);
+  expect(group).toMatch(/<button[^>]*value="snoozed"[^>]*aria-pressed="true"[^>]*>Snoozed<\/button>/);
+});
+
+test("set_priority on a book not in the library is a 400 and adds nothing", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { libraryEntry } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const id = await makeWork();
+  const res = await act(id, { intent: "set_priority", priority: "high" });
+  expect(res.init?.status ?? res.status).toBe(400);
+  expect(getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all()).toEqual([]);
+});

@@ -13,6 +13,7 @@ import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { searchLibrary } from "../lib/search.server";
+import { PRIORITIES, PRIORITY_LABEL } from "../lib/priority";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -26,6 +27,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     q: url.searchParams.get("q") ?? undefined,
     status: url.searchParams.get("status") ?? undefined,
     mediaType: url.searchParams.get("type") ?? undefined,
+    priority: url.searchParams.get("priority") ?? undefined,
     sort,
     dir,
   });
@@ -55,6 +57,11 @@ export default function Library() {
         <Select name="type" defaultValue={sp.get("type") ?? ""}>
           <option value="">any type</option>
           {["book", "movie", "tv", "podcast"].map((t) => <option key={t}>{t}</option>)}
+        </Select>
+        <Select name="priority" defaultValue={sp.get("priority") ?? ""} aria-label="Priority">
+          <option value="">any priority</option>
+          {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+          <option value="none">Normal</option>
         </Select>
         <Button type="submit">Search</Button>
       </Form>

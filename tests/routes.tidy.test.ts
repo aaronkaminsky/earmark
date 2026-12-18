@@ -365,3 +365,11 @@ test("a book with a future year but no flag still shows as waiting", async () =>
   const w = addWork("Announced Book", { year: 2999 });
   expect(listDataGaps(getDb()).waiting).toContainEqual({ workId: w, title: "Announced Book", year: 2999 });
 });
+
+test("Waiting to be published still shows when there are no data gaps at all", async () => {
+  const html = await render({
+    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [{ workId: 41, title: "Lone Future Book", year: 2027 }] },
+  });
+  expect(html).toContain("Waiting to be published");
+  expect(html).toContain("Lone Future Book");
+});

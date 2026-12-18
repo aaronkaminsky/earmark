@@ -405,3 +405,32 @@ test("mergeWorks flags the target when either work is flagged; deleteWork remove
   expect(read(g)).toBeUndefined();
   expect(read(a)).toBe(true);
 });
+
+/** Open Library titles several Baltimore volumes plain "Baltimore"; each is a separate Open Library work. */
+const baltimore = (id: string, isbn: string): WorkCandidate => ({
+  provider: "openlibrary", externalId: id, title: "Baltimore", authors: ["Mike Mignola"], firstPublicationYear: 2016, isbns: [isbn],
+});
+
+test("a same-titled book Open Library files as a different work is a new book, not a merge into the one you have", () => {
+  const db = createTestDb();
+  const vol3 = ingestCandidate(db, baltimore("/works/OL19980284W", "9781616551827"));
+  const vol7 = ingestCandidate(db, baltimore("/works/OL20051832W", "150670042X"));
+  expect(vol7.created).toBe(true);
+  expect(vol7.workId).not.toBe(vol3.workId);
+  const ids = db.select().from(externalId).where(eq(externalId.entityId, vol3.workId)).all().map((r) => r.value);
+  expect(ids).toEqual(["/works/OL19980284W"]);
+});
+
+test("a same-titled book still merges when the existing one has no id from that source", () => {
+  const db = createTestDb();
+  const imported = ingestCandidate(db, { ...baltimore("GB-1", "9781616551827"), provider: "googlebooks" });
+  const again = ingestCandidate(db, baltimore("/works/OL19980284W", "9780000000001"));
+  expect(again).toEqual({ workId: imported.workId, created: false });
+});
+
+test("Google Books ids name an edition, so a different one still merges by title", () => {
+  const db = createTestDb();
+  const first = ingestCandidate(db, { ...baltimore("GB-1", "9781616551827"), provider: "googlebooks" });
+  const second = ingestCandidate(db, { ...baltimore("GB-2", "9780000000001"), provider: "googlebooks" });
+  expect(second).toEqual({ workId: first.workId, created: false });
+});

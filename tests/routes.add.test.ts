@@ -124,3 +124,22 @@ test("action rejects an invalid status with 400", async () => {
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(400);
 });
+
+test("adding a book you already have never changes its status", async () => {
+  const { action } = await import("../app/routes/_app.add");
+  const { getDb } = await import("../app/db/client.server");
+  const { libraryEntry } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const add = async (status: string) => {
+    const form = new FormData();
+    form.set("intent", "add");
+    form.set("status", status);
+    form.set("candidate", JSON.stringify({ provider: "manual-test", externalId: "M-READ", title: "Already Read", authors: ["An Author"], isbns: [] }));
+    const res = await (action as any)({ request: await authedRequest("http://x/add", { method: "POST", body: form }) });
+    return Number(res.headers.get("Location").split("/").pop());
+  };
+  const workId = await add("read");
+  expect(await add("want_to_read")).toBe(workId);
+  const [entry] = getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  expect(entry.status).toBe("read");
+});

@@ -63,7 +63,7 @@ function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
             Borrow<ExternalLink className="h-3 w-3" aria-hidden="true" />
           </a>
           <SaveFeedback fetcher={save} />
-          {row.workId != null ? (
+          {row.workId != null && row.status != null ? (
             <span className="ml-auto">
               <RowMenu label={`Priority for ${row.title}`}>
                 <priority.Form method="post" action={`/works/${row.workId}`} className="flex flex-col items-stretch gap-1">

@@ -421,6 +421,24 @@ describe("reading priority", () => {
     expect(view(await nextUpWidget(db, null))).toEqual([["A2", "high"]]);
   });
 
+  test("High books are ordered by when High was set, not by later edits", async () => {
+    const db = createTestDb();
+    const first = standalone(db, "Set First");
+    const second = standalone(db, "Set Second");
+    db.update(libraryEntry).set({ priority: "high", prioritySetAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-18 09:00:00" })
+      .where(eq(libraryEntry.workId, first)).run();
+    db.update(libraryEntry).set({ priority: "high", prioritySetAt: "2026-12-02T10:00:00.000Z", updatedAt: "2026-12-02T10:00:00.000Z" })
+      .where(eq(libraryEntry.workId, second)).run();
+    expect(view(await nextUpWidget(db, null))).toEqual([["Set Second", "high"], ["Set First", "high"]]);
+  });
+
+  test("setting a priority records when it was set", () => {
+    const db = createTestDb();
+    const w = standalone(db, "Timed Pick");
+    upsertLibraryEntry(db, w, { priority: "low" });
+    expect(db.select().from(libraryEntry).where(eq(libraryEntry.workId, w)).all()[0].prioritySetAt).toEqual(expect.any(String));
+  });
+
   test("a High book that is already read does not appear", async () => {
     const db = createTestDb();
     const done = standalone(db, "Finished Pick", "read");

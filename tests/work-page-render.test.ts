@@ -225,3 +225,13 @@ test("the book page offers Priority chips with the current one pressed", async (
   expect([...group.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(["Normal", "High", "Low", "Snoozed"]);
   expect(group).toMatch(/<button[^>]*value="snoozed"[^>]*aria-pressed="true"[^>]*>Snoozed<\/button>/);
 });
+
+test("set_priority on a book not in the library is a 400 and adds nothing", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { libraryEntry } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const id = await makeWork();
+  const res = await act(id, { intent: "set_priority", priority: "high" });
+  expect(res.init?.status ?? res.status).toBe(400);
+  expect(getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all()).toEqual([]);
+});

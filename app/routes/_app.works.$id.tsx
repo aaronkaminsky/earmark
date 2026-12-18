@@ -232,6 +232,9 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (intent === "set_priority") {
     const raw = String(form.get("priority") ?? "");
     if (raw !== "" && !isPriority(raw)) return data({ error: "That isn't a priority." }, { status: 400 });
+    // Like rating and note: no entry means no status yet, and inserting one would default it to read.
+    const [entry] = getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
+    if (!entry) return data({ error: "Choose a status first." }, { status: 400 });
     upsertLibraryEntry(getDb(), id, { priority: raw === "" ? null : raw });
     return { ok: true as const };
   }

@@ -163,7 +163,7 @@ test("Up next shows 5 rows, and Show all N reveals the rest in place", async () 
 });
 
 test("a row with a library book has a Priority menu offering High, Low, Snooze and Clear", async () => {
-  const row = rowOf(await render(upNext([next(1, { workId: 5, priority: "high", band: "high" })])), 1);
+  const row = rowOf(await render(upNext([next(1, { workId: 5, status: "want_to_read", priority: "high", band: "high" })])), 1);
   expect(row).toContain('aria-label="Priority for Next 1"');
   for (const [value, label] of [["high", "High"], ["low", "Low"], ["snoozed", "Snooze"], ["", "Clear"]]) {
     const button = row.match(new RegExp(`<button[^>]*value="${value}"[^>]*>${label}</button>`))?.[0] ?? "";
@@ -189,4 +189,10 @@ test("with no followed series next, Up next says so", async () => {
   const html = sectionOf(await render(upNext([])), "Up next");
   expect(html).toContain("No followed series with something next.");
   expect(html).toContain('href="/series"');
+});
+
+test("a row whose book has no status yet offers no Priority menu", async () => {
+  const html = await render(upNext([next(1, { workId: 5, status: null }), next(2, { workId: 6, status: "want_to_read" })]));
+  expect(rowOf(html, 1)).not.toContain("Priority for");
+  expect(rowOf(html, 2)).toContain('aria-label="Priority for Next 2"');
 });

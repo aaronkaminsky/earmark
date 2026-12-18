@@ -124,11 +124,14 @@ export function upsertLibraryEntry(
     notes?: string | null;
     statusOverridden?: boolean;
     priority?: Priority | null;
+    prioritySetAt?: string;
   },
 ): { entryId: number; existed: boolean } {
   const [existing] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  const now = new Date().toISOString();
+  if (patch.priority !== undefined) patch = { ...patch, prioritySetAt: now };
   if (existing) {
-    db.update(libraryEntry).set({ ...patch, updatedAt: new Date().toISOString() })
+    db.update(libraryEntry).set({ ...patch, updatedAt: now })
       .where(eq(libraryEntry.id, existing.id)).run();
     return { entryId: existing.id, existed: true };
   }

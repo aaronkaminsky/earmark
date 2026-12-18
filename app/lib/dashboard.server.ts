@@ -102,8 +102,8 @@ type BuiltRow = Omit<NextUpRow, "coverUrl" | "band" | "priority"> & { sortKey: s
  */
 function prioritize(db: Db, built: BuiltRow[], followedSeries: number[]): (BuiltRow & { band: Band; priority: Priority | null })[] {
   const entries = new Map((db.$client.prepare(
-    "SELECT work_id workId, priority, status, updated_at updatedAt FROM library_entry",
-  ).all() as { workId: number; priority: Priority | null; status: string; updatedAt: string }[]).map((e) => [e.workId, e]));
+    "SELECT work_id workId, priority, status, priority_set_at prioritySetAt FROM library_entry",
+  ).all() as { workId: number; priority: Priority | null; status: string; prioritySetAt: string | null }[]).map((e) => [e.workId, e]));
   const priorityOf = (workId: number | null) => (workId == null ? null : entries.get(workId)?.priority ?? null);
   const rows = built.filter((r) => priorityOf(r.workId) !== "snoozed");
   const present = new Set(rows.map((r) => r.workId).filter((x): x is number => x != null));
@@ -146,7 +146,7 @@ function prioritize(db: Db, built: BuiltRow[], followedSeries: number[]): (Built
   const byDefault = (a: BuiltRow, b: BuiltRow) => rank(a) - rank(b)
     || (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : (a.seriesName ?? a.title).localeCompare(b.seriesName ?? b.title));
   const within = (band: Band, a: BuiltRow, b: BuiltRow) => {
-    if (band === "high") return (entries.get(b.workId!)?.updatedAt ?? "").localeCompare(entries.get(a.workId!)?.updatedAt ?? "");
+    if (band === "high") return (entries.get(b.workId!)?.prioritySetAt ?? "").localeCompare(entries.get(a.workId!)?.prioritySetAt ?? "");
     if (band === "new") return recent.get(b.workId!)!.localeCompare(recent.get(a.workId!)!);
     return byDefault(a, b);
   };

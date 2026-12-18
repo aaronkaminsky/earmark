@@ -141,6 +141,8 @@ export const libraryEntry = sqliteTable("library_entry", {
   statusOverridden: integer("status_overridden", { mode: "boolean" }).notNull().default(false),
   /** Placement on Now's Up next; null is the default. See app/lib/priority.ts. */
   priority: text("priority", { enum: PRIORITIES }),
+  /** When the priority was last set (ISO). Orders High books; unlike updated_at, a rating or note edit leaves it alone. */
+  prioritySetAt: text("priority_set_at"),
   ...timestamps,
 });
 

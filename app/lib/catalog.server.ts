@@ -11,16 +11,27 @@ import type { LibraryStatus } from "./import.server";
 import { combineEntries } from "./merge-entries";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
 
-export function findWorkByMatchKey(db: Db, key: string): number | null {
+export function findWorkByMatchKey(db: Db, key: string, skip: (workId: number) => boolean = () => false): number | null {
   const rows = db.$client.prepare(
     `SELECT w.id, w.title, c.name FROM work w
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id`,
   ).all() as { id: number; title: string; name: string | null }[];
   for (const r of rows) {
-    if (matchKey(r.title, r.name ?? undefined) === key) return r.id;
+    if (matchKey(r.title, r.name ?? undefined) === key && !skip(r.id)) return r.id;
   }
   return null;
+}
+
+/** Sources whose ids name a work, not an edition: two different ids from one of them are two different books. */
+const WORK_LEVEL_SOURCES = new Set(["openlibrary", "hardcover"]);
+
+/** The work already carries a different id from the candidate's work-level source, so a title match is a different book. */
+function hasOtherWorkId(db: Db, workId: number, provider: string, value: string): boolean {
+  if (!WORK_LEVEL_SOURCES.has(provider)) return false;
+  return db.select().from(externalId).where(and(
+    eq(externalId.entityType, "work"), eq(externalId.entityId, workId), eq(externalId.provider, provider),
+  )).all().some((r) => r.value !== value);
 }
 
 function findByExternalId(db: Db, provider: string, value: string): number | null {
@@ -48,7 +59,7 @@ export function findExistingWork(db: Db, c: WorkCandidate): number | null {
   return (
     findByExternalId(db, c.provider, c.externalId) ??
     findByIsbns(db, isbns) ??
-    findWorkByMatchKey(db, matchKey(c.title, c.authors[0]))
+    findWorkByMatchKey(db, matchKey(c.title, c.authors[0]), (id) => hasOtherWorkId(db, id, c.provider, c.externalId))
   );
 }
 

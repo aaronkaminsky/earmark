@@ -7,7 +7,9 @@ import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
+import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
+import { libraryEntry } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
 import { matchKey } from "../lib/normalize";
@@ -80,9 +82,13 @@ export async function action({ request }: Route.ActionArgs) {
   const status = rawStatus as (typeof STATUSES)[number];
 
   const { workId } = ingestCandidate(db, candidate);
-  upsertLibraryEntry(db, workId, { status });
-  if (status === "read" || status === "in_progress") {
-    addConsumptionEvent(db, workId, { source: "manual" });
+  // A book already in the library keeps its status and history; the work page is where to change them.
+  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  if (!entry) {
+    upsertLibraryEntry(db, workId, { status });
+    if (status === "read" || status === "in_progress") {
+      addConsumptionEvent(db, workId, { source: "manual" });
+    }
   }
   return redirect(`/works/${workId}`);
 }

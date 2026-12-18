@@ -203,6 +203,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
       seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }],
       noCreators: [{ workId: 22, title: "Nameless" }],
       noYear: [{ workId: 23, title: "Undated", mediaType: "book" }, { workId: 24, title: "Filmy", mediaType: "movie" }],
+      newlyPublished: [], waiting: [],
     },
   });
   const at = ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"].map((t) => {
@@ -234,7 +235,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
 test("empty sections still render with Nothing here.", async () => {
   const html = await render({
     duplicates: [], releases: { groups: [] }, suggestions: [],
-    gaps: { seriesPosition: [], noCreators: [], noYear: [] },
+    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [] },
   });
   for (const t of ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"]) {
     expect(html).toMatch(new RegExp(`<h2[^>]*>${t}(?:<|\\s)`));
@@ -295,7 +296,7 @@ test("set_series_kind sets the kind, keeps position, redirects; bad kind is a 40
 test("render: Not a duplicate beside Keep this one, and a kind select per no-position row", async () => {
   const html = await render({
     duplicates: [{ key: "k", works: [{ id: 31, title: "Dup A" }, { id: 32, title: "Dup B" }] }],
-    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [] },
+    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [], newlyPublished: [], waiting: [] },
   });
   expect(html.match(/>Not a duplicate</g)).toHaveLength(2);
   expect(html.match(/>Keep this one</g)).toHaveLength(2);
@@ -311,4 +312,51 @@ test("render: Not a duplicate beside Keep this one, and a kind select per no-pos
   for (const l of ["Main series", "Side story", "Short story or novella", "Other book in this world"]) expect(sel).toContain(`>${l}<`);
   expect(html).toContain('name="intent" value="set_series_kind"');
   expect(html).toMatch(/<button[^>]*>Set<\/button>/);
+});
+
+test("an Unpublished book with no year waits, and is not a No year gap", async () => {
+  const db = getDb();
+  const w = addWork("Not Out Yet", { year: null });
+  db.update(work).set({ unpublished: true }).where(eq(work.id, w)).run();
+  const gaps = listDataGaps(db);
+  expect(gaps.noYear.map((g) => g.workId)).not.toContain(w);
+  expect(gaps.waiting).toContainEqual({ workId: w, title: "Not Out Yet", year: null });
+});
+
+test("a newly published book counts toward the badge; a waiting one does not", async () => {
+  const { tidyCount } = await import("../app/lib/tidy.server");
+  const db = getDb();
+  const before = tidyCount(db);
+  const waiting = addWork("Still Waiting", { year: 2999 });
+  db.update(work).set({ unpublished: true }).where(eq(work.id, waiting)).run();
+  expect(tidyCount(db)).toBe(before);
+  const out = addWork("Just Out", { year: 2026 });
+  db.update(work).set({ publishedNoticeAt: "2026-12-17T00:00:00Z" }).where(eq(work.id, out)).run();
+  expect(tidyCount(db)).toBe(before + 1);
+  expect(listDataGaps(db).newlyPublished).toContainEqual({ workId: out, title: "Just Out", year: 2026 });
+});
+
+test("published_seen clears the notice and redirects to /tidy", async () => {
+  const db = getDb();
+  const w = addWork("Seen It", { year: 2026 });
+  db.update(work).set({ publishedNoticeAt: "2026-12-17T00:00:00Z" }).where(eq(work.id, w)).run();
+  const res = await post({ intent: "published_seen", workId: String(w) });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/tidy");
+  expect(listDataGaps(db).newlyPublished.map((g) => g.workId)).not.toContain(w);
+});
+
+test("the page shows Newly published with a Seen button and Waiting to be published with the expected year", async () => {
+  const html = await render({
+    gaps: {
+      seriesPosition: [], noCreators: [], noYear: [],
+      newlyPublished: [{ workId: 31, title: "Fresh Book", year: 2026 }],
+      waiting: [{ workId: 32, title: "Future Book", year: 2027 }, { workId: 33, title: "Undated Future", year: null }],
+    },
+  });
+  expect(html).toContain("Newly published");
+  expect(html).toContain('aria-label="Seen Fresh Book"');
+  expect(html).toContain("Waiting to be published");
+  expect(html).toContain("expected 2027");
+  expect(html).toContain("Undated Future");
 });

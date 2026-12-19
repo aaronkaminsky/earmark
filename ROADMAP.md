@@ -35,7 +35,16 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 - **(Possible) Side series with their own name and numbering** (Crocodile #1, #2 under Dungeon Crawler Carl). Deferred 2026-12-16: just the group for now.
 - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
-- **Hardcover series 2b, slice 3: cleanup tools.** Merge duplicates through a preview, apply all Hardcover numbers with a preview, rename to Hardcover's name, clear a matched series' old author-search suggestions (about 115 sit unreviewed on series pages), and a "Needs review" worklist on `/series`.
+- **Hardcover series 2b, slice 3: cleanup tools — reshaped by the 2026-12-14 audit** (`docs/audits/2026-12-14-data-and-ui-audit.md`). Drop "apply all Hardcover numbers" (for comics it would write wrong issue-based numbers in bulk), "clear old suggestions" (0 pending) and "rename to Hardcover's name" (four cases; manual rename exists). Keep merge-through-preview as the fix behind "Same number twice" below, and the "Needs review" worklist as a "needs attention" mark on the Series list driven by the checks below.
+- **Mark a Hardcover entry "single issue, not a volume".** Hardcover numbers comic volumes by first issue and mixes issues into the list (Crowded, Hit-Girl, Crossed +100, The Autumnlands, Hellblazer). A marked entry drops out of numbering, progress, Next up and Add all for good. Also flag a "#N"-style issue title inside a series tracked as Volumes (audit item 1).
+- **"Same number twice" check** in Tidy and on the series page, with Merge (existing preview), Remove from this series, or Set number. Tidy's duplicate check matches titles and identities, so different titles at one number never meet (audit item 2).
+- **Say "also in <series> (#N)"** on a series page's "Not in Hardcover's list" row when the book is filed in another series (audit item 3).
+- **Missing-number check** (1, 2, _, 4) for followed series in Tidy (audit item 4).
+- **Tidy: followed series not matched on Hardcover** (Die, Girl Genius, Sea Serpent's Heir, Three-Body trilogy, which Hardcover calls "Remembrance of Earth's Past"). Unfollowed series only need to be an accurate record of what was read (the user, 2026-12-19), so matching them is not planned (audit item 5).
+- **Book page: "Added <date> from <import / Hardcover / scan / by hand>",** so a junk record (no edition, no history, no year) can be judged; hide the empty "Editions & history" heading (audit UI 3).
+- **Tidy's possible duplicates need a "not duplicates" answer.** The key drops everything after a colon, so *Dungeon Crawler Carl: Crocodile, Vol. 1* pairs with *Dungeon Crawler Carl*, and the only action is "Keep this one" (merge) (audit notes 3).
+- **A visible "Look up" link on release rows** (the web-search magnifier is easy to miss); larger option: an expandable panel with Hardcover's description and series (audit notes 2).
+- **Rename "Add to series" to "Add" on a creator follow's release,** with "Other series…" to file it; for a creator follow it does the same as Library only (audit notes 1).
 - **The work page doesn't show that a book is a collection.** A collection's contents (ticked Hardcover stories and typed-in stories) are visible only on the series page, so `/works/:id` for e.g. Galactic North (work 659) gives no sign it holds anything. Show that it's a collection and list its contents there; consider the reverse too, "in *Side Jobs*", on a contained story's own page. Raised by the user 2026-11-20.
 - **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete.
 - **Undo for destructive actions on books/series.** Series-merge already has a one-slot undo; deleting/removing works or series should get the same safety net. Delete-series and merge-duplicate-works both ship without undo, and duplicate-work merge suggestions can look confusingly similar (e.g. "Kill Bill: Volume 1" vs "Volume 2") with no visual emphasis on what differs, making a misclick easy to make and impossible to undo.
@@ -83,6 +92,14 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **Unpublished: a Hardcover year with no date publishes at once.** When Hardcover gives a release year (no date) of this year or earlier, `checkUnpublished` takes the due path and publishes the book immediately (PR #105 review).
 - **Unpublished: re-flagging keeps the Newly published notice.** Marking a published book Unpublished again leaves `published_notice_at` set, so it shows in both Newly published and Waiting until Seen (PR #105 review).
 - **The release run's catch around `checkUnpublished` hides real database errors.** It should log them (PR #105 review).
+
+- **Audit data fixes still open** (checked on a copy 2026-12-19; one script, backup first, with the user's approval):
+  - Remove the six `Crowded #1`–`#6` issue records (works 1061–1066); the user read the volumes.
+  - Runaways: the six `Runaways (2003-2004) #…` records are volumes recorded as issues; pair `#1` with Vol. 1, remove the rest. Bitch Planet: `Bitch Planet #1` (read) is Vol. 1; merge it into Vol. 1.
+  - Remove *The Impossible Fortune* from We Solve Murders (it's Thursday Murder Club #5).
+  - Hellblazer *Vol. 14: Good Intentions* is #1 (Up next may suggest it): set #14. Crossed +100 Vol. 3 is #13: set #3.
+  - The Losers has *The Losers* and *The Losers Book Two* at #2: check and merge or renumber.
+  - Children's series (Pokémon Adventures, Who HQ, The Baby-sitters Club, Just Grace, …) are someone else's reading from the library import (the user, 2026-12-19): decide whether to remove them or keep them out of checks.
 
 ### Known limits and deliberate choices
 

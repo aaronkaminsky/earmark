@@ -10,6 +10,7 @@ import {
 } from "../app/db/schema";
 import { matchKey } from "../app/lib/normalize";
 import { findDuplicateWorkGroups } from "../app/lib/catalog.server";
+import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { listDataGaps } from "../app/lib/tidy.server";
 
 beforeAll(() => {
@@ -203,7 +204,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
       seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }],
       noCreators: [{ workId: 22, title: "Nameless" }],
       noYear: [{ workId: 23, title: "Undated", mediaType: "book" }, { workId: 24, title: "Filmy", mediaType: "movie" }],
-      newlyPublished: [], waiting: [], sameNumber: [],
+      newlyPublished: [], waiting: [], sameNumber: [], missingNumber: [],
     },
   });
   const at = ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"].map((t) => {
@@ -235,7 +236,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
 test("empty sections still render with Nothing here.", async () => {
   const html = await render({
     duplicates: [], releases: { groups: [] }, suggestions: [],
-    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [] },
+    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [], missingNumber: [] },
   });
   for (const t of ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"]) {
     expect(html).toMatch(new RegExp(`<h2[^>]*>${t}(?:<|\\s)`));
@@ -296,7 +297,7 @@ test("set_series_kind sets the kind, keeps position, redirects; bad kind is a 40
 test("render: Not a duplicate beside Keep this one, and a kind select per no-position row", async () => {
   const html = await render({
     duplicates: [{ key: "k", works: [{ id: 31, title: "Dup A" }, { id: 32, title: "Dup B" }] }],
-    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [] },
+    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [], missingNumber: [] },
   });
   expect(html.match(/>Not a duplicate</g)).toHaveLength(2);
   expect(html.match(/>Keep this one</g)).toHaveLength(2);
@@ -351,7 +352,7 @@ test("the page shows Newly published with a Seen button and Waiting to be publis
     gaps: {
       seriesPosition: [], noCreators: [], noYear: [],
       newlyPublished: [{ workId: 31, title: "Fresh Book", year: 2026 }],
-      waiting: [{ workId: 32, title: "Future Book", year: 2027 }, { workId: 33, title: "Undated Future", year: null }], sameNumber: [],
+      waiting: [{ workId: 32, title: "Future Book", year: 2027 }, { workId: 33, title: "Undated Future", year: null }], sameNumber: [], missingNumber: [],
     },
   });
   expect(html).toContain("Newly published");
@@ -368,7 +369,7 @@ test("a book with a future year but no flag still shows as waiting", async () =>
 
 test("Waiting to be published still shows when there are no data gaps at all", async () => {
   const html = await render({
-    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [{ workId: 41, title: "Lone Future Book", year: 2027 }], sameNumber: [] },
+    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [{ workId: 41, title: "Lone Future Book", year: 2027 }], sameNumber: [], missingNumber: [] },
   });
   expect(html).toContain("Waiting to be published");
   expect(html).toContain("Lone Future Book");
@@ -379,6 +380,7 @@ test("the page lists a same-number clash with links to the series and both books
     gaps: {
       seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [],
       sameNumber: [{ seriesId: 31, seriesName: "Hellblazer", position: 11.5, books: [{ workId: 41, title: "Rake" }, { workId: 42, title: "Last Man Standing" }] }],
+      missingNumber: [],
     },
   });
   const gapSection = html.slice(html.indexOf("Data gaps"));
@@ -402,4 +404,45 @@ test("ignore_same_number hides the clash and redirects; a bad position is a 400"
   expect(res.headers.get("Location")).toBe("/tidy");
   expect(listDataGaps(db).sameNumber.some((g) => g.seriesId === s.id)).toBe(false);
   await expect(post({ intent: "ignore_same_number", seriesId: String(s.id), position: "x" })).rejects.toMatchObject({ status: 400 });
+});
+
+test("the page lists a series' missing numbers with a link to the series and an Ignore", async () => {
+  const html = await render({
+    gaps: {
+      seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [],
+      missingNumber: [{ seriesId: 31, seriesName: "Hellblazer", numbers: [8, 9, 17] }],
+    },
+  });
+  const gapSection = html.slice(html.indexOf("Data gaps"));
+  expect(gapSection).toMatch(/<summary[^>]*>Missing number\s/);
+  const row = gapSection.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/series\/31"[\s\S]*?<\/li>/)?.[0] ?? "";
+  expect(row).toMatch(/href="\/series\/31"[^>]*>Hellblazer</);
+  expect(row).toContain("missing #8, 9, 17");
+  expect(row).toContain('name="intent" value="ignore_missing_number"');
+  expect(row).toContain('name="seriesId" value="31"');
+});
+
+test("ignore_missing_number hides the row and redirects; a bad series is a 400", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Holey Saga" }).returning().all();
+  setSeriesFollowStatus(db, s.id, "active");
+  for (const [title, pos] of [["Holey 1", 1], ["Holey 3", 3]] as const) {
+    db.insert(seriesWork).values({ seriesId: s.id, workId: addWork(title), position: pos }).run();
+  }
+  expect(listDataGaps(db).missingNumber.some((g) => g.seriesId === s.id)).toBe(true);
+  const res = await post({ intent: "ignore_missing_number", seriesId: String(s.id) });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/tidy");
+  expect(listDataGaps(db).missingNumber.some((g) => g.seriesId === s.id)).toBe(false);
+  await expect(post({ intent: "ignore_missing_number", seriesId: "x" })).rejects.toMatchObject({ status: 400 });
+});
+
+test("the Data gaps count includes missing-number rows", async () => {
+  const html = await render({
+    gaps: {
+      seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [],
+      missingNumber: [{ seriesId: 31, seriesName: "Hellblazer", numbers: [8] }],
+    },
+  });
+  expect(html).toMatch(/<h2[^>]*>Data gaps\s*(?:<!-- -->)?\s*<span[^>]*>1<\/span>/);
 });

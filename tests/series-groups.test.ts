@@ -603,3 +603,20 @@ test("where issues were hidden, volumes without a number in the title are number
   ], "volumes");
   expect(visibleMembers(g).filter((m) => m.group === "main").map((m) => [m.externalId, m.position])).toEqual([["1", 1], ["4", 2], ["5", 3]]);
 });
+
+test("one issue put back while the rest stay hidden is listed outside the main series and doesn't take a volume's number", () => {
+  const g = groupSeries("13035", load("13035"), "volumes", new Set(["665724"]));
+  expect(titles(g, "main")).toEqual(["Crowded, Vol. 1: Soft Apocalypse", "Crowded, Vol. 2: Glitter Dystopia"]);
+  expect(member(g, "Crowded, Vol. 2: Glitter Dystopia").position).toBe(2);
+  expect(titles(g, "other")).toContain("Crowded #2");
+  expect(g.hidden.filter((h) => h.reason === "single issue")).toHaveLength(5);
+});
+
+test("a well-read issue put back doesn't push the volume out of its number", () => {
+  const g = groupSeries("1", [
+    vol(entry(1, "Saga, Vol. 1", 1)), entry(2, "Saga #1", 1), entry(3, "Saga #2", 2), vol(entry(4, "Saga, Vol. 2", 7)), entry(5, "Saga #7", 7),
+  ], "volumes", new Set(["3"]));
+  expect(titles(g, "main")).toEqual(["Saga, Vol. 1", "Saga, Vol. 2"]);
+  expect(member(g, "Saga, Vol. 2").position).toBe(2);
+  expect(titles(g, "other")).toContain("Saga #2");
+});

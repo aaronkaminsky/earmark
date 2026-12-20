@@ -111,7 +111,10 @@ export function groupSeries(seriesId: string, allEntries: RawSeriesEntry[], mode
     : [];
   const entries = issues.length ? allEntries.filter((e) => !issues.includes(e)) : allEntries;
   // Hardcover's whole numbers left once the issues are gone, in order: 1, 6, 11 -> 1, 2, 3.
-  const rank = new Map([...new Set(entries.map((e) => e.position).filter(isMainNumber))].sort((a, b) => a - b).map((n, i) => [n, i + 1]));
+  // A put-back issue is listed, but outside the volume numbering.
+  const isPutBackIssue = (e: RawSeriesEntry) => issues.length > 0 && ISSUE_TITLE.test(e.book.title) && !e.book.compilation;
+  const rank = new Map([...new Set(entries.filter((e) => !isPutBackIssue(e)).map((e) => e.position).filter(isMainNumber))]
+    .sort((a, b) => a - b).map((n, i) => [n, i + 1]));
   const titleNumber = (e: RawSeriesEntry): number | null => {
     if (!issues.length) return null;
     const m = VOLUME_NUMBER.exec(e.book.title);
@@ -121,6 +124,7 @@ export function groupSeries(seriesId: string, allEntries: RawSeriesEntry[], mode
   const ownNumbering = entries.filter((e) => isMainNumber(e.position)).length >= 2;
   const mainSub = ownNumbering ? null : mainSubSeries(entries);
   const mainNumber = (e: RawSeriesEntry): number | null => {
+    if (isPutBackIssue(e)) return null;
     const fromTitle = titleNumber(e);
     if (fromTitle != null) return fromTitle;
     if (ownNumbering || mainSub == null) return e.position;

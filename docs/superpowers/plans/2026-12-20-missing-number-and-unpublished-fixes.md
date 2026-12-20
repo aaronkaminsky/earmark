@@ -23,7 +23,7 @@
 
 ## Review Focus
 
-1. A series whose highest number is fractional (1, 2, 3.5): highest whole number is 3, so 3 is missing. Test in Task 2.
+1. A series whose highest number is fractional (1, 2, 3.5): the top is the largest whole-number position (2), so nothing is missing (spec: fractional numbers neither create nor fill a gap). Test in Task 2.
 2. A series starting at #2 (nothing at 1): 1 is missing. Test in Task 2.
 3. A side story (`kind = 'spinoff'`) at the missing number doesn't fill it, and doesn't raise the highest number. Test in Task 2.
 4. Ignoring, then a further number going missing: the row returns listing all numbers, including the ignored ones. Test in Task 2.
@@ -102,7 +102,7 @@ Add a helper `followSeries(db, id)` using `setSeriesFollowStatus(db, id, "active
 - `"a followed series with 1, 2, 4 is missing 3"` → `listDataGaps(db).missingNumber` equals `[{ seriesId: s, seriesName: "Gappy", numbers: [3] }]`.
 - `"an unfollowed or archived series is not checked"`: one series never followed, one followed then `setSeriesFollowStatus(db, id, "archived")`, both 1, 3 → `[]`.
 - `"a series starting at 2 is missing 1"`: 2, 3 → `numbers: [1]`.
-- `"a fractional number neither fills nor raises the top"`: series "A" at 1, 2.5, 4 → `[2, 3]`; series "B" at 1, 2, 3.5 → `[3]`; assert both rows.
+- `"a fractional number neither fills nor raises the top"`: series "A" at 1, 2.5, 4 → `[2, 3]`; series "B" at 1, 2, 3.5 → no row; series "C" at 1, 2.5 → no row.
 - `"a side story doesn't fill a gap or raise the top; no kind counts as main"`: 1 (`null`), 2 (`"spinoff"`), 3 (`"main"`), 5 (`"spinoff"`) → `[2]`.
 - `"a series with no numbers has no gap"`: two books at `null` → `[]`.
 - `"rows are ordered by series name, ignoring case"`: followed "beta" and "Alpha", each 1, 3 → names `["Alpha", "beta"]`.

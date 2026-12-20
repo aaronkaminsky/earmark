@@ -103,7 +103,7 @@ test("the add loader reports the outage even when nothing came back", async () =
 test("the add loader returns an empty outage list with no query", async () => {
   const { loader } = await import("../app/routes/_app.add");
   const data = await (loader as any)({ request: await authedRequest("http://x/add") });
-  expect(data).toEqual({ candidates: [], unavailable: [], providerNames: [] });
+  expect(data).toEqual({ candidates: [], unavailable: [], providerNames: [], bookSeries: expect.any(Array) });
 });
 
 test("action rejects an invalid status with 400", async () => {
@@ -155,4 +155,33 @@ test("search results keep every distinct book with the same title, and drop the 
   expect(out.map((x) => `${x.provider}:${x.externalId}`)).toEqual([
     "openlibrary:/works/OL20022878W", "openlibrary:/works/OL20034049W", "openlibrary:/works/OL21339971W",
   ]);
+});
+
+async function postHand(fields: Record<string, string>) {
+  const { action } = await import("../app/routes/_app.add");
+  const form = new FormData();
+  form.set("intent", "add_by_hand");
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  try {
+    return await (action as any)({ request: await authedRequest("http://x/add", { method: "POST", body: form }) });
+  } catch (e) { return e; }
+}
+
+test("add_by_hand creates the book and redirects to it", async () => {
+  const res = await postHand({ title: "Hand Made Book", authors: "Some Writer, Other Artist", year: "2019", isbn: "", status: "want_to_read", seriesId: "", position: "" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toMatch(/^\/works\/\d+$/);
+});
+
+test("add_by_hand refuses a missing title, an invalid ISBN, a bad year and an unknown series", async () => {
+  for (const [fields, message] of [
+    [{ title: "  " }, "Enter a title."],
+    [{ title: "T", isbn: "12345" }, "That isn't a valid ISBN."],
+    [{ title: "T", year: "19x" }, "Enter the year as a number."],
+    [{ title: "T", seriesId: "999999" }, "That series doesn't exist."],
+  ] as const) {
+    const res = await postHand({ authors: "", year: "", isbn: "", status: "want_to_read", seriesId: "", position: "", ...fields });
+    expect(res.init?.status, message).toBe(400);
+    expect(res.data, message).toEqual({ error: message });
+  }
 });

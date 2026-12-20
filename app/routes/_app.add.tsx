@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { data, Form, Link, redirect, useActionData, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.add";
 import { Button } from "../components/Button";
 import { CoverThumb } from "../components/CoverThumb";
@@ -9,10 +9,10 @@ import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
-import { libraryEntry } from "../db/schema";
+import { libraryEntry, series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
-import { matchKey } from "../lib/normalize";
+import { addBookByHand, addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
+import { cleanIsbn, matchKey } from "../lib/normalize";
 import { getProviders } from "../providers/index.server";
 import { UnavailableProviders } from "../providers/http.server";
 import { outageNotice, type UnavailableProvider } from "../providers/outage";
@@ -24,10 +24,14 @@ export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim();
-  if (!q) {
-    return { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[] };
-  }
   const db = getDb();
+  // For the add-by-hand form: book series only, by name.
+  const bookSeries = db.$client.prepare(
+    "SELECT id, name FROM series WHERE media_type = 'book' ORDER BY name COLLATE NOCASE",
+  ).all() as { id: number; name: string }[];
+  if (!q) {
+    return { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[], bookSeries };
+  }
   const author = url.searchParams.get("author")?.trim() || undefined;
   const lists: WorkCandidate[][] = [];
   const providers = getProviders(db);
@@ -40,7 +44,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       unavailable.record(e);
     }
   }
-  return { candidates: distinctCandidates(lists), unavailable: unavailable.list, providerNames: providers.map((p) => p.name) };
+  return { candidates: distinctCandidates(lists), unavailable: unavailable.list, providerNames: providers.map((p) => p.name), bookSeries };
 }
 
 /**
@@ -82,6 +86,8 @@ export async function action({ request }: Route.ActionArgs) {
   const db = getDb();
   const form = await request.formData();
 
+  if (form.get("intent") === "add_by_hand") return addByHand(db, form);
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(String(form.get("candidate")));
@@ -111,8 +117,35 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(`/works/${workId}`);
 }
 
+function addByHand(db: ReturnType<typeof getDb>, form: FormData) {
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  const fail = (error: string) => data({ error }, { status: 400 });
+  const title = text("title");
+  if (!title) return fail("Enter a title.");
+  const yearText = text("year");
+  const year = yearText ? Number(yearText) : null;
+  if (year !== null && !Number.isInteger(year)) return fail("Enter the year as a number.");
+  const isbnText = text("isbn");
+  const isbn = isbnText ? cleanIsbn(isbnText) : null;
+  if (isbnText && !isbn) return fail("That isn't a valid ISBN.");
+  const positionText = text("position");
+  const position = positionText ? Number(positionText) : null;
+  if (position !== null && !Number.isFinite(position)) return fail("Enter the series number as a number.");
+  const seriesText = text("seriesId");
+  const seriesId = seriesText ? Number(seriesText) : null;
+  if (seriesId !== null && !db.select({ id: series.id }).from(series).where(eq(series.id, seriesId)).get()) {
+    return fail("That series doesn't exist.");
+  }
+  const status = text("status");
+  if (!STATUSES.includes(status as (typeof STATUSES)[number])) return fail("Choose a status.");
+  const authors = text("authors").split(",").map((a) => a.trim()).filter(Boolean);
+  const { workId } = addBookByHand(db, { title, authors, year, isbn, status: status as (typeof STATUSES)[number], seriesId, position });
+  return redirect(`/works/${workId}`);
+}
+
 export default function AddPage() {
-  const { candidates, unavailable, providerNames } = useLoaderData<typeof loader>();
+  const { candidates, unavailable, providerNames, bookSeries } = useLoaderData<typeof loader>();
+  const actionData = useActionData<{ error?: string }>();
   const [sp] = useSearchParams();
   const notice = unavailable.length ? outageNotice(unavailable, providerNames) : null;
   return (
@@ -168,6 +201,34 @@ export default function AddPage() {
           className="mt-4"
         />
       ) : null}
+      <details className="mt-8" open={!!actionData?.error}>
+        <summary className="cursor-pointer text-sm font-medium text-gray-700 hover:text-orange-700 dark:text-gray-300 dark:hover:text-orange-400">
+          Can't find it? Add it by hand
+        </summary>
+        <Form method="post" aria-label="Add a book by hand" className="mt-3 grid max-w-xl gap-3 text-sm sm:grid-cols-2">
+          <input type="hidden" name="intent" value="add_by_hand" />
+          {actionData?.error ? <p role="alert" className="text-red-700 sm:col-span-2 dark:text-red-400">{actionData.error}</p> : null}
+          <label className="space-y-1 sm:col-span-2"><span>Title</span><Input name="title" required className="w-full" /></label>
+          <label className="space-y-1 sm:col-span-2"><span>Authors (comma-separated)</span><Input name="authors" className="w-full" /></label>
+          <label className="space-y-1"><span>Year</span><Input name="year" inputMode="numeric" className="w-full" /></label>
+          <label className="space-y-1"><span>ISBN</span><Input name="isbn" className="w-full" /></label>
+          <label className="space-y-1">
+            <span>Series</span>
+            <Select name="seriesId" defaultValue="" className="w-full">
+              <option value="">None</option>
+              {bookSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </label>
+          <label className="space-y-1"><span>Number in series</span><Input name="position" inputMode="decimal" className="w-full" /></label>
+          <label className="space-y-1">
+            <span>Status</span>
+            <Select name="status" defaultValue="want_to_read" className="w-full">
+              {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+            </Select>
+          </label>
+          <div className="flex items-end"><Button type="submit">Add book</Button></div>
+        </Form>
+      </details>
     </div>
   );
 }

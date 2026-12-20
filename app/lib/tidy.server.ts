@@ -20,7 +20,7 @@ export type DataGaps = {
   waiting: { workId: number; title: string; year: number | null }[];
   /** Two or more books at one number in a series, in the same kind group (no kind counts as main). */
   sameNumber: { seriesId: number; seriesName: string; position: number; books: { workId: number; title: string }[] }[];
-  /** Followed series with a whole number missing from 1 up to its highest main number; all of them, ascending. */
+  /** Followed series with a whole number missing from 1 up to its highest whole main number; all of them, ascending. */
   missingNumber: { seriesId: number; seriesName: string; numbers: number[] }[];
 };
 
@@ -124,7 +124,7 @@ function missingNumbersNow(db: Db, seriesId?: number): MissingRow[] {
   const out: MissingRow[] = [];
   for (const [id, { name, positions }] of bySeries) {
     const held = new Set(positions.filter(Number.isInteger));
-    const top = Math.floor(Math.max(...positions));
+    const top = Math.max(0, ...held);
     const numbers: number[] = [];
     for (let n = 1; n <= top; n++) if (!held.has(n)) numbers.push(n);
     if (numbers.length > 0) out.push({ seriesId: id, seriesName: name, numbers });

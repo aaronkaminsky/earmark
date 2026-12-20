@@ -289,10 +289,10 @@ test("a series starting at 2 is missing 1", () => {
 test("a fractional number neither fills nor raises the top", () => {
   const db = createTestDb();
   const a = numbered(db, "A", [1, 2.5, 4]);
-  const b = numbered(db, "B", [1, 2, 3.5]);
+  numbered(db, "B", [1, 2, 3.5]);
+  numbered(db, "C", [1, 2.5]);
   expect(listDataGaps(db).missingNumber).toEqual([
     { seriesId: a, seriesName: "A", numbers: [2, 3] },
-    { seriesId: b, seriesName: "B", numbers: [3] },
   ]);
 });
 

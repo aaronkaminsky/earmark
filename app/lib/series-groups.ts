@@ -3,10 +3,15 @@ import type { RawSeriesEntry } from "./series-match";
 
 export type TrackMode = "volumes" | "issues";
 export type GroupKind = "main" | "spinoff" | "stories" | "other";
-export type HiddenReason = "other edition" | "duplicate" | "few readers" | "box set" | "adaptation" | "placeholder";
+export type HiddenReason = "other edition" | "duplicate" | "few readers" | "box set" | "adaptation" | "placeholder" | "single issue";
 
 /** Readers an entry needs to get its own row; a main-series representative has no minimum. */
 export const MIN_READERS = 5;
+
+/** A single comic issue ("Crowded #3", "Crossed +100, #7"); a compilation with such a title is a collected edition. */
+const ISSUE_TITLE = /(^|[\s,])#\s*\d+(\.\d+)?\s*$/;
+/** A collected volume's own number in its title ("Crowded, Vol. 2", "Volume 3"). */
+const VOLUME_NUMBER = /\b(?:vol\.?|volume)\s*(\d+)\b/i;
 
 /** Hardcover's "Untitled…" placeholder entries (e.g. "Untitled Hill 3 Of 3"), not real books. */
 export const PLACEHOLDER = /^untitled\b/i;
@@ -97,11 +102,31 @@ function byGroupPosition(a: GroupedMember, b: GroupedMember): number {
  * Sorts a Hardcover series' entries into a main series, spinoffs, short stories and other books,
  * and hides the noise (other editions, translations, box sets, adaptations) with a reason.
  */
-export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: TrackMode,
+export function groupSeries(seriesId: string, allEntries: RawSeriesEntry[], mode: TrackMode,
   shown: ReadonlySet<string> = new Set()): SeriesGrouping {
+  // Rule 1: in Volumes mode, single issues leave the grouping (unless put back), and where any did,
+  // Hardcover's issue-based numbers give way to the volume number in a title.
+  const issues = mode === "volumes"
+    ? allEntries.filter((e) => ISSUE_TITLE.test(e.book.title) && !e.book.compilation && !shown.has(String(e.book.id)))
+    : [];
+  const entries = issues.length ? allEntries.filter((e) => !issues.includes(e)) : allEntries;
+  // Hardcover's whole numbers left once the issues are gone, in order: 1, 6, 11 -> 1, 2, 3.
+  // A put-back issue is listed, but outside the volume numbering.
+  const isPutBackIssue = (e: RawSeriesEntry) => issues.length > 0 && ISSUE_TITLE.test(e.book.title) && !e.book.compilation;
+  const rank = new Map([...new Set(entries.filter((e) => !isPutBackIssue(e)).map((e) => e.position).filter(isMainNumber))]
+    .sort((a, b) => a - b).map((n, i) => [n, i + 1]));
+  const titleNumber = (e: RawSeriesEntry): number | null => {
+    if (!issues.length) return null;
+    const m = VOLUME_NUMBER.exec(e.book.title);
+    if (m) return Number(m[1]);
+    return isMainNumber(e.position) ? rank.get(e.position)! : null;
+  };
   const ownNumbering = entries.filter((e) => isMainNumber(e.position)).length >= 2;
   const mainSub = ownNumbering ? null : mainSubSeries(entries);
   const mainNumber = (e: RawSeriesEntry): number | null => {
+    if (isPutBackIssue(e)) return null;
+    const fromTitle = titleNumber(e);
+    if (fromTitle != null) return fromTitle;
     if (ownNumbering || mainSub == null) return e.position;
     return e.book.memberships.find((m) => m.seriesId === mainSub)?.position ?? null;
   };
@@ -118,6 +143,9 @@ export function groupSeries(seriesId: string, entries: RawSeriesEntry[], mode: T
   const isShown = (e: Entry) => shown.has(String(e.raw.book.id));
   const hidden: SeriesGrouping["hidden"] = [];
   const hide = (e: Entry, reason: HiddenReason) => hidden.push({ member: toMember(e, null), reason });
+  for (const raw of issues) {
+    hide({ raw, title: raw.book.title, readers: raw.book.usersCount, compilation: false, mainNo: null, anthology: false, bySeriesAuthors: false }, "single issue");
+  }
   const tagged: SeriesMember[] = [];
   const placed = new Set<Entry>();
 

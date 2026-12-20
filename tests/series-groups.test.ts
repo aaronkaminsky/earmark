@@ -549,3 +549,74 @@ test("groupSeries carries coverUrl onto the member", () => {
   expect(member(g, "Jhereg").coverUrl).toBe("https://assets.hardcover.app/jhereg.jpg");
   expect(member(g, "Yendi").coverUrl ?? null).toBeNull();
 });
+
+const crowdedIssues = ["665725", "665724", "665603", "665593", "665592", "665723"];
+const vol = (e: RawSeriesEntry): RawSeriesEntry => ({ ...e, book: { ...e.book, compilation: true } });
+
+test("Crowded: in Volumes mode the issues are hidden and the volumes are 1 and 2", () => {
+  const g = groupSeries("13035", load("13035"), "volumes");
+  expect(titles(g, "main")).toEqual(["Crowded, Vol. 1: Soft Apocalypse", "Crowded, Vol. 2: Glitter Dystopia"]);
+  expect(member(g, "Crowded, Vol. 2: Glitter Dystopia").position).toBe(2);
+  expect(reason(g, "Crowded #3")).toBe("single issue");
+  expect(g.hidden.filter((h) => h.reason === "single issue")).toHaveLength(6);
+});
+
+test("an issue title after a comma or with a decimal is a single issue", () => {
+  const g = groupSeries("1", [
+    vol(entry(1, "Saga, Vol. 1", 1)), entry(2, "Saga, #7", 7), entry(3, "Saga #8.5", 8.5), vol(entry(4, "Saga, Vol. 2", 7)),
+  ], "volumes");
+  expect(reason(g, "Saga, #7")).toBe("single issue");
+  expect(reason(g, "Saga #8.5")).toBe("single issue");
+  expect(titles(g, "main")).toEqual(["Saga, Vol. 1", "Saga, Vol. 2"]);
+  expect(member(g, "Saga, Vol. 2").position).toBe(2);
+});
+
+test("a compilation titled with #N is not a single issue", () => {
+  const g = groupSeries("1", [vol(entry(1, "Saga Deluxe #1", 1)), vol(entry(2, "Saga, Vol. 2", 2))], "volumes");
+  expect(g.hidden).toEqual([]);
+});
+
+test("Issues mode keeps single issues", () => {
+  const g = groupSeries("13035", load("13035"), "issues");
+  expect(reason(g, "Crowded #3")).toBeUndefined();
+  expect(titles(g, "main")).toContain("Crowded #3");
+});
+
+test("a put-back issue stays, and with every issue put back nothing is renumbered", () => {
+  const g = groupSeries("13035", load("13035"), "volumes", new Set(crowdedIssues));
+  expect(g.hidden.filter((h) => h.reason === "single issue")).toEqual([]);
+  expect(visibleMembers(g).find((m) => m.title === "Crowded #3")).toBeDefined();
+  expect(member(g, "Crowded, Vol. 2: Glitter Dystopia").position).toBe(7);
+});
+
+test("without issues, a Vol. N title keeps Hardcover's number", () => {
+  const g = groupSeries("1", [
+    entry(1, "Hammer", 1), entry(2, "Hammer: Book Two", 2), vol(entry(3, "Hammer Library Edition, Vol. 2", 3)),
+  ], "volumes");
+  expect(member(g, "Hammer Library Edition, Vol. 2").position).toBe(3);
+});
+
+test("where issues were hidden, volumes without a number in the title are numbered in Hardcover's order", () => {
+  const g = groupSeries("1", [
+    vol(entry(1, "Alex + Ada", 1)), entry(2, "Alex + Ada #1", 1), entry(3, "Alex + Ada #6", 6),
+    vol({ ...entry(4, "Alex + Ada", 6), book: { ...entry(4, "Alex + Ada", 6).book, id: 4 } }), vol(entry(5, "Alex + Ada", 11)), entry(6, "Alex + Ada #12", 12),
+  ], "volumes");
+  expect(visibleMembers(g).filter((m) => m.group === "main").map((m) => [m.externalId, m.position])).toEqual([["1", 1], ["4", 2], ["5", 3]]);
+});
+
+test("one issue put back while the rest stay hidden is listed outside the main series and doesn't take a volume's number", () => {
+  const g = groupSeries("13035", load("13035"), "volumes", new Set(["665724"]));
+  expect(titles(g, "main")).toEqual(["Crowded, Vol. 1: Soft Apocalypse", "Crowded, Vol. 2: Glitter Dystopia"]);
+  expect(member(g, "Crowded, Vol. 2: Glitter Dystopia").position).toBe(2);
+  expect(titles(g, "other")).toContain("Crowded #2");
+  expect(g.hidden.filter((h) => h.reason === "single issue")).toHaveLength(5);
+});
+
+test("a well-read issue put back doesn't push the volume out of its number", () => {
+  const g = groupSeries("1", [
+    vol(entry(1, "Saga, Vol. 1", 1)), entry(2, "Saga #1", 1), entry(3, "Saga #2", 2), vol(entry(4, "Saga, Vol. 2", 7)), entry(5, "Saga #7", 7),
+  ], "volumes", new Set(["3"]));
+  expect(titles(g, "main")).toEqual(["Saga, Vol. 1", "Saga, Vol. 2"]);
+  expect(member(g, "Saga, Vol. 2").position).toBe(2);
+  expect(titles(g, "other")).toContain("Saga #2");
+});

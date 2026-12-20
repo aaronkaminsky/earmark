@@ -1,0 +1,369 @@
+{
+ "series_by_pk": {
+  "id": 13035,
+  "book_series": [
+   {
+    "position": 6,
+    "book": {
+     "id": 665723,
+     "title": "Crowded #6",
+     "release_year": 2019,
+     "release_date": "2019-01-02",
+     "compilation": false,
+     "users_count": 3,
+     "image": null,
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ted Brandt"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Triona Farrell"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ro Stein"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 6,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 2,
+    "book": {
+     "id": 665724,
+     "title": "Crowded #2",
+     "release_year": 2018,
+     "release_date": "2018-09-12",
+     "compilation": false,
+     "users_count": 3,
+     "image": {
+      "url": "https://assets.hardcover.app/external_data/60104797/776be60dd6c4a92df6cc859b6cac261d81c88de3.jpeg"
+     },
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ted Brandt"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ro Stein"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Skylar Patridge"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 2,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 4,
+    "book": {
+     "id": 665593,
+     "title": "Crowded #4",
+     "release_year": 2018,
+     "release_date": "2018-11-07",
+     "compilation": false,
+     "users_count": 3,
+     "image": null,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 4,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 5,
+    "book": {
+     "id": 665592,
+     "title": "Crowded #5",
+     "release_year": 2018,
+     "release_date": "2018-12-05",
+     "compilation": false,
+     "users_count": 3,
+     "image": null,
+     "contributions": [
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 5,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 3,
+    "book": {
+     "id": 665603,
+     "title": "Crowded #3",
+     "release_year": 2018,
+     "release_date": "2018-10-10",
+     "compilation": false,
+     "users_count": 4,
+     "image": {
+      "url": "https://assets.hardcover.app/external_data/60104785/c2baf10dcf812ee36574bd2b135063673a2f6cd4.jpeg"
+     },
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ro Stein"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ted Brandt"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Triona Farrell"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Rosi Kämpe"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 3,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 7,
+    "book": {
+     "id": 452281,
+     "title": "Crowded, Vol. 2: Glitter Dystopia",
+     "release_year": 2020,
+     "release_date": "2020-01-01",
+     "compilation": true,
+     "users_count": 16,
+     "image": {
+      "url": "https://assets.hardcover.app/external_data/59750202/9c7d158a4b7fb808838627abbc4a72b6a79b3eeb.jpeg"
+     },
+     "contributions": [
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Ro Stein"
+       }
+      },
+      {
+       "contribution": "Contributor",
+       "author": {
+        "name": "Ted Brandt"
+       }
+      },
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Triona Farrell"
+       }
+      },
+      {
+       "contribution": "Writer",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 7,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 665725,
+     "title": "Crowded #1",
+     "release_year": 2018,
+     "release_date": "2018-08-15",
+     "compilation": false,
+     "users_count": 6,
+     "image": {
+      "url": "https://assets.hardcover.app/external_data/60104795/1f6e9d6bbe0a40f2293dce204abe7966ffc14232.jpeg"
+     },
+     "contributions": [
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ro Stein"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ted Brandt"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Rachael Stott"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "position": 1,
+    "book": {
+     "id": 449619,
+     "title": "Crowded, Vol. 1: Soft Apocalypse",
+     "release_year": 2019,
+     "release_date": "2019-01-01",
+     "compilation": true,
+     "users_count": 39,
+     "image": {
+      "url": "https://assets.hardcover.app/edition/7640008/8794806-L.jpg"
+     },
+     "contributions": [
+      {
+       "contribution": "Letterer",
+       "author": {
+        "name": "Cardinal Rae"
+       }
+      },
+      {
+       "contribution": "Author",
+       "author": {
+        "name": "Christopher Sebela"
+       }
+      },
+      {
+       "contribution": "Colorist",
+       "author": {
+        "name": "Triona Farrell"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ro Stein"
+       }
+      },
+      {
+       "contribution": "Illustrator",
+       "author": {
+        "name": "Ted Brandt"
+       }
+      }
+     ],
+     "book_series": [
+      {
+       "position": 1,
+       "series": {
+        "id": 13035,
+        "name": "Crowded"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

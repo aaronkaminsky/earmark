@@ -38,9 +38,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **Hardcover series 2b, slice 3: cleanup tools — reshaped by the 2026-12-14 audit** (`docs/audits/2026-12-14-data-and-ui-audit.md`). Drop "apply all Hardcover numbers" (for comics it would write wrong issue-based numbers in bulk), "clear old suggestions" (0 pending) and "rename to Hardcover's name" (four cases; manual rename exists). Keep merge-through-preview as the fix behind "Same number twice" below, and the "Needs review" worklist as a "needs attention" mark on the Series list driven by the checks below.
 - **Say "also in <series> (#N)"** on a series page's "Not in Hardcover's list" row when the book is filed in another series (audit item 3).
 - **Missing-number check** (1, 2, _, 4) for followed series in Tidy (audit item 4).
-- **Book page: "Added <date> from <import / Hardcover / scan / by hand>",** so a junk record (no edition, no history, no year) can be judged; hide the empty "Editions & history" heading (audit UI 3).
-- **A visible "Look up" link on release rows** (the web-search magnifier is easy to miss); larger option: an expandable panel with Hardcover's description and series (audit notes 2).
-- **Rename "Add to series" to "Add" on a creator follow's release,** with "Other series…" to file it; for a creator follow it does the same as Library only (audit notes 1).
 - **The work page doesn't show that a book is a collection.** A collection's contents (ticked Hardcover stories and typed-in stories) are visible only on the series page, so `/works/:id` for e.g. Galactic North (work 659) gives no sign it holds anything. Show that it's a collection and list its contents there; consider the reverse too, "in *Side Jobs*", on a contained story's own page. Raised by the user 2026-11-20.
 - **Library maintenance phase.** Gaps found reviewing slice 2 from the user's side, outside series work: read dates — set or edit when something was read, and record re-reads (manual events from `/add` are still undated); add a book no provider can find (manual entry on `/add`); edit a work's ISBN and editions, which identity links depend on; undo for merge and delete.
 - **Undo for destructive actions on books/series.** Series-merge already has a one-slot undo; deleting/removing works or series should get the same safety net. Delete-series and merge-duplicate-works both ship without undo, and duplicate-work merge suggestions can look confusingly similar (e.g. "Kill Bill: Volume 1" vs "Volume 2") with no visual emphasis on what differs, making a misclick easy to make and impossible to undo.
@@ -61,7 +58,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
 - **(Possible) Fill collection contents from Open Library.** Pre-tick a collection's checklist from an Open Library `table_of_contents` when one exists, for review — worth it once the library has more story collections. Parked from 2b slice 1b.
 
-- **Add a book by hand when no source has it.** Black Science Vol. 5 (*True Atonement*) is in neither Open Library nor Hardcover, so Add can't find it; a title/author/number form would cover it.
 
 ### Bugs and tech debt
 
@@ -117,6 +113,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-20 — **Add by hand, Added from, Look up, creator Add:** the Add page has a "Can't find it? Add it by hand" form (title, authors, year, ISBN, status, series and number; an ISBN already in the library opens that book); the book page says "Added <date> from the library import / a photo scan / following <series> / by hand" and hides an empty Editions & history; release rows have a visible "Look up ↗"; a creator follow's releases offer "Add" and "Other series…". Spec `docs/superpowers/specs/2026-12-20-add-by-hand-and-small-items-design.md`.
 - 2026-12-20 — **Die and Girl Genius linked to Hardcover (live):** Die to series 6554, Girl Genius to "Girl Genius Novels" (2825), not the comics series.
 - 2026-12-20 — **Same number twice:** Tidy's data gaps list series with two books at one number (same kind; no kind counts as main), linking to the series and both books, with an Ignore that holds until another book joins that number. Fixes use the existing Set number and Merge. Spec `docs/superpowers/specs/2026-12-20-same-number-twice-design.md`.
 - 2026-12-20 — **Hellblazer sorted out (live):** *Good Intentions* (Vol. 14) to #16 with *Hard Time* and *Freezes Over* removed; every Hellblazer book's note says which issues it collects; 11 reprint volumes added as want-to-read to fill the issue gaps. Vols. 6 *Bloodlines*, 10 *In the Line of Fire* and 18 *The Gift* aren't in Hardcover or Open Library.

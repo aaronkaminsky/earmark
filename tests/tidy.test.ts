@@ -315,9 +315,9 @@ test("a series with no numbers has no gap", () => {
 
 test("rows are ordered by series name, ignoring case", () => {
   const db = createTestDb();
-  numbered(db, "beta", [1, 3]);
-  numbered(db, "Alpha", [1, 3]);
-  expect(listDataGaps(db).missingNumber.map((g) => g.seriesName)).toEqual(["Alpha", "beta"]);
+  numbered(db, "Banana", [1, 3]);
+  numbered(db, "apple", [1, 3]);
+  expect(listDataGaps(db).missingNumber.map((g) => g.seriesName)).toEqual(["apple", "Banana"]);
 });
 
 test("ignoring hides the row until a further number goes missing, then lists them all", () => {

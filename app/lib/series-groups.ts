@@ -110,9 +110,13 @@ export function groupSeries(seriesId: string, allEntries: RawSeriesEntry[], mode
     ? allEntries.filter((e) => ISSUE_TITLE.test(e.book.title) && !e.book.compilation && !shown.has(String(e.book.id)))
     : [];
   const entries = issues.length ? allEntries.filter((e) => !issues.includes(e)) : allEntries;
+  // Hardcover's whole numbers left once the issues are gone, in order: 1, 6, 11 -> 1, 2, 3.
+  const rank = new Map([...new Set(entries.map((e) => e.position).filter(isMainNumber))].sort((a, b) => a - b).map((n, i) => [n, i + 1]));
   const titleNumber = (e: RawSeriesEntry): number | null => {
-    const m = issues.length ? VOLUME_NUMBER.exec(e.book.title) : null;
-    return m ? Number(m[1]) : null;
+    if (!issues.length) return null;
+    const m = VOLUME_NUMBER.exec(e.book.title);
+    if (m) return Number(m[1]);
+    return isMainNumber(e.position) ? rank.get(e.position)! : null;
   };
   const ownNumbering = entries.filter((e) => isMainNumber(e.position)).length >= 2;
   const mainSub = ownNumbering ? null : mainSubSeries(entries);

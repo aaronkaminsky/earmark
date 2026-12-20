@@ -595,3 +595,11 @@ test("without issues, a Vol. N title keeps Hardcover's number", () => {
   ], "volumes");
   expect(member(g, "Hammer Library Edition, Vol. 2").position).toBe(3);
 });
+
+test("where issues were hidden, volumes without a number in the title are numbered in Hardcover's order", () => {
+  const g = groupSeries("1", [
+    vol(entry(1, "Alex + Ada", 1)), entry(2, "Alex + Ada #1", 1), entry(3, "Alex + Ada #6", 6),
+    vol({ ...entry(4, "Alex + Ada", 6), book: { ...entry(4, "Alex + Ada", 6).book, id: 4 } }), vol(entry(5, "Alex + Ada", 11)), entry(6, "Alex + Ada #12", 12),
+  ], "volumes");
+  expect(visibleMembers(g).filter((m) => m.group === "main").map((m) => [m.externalId, m.position])).toEqual([["1", 1], ["4", 2], ["5", 3]]);
+});

@@ -7,6 +7,7 @@ import { Button } from "../components/Button";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
+import { addedFrom } from "../lib/added-from.server";
 import { expectsCreators } from "../lib/media";
 import { GAP } from "../lib/ui";
 import { Input } from "../components/Input";
@@ -63,6 +64,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   return {
     w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
+    added: addedFrom(db, id),
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
     snapshot: workSnapshot(db, id)!,
@@ -306,7 +308,7 @@ function YearLabel({ year, unpublished }: { year: number | null; unpublished: bo
 }
 
 export default function WorkPage() {
-  const { w, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl } = useLoaderData<typeof loader>();
+  const { w, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
@@ -348,6 +350,9 @@ export default function WorkPage() {
           </RowMenu>
         )}
       />
+      {added.at ? (
+        <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">Added {added.at}{added.from ? ` ${added.from}` : ""}</p>
+      ) : null}
       {merged ? (
         <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
           Merged "{merged}" into this book.
@@ -522,13 +527,15 @@ export default function WorkPage() {
         </Form>
       </EditSection>
 
-      <section aria-labelledby="history-heading" className="border-t border-gray-200 py-3 text-sm dark:border-gray-800">
-        <h2 id="history-heading" className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Editions &amp; history</h2>
-        <ul className="space-y-0.5 text-gray-600 dark:text-gray-400">
-          {editions.map((e) => <li key={`e${e.id}`}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}
-          {events.map((e) => <li key={`h${e.id}`}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}
-        </ul>
-      </section>
+      {editions.length || events.length ? (
+        <section aria-labelledby="history-heading" className="border-t border-gray-200 py-3 text-sm dark:border-gray-800">
+          <h2 id="history-heading" className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Editions &amp; history</h2>
+          <ul className="space-y-0.5 text-gray-600 dark:text-gray-400">
+            {editions.map((e) => <li key={`e${e.id}`}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}
+            {events.map((e) => <li key={`h${e.id}`}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}
+          </ul>
+        </section>
+      ) : null}
 
       {showMaintenance ? (
         <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} open={maintenanceOpen} />

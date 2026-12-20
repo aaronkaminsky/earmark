@@ -3,7 +3,7 @@ import { createTestDb, getDb } from "../app/db/client.server";
 import { creator, follow, libraryEntry, release, series, seriesWork, work, workCreator } from "../app/db/schema";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { dismissDuplicate, findDuplicateWorkGroups } from "../app/lib/catalog.server";
-import { ignoreGap, listDataGaps, tidyCount } from "../app/lib/tidy.server";
+import { ignoreGap, ignoreSameNumber, listDataGaps, tidyCount } from "../app/lib/tidy.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -46,6 +46,7 @@ test("listDataGaps lists the three kinds and nothing else", () => {
   expect(gaps.seriesPosition).toEqual([{ seriesId: s, seriesName: "S", workId: a, title: "A" }]);
   expect(gaps.noCreators).toEqual([{ workId: b, title: "B" }]);
   expect(gaps.noYear).toEqual([{ workId: c, title: "C", mediaType: "book" }]);
+  expect(gaps.sameNumber).toEqual([]);
 });
 
 test("a movie or show with no creators is not a creator gap, but a missing year still is", () => {
@@ -194,4 +195,61 @@ test("a group stays when one pair is dismissed but both still pair with a third"
   const [a, b, c] = twins(db, 3);
   dismissDuplicate(db, a, [b]);
   expect(findDuplicateWorkGroups(db)[0].works.map((w) => w.id).sort()).toEqual([a, b, c].sort());
+});
+
+function placeKind(db: TestDb, seriesId: number, workId: number, position: number | null, kind: "main" | "spinoff" | "stories" | "other" | null) {
+  db.insert(seriesWork).values({ seriesId, workId, position, kind }).run();
+}
+
+test("two books at one number in a series are listed, with no kind counting as main", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "Hellblazer");
+  const a = addWork(db, "Rake");
+  const b = addWork(db, "Last Man Standing");
+  placeKind(db, s, a, 11, null);
+  placeKind(db, s, b, 11, "main");
+  expect(listDataGaps(db).sameNumber).toEqual([{ seriesId: s, seriesName: "Hellblazer", position: 11,
+    books: [{ workId: b, title: "Last Man Standing" }, { workId: a, title: "Rake" }] }]);
+});
+
+test("a side story sharing a main book's number is not listed", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "Saga");
+  placeKind(db, s, addWork(db, "Main Two"), 2, null);
+  placeKind(db, s, addWork(db, "Side Two"), 2, "spinoff");
+  expect(listDataGaps(db).sameNumber).toEqual([]);
+});
+
+test("a book in two series at different numbers is not listed, and a decimal number clash is", () => {
+  const db = createTestDb();
+  const s1 = addSeries(db, "One");
+  const s2 = addSeries(db, "Two");
+  const shared = addWork(db, "Shared");
+  placeKind(db, s1, shared, 1, null);
+  placeKind(db, s2, shared, 3, null);
+  placeKind(db, s2, addWork(db, "Half A"), 11.5, null);
+  placeKind(db, s2, addWork(db, "Half B"), 11.5, null);
+  expect(listDataGaps(db).sameNumber.map((g) => [g.seriesName, g.position])).toEqual([["Two", 11.5]]);
+});
+
+test("ignoring a clash hides it until another book joins that number", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "S");
+  const a = addWork(db, "A");
+  const b = addWork(db, "B");
+  placeKind(db, s, a, 4, null);
+  placeKind(db, s, b, 4, null);
+  ignoreSameNumber(db, s, 4);
+  expect(listDataGaps(db).sameNumber).toEqual([]);
+  placeKind(db, s, addWork(db, "C"), 4, null);
+  expect(listDataGaps(db).sameNumber.map((g) => g.books.length)).toEqual([3]);
+});
+
+test("tidyCount includes same-number clashes", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "S");
+  const before = tidyCount(db);
+  placeKind(db, s, addWork(db, "A"), 4, null);
+  placeKind(db, s, addWork(db, "B"), 4, null);
+  expect(tidyCount(db)).toBe(before + 1);
 });

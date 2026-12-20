@@ -10,7 +10,7 @@ import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
 import type { LibraryStatus } from "./import.server";
 import { combineEntries } from "./merge-entries";
-import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
+import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName, otherIsbnForm } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string, skip: (workId: number) => boolean = () => false): number | null {
   const rows = db.$client.prepare(
@@ -113,6 +113,44 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
   }
 
   return { workId: w.id, created: true };
+}
+
+export type HandBook = {
+  title: string; authors: string[]; year: number | null; isbn: string | null;
+  status: LibraryStatus; seriesId: number | null; position: number | null;
+};
+
+/**
+ * A book no source has, typed in by the user: no outside link, so nothing ever looks it up on its own.
+ * An ISBN already in the library means the book is already here, so that book is returned unchanged; a
+ * matching title is not enough (two volumes can share a title).
+ */
+export function addBookByHand(db: Db, input: HandBook): { workId: number; created: boolean } {
+  const b = { ...input, isbn: input.isbn ? cleanIsbn(input.isbn) : null };
+  return db.transaction(() => {
+    if (b.isbn) {
+      // Either length may be stored, so look for both forms of the typed ISBN.
+      for (const isbn of [b.isbn, otherIsbnForm(b.isbn)]) {
+        if (!isbn) continue;
+        const col = isbn.length === 13 ? edition.isbn13 : edition.isbn10;
+        const [found] = db.select({ workId: edition.workId }).from(edition).where(eq(col, isbn)).all();
+        if (found) return { workId: found.workId, created: false };
+      }
+    }
+    const [w] = db.insert(work).values({ title: b.title, firstPublicationYear: b.year }).returning().all();
+    for (const name of b.authors) {
+      db.insert(creator).values({ name }).onConflictDoNothing().run();
+      const [cr] = db.select().from(creator).where(eq(creator.name, name)).all();
+      db.insert(workCreator).values({ workId: w.id, creatorId: cr.id }).onConflictDoNothing().run();
+    }
+    if (b.isbn) {
+      db.insert(edition).values({ workId: w.id, isbn13: b.isbn.length === 13 ? b.isbn : null, isbn10: b.isbn.length === 10 ? b.isbn : null }).run();
+    }
+    if (b.seriesId != null) db.insert(seriesWork).values({ seriesId: b.seriesId, workId: w.id, position: b.position }).run();
+    upsertLibraryEntry(db, w.id, { status: b.status });
+    recordManualRead(db, w.id, b.status);
+    return { workId: w.id, created: true };
+  });
 }
 
 export function upsertLibraryEntry(

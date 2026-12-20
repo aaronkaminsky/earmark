@@ -14,6 +14,22 @@ export function normalizeCreatorName(raw: string): string {
   return `${first} ${last}`.replace(/\s+/g, " ").trim();
 }
 
+/** The same ISBN in its other length (ISBN-10 <-> 978-prefixed ISBN-13), or null when there is none. */
+export function otherIsbnForm(isbn: string): string | null {
+  if (isbn.length === 10) {
+    const body = `978${isbn.slice(0, 9)}`;
+    const sum = [...body].reduce((acc, d, i) => acc + Number(d) * (i % 2 ? 3 : 1), 0);
+    return body + ((10 - (sum % 10)) % 10);
+  }
+  if (isbn.length === 13 && isbn.startsWith("978")) {
+    const body = isbn.slice(3, 12);
+    const sum = [...body].reduce((acc, d, i) => acc + Number(d) * (10 - i), 0);
+    const check = (11 - (sum % 11)) % 11;
+    return body + (check === 10 ? "X" : String(check));
+  }
+  return null;
+}
+
 export function cleanIsbn(raw: string): string | null {
   const digits = raw.replace(/[^0-9Xx]/g, "");
   if (digits.length === 13 || digits.length === 10) return digits.toUpperCase();

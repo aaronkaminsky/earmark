@@ -1,4 +1,4 @@
-import { Bell, Search } from "lucide-react";
+import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Form, Link, useSubmit } from "react-router";
 import { isNonEnglish } from "../lib/language";
@@ -116,10 +116,10 @@ function GroupBlock({ group, open, onOpenChange }: {
                   <a
                     href={`https://www.google.com/search?q=${encodeURIComponent(`${r.title} ${r.author ?? ""}`.trim())}`}
                     target="_blank" rel="noreferrer"
-                    className="text-gray-400 hover:text-orange-600 dark:hover:text-orange-400"
-                    aria-label={`Search the web for ${r.title}`}
+                    className="text-xs text-gray-600 underline hover:text-orange-700 dark:text-gray-300 dark:hover:text-orange-400"
+                    aria-label={`Look up ${r.title} on the web (opens in a new tab)`}
                   >
-                    <Search className="inline h-3.5 w-3.5" aria-hidden="true" />
+                    Look up ↗
                   </a>
                 </span>
               </label>
@@ -142,8 +142,15 @@ function GroupBlock({ group, open, onOpenChange }: {
                   <option value="in_progress">in progress</option>
                   <option value="read">read</option>
                 </Select>
-                <Button type="submit" name="intent" value="add" size="sm">Add to series</Button>
-                <Button type="submit" name="intent" value="add_library" variant="secondary" size="sm">Library only</Button>
+                {group.targetType === "creator" ? (
+                  // A creator follow has no series to add to, so its add is the library-only one.
+                  <Button type="submit" name="intent" value="add_library" size="sm">Add</Button>
+                ) : (
+                  <>
+                    <Button type="submit" name="intent" value="add" size="sm">Add to series</Button>
+                    <Button type="submit" name="intent" value="add_library" variant="secondary" size="sm">Library only</Button>
+                  </>
+                )}
                 <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>
               </Form>
             </li>

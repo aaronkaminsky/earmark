@@ -235,3 +235,19 @@ test("set_priority on a book not in the library is a 400 and adds nothing", asyn
   expect(res.init?.status ?? res.status).toBe(400);
   expect(getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all()).toEqual([]);
 });
+
+test("the book page says when and where a book was added, and hides an empty Editions & history", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { addBookByHand } = await import("../app/lib/catalog.server");
+  const { workId } = addBookByHand(getDb(), { title: "Typed In Book", authors: ["Some Writer"], year: 2020, isbn: null, status: "want_to_read", seriesId: null, position: null });
+  const html = await render(workId);
+  expect(html).toMatch(/Added \d{4}-\d{2}-\d{2} by hand/);
+  expect(html).not.toContain("Editions &amp; history");
+});
+
+test("Editions & history shows when the book has an edition", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { addBookByHand } = await import("../app/lib/catalog.server");
+  const { workId } = addBookByHand(getDb(), { title: "Typed With ISBN", authors: [], year: null, isbn: "9780000000019", status: "want_to_read", seriesId: null, position: null });
+  expect(await render(workId)).toContain("Editions &amp; history");
+});

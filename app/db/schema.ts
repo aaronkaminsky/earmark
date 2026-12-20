@@ -230,9 +230,10 @@ export const jobRun = sqliteTable("job_run", {
   finishedAt: text("finished_at"),
 });
 
-/** A data gap the user chose to leave. series_id is 0 for the work-level kinds, never NULL. */
+/** A data gap the user chose to leave. series_id is 0 for the work-level kinds, never NULL.
+ * For `missing_number`, work_id holds the missing number and series_id the series. */
 export const gapIgnore = sqliteTable("gap_ignore", {
-  kind: text("kind", { enum: ["series_position", "no_creators", "no_year", "same_number"] }).notNull(),
+  kind: text("kind", { enum: ["series_position", "no_creators", "no_year", "same_number", "missing_number"] }).notNull(),
   workId: integer("work_id").notNull(),
   seriesId: integer("series_id").notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),

@@ -203,7 +203,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
       seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }],
       noCreators: [{ workId: 22, title: "Nameless" }],
       noYear: [{ workId: 23, title: "Undated", mediaType: "book" }, { workId: 24, title: "Filmy", mediaType: "movie" }],
-      newlyPublished: [], waiting: [],
+      newlyPublished: [], waiting: [], sameNumber: [],
     },
   });
   const at = ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"].map((t) => {
@@ -235,7 +235,7 @@ test("the page renders the four sections in order, with linked, ignorable gap it
 test("empty sections still render with Nothing here.", async () => {
   const html = await render({
     duplicates: [], releases: { groups: [] }, suggestions: [],
-    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [] },
+    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [] },
   });
   for (const t of ["Possible duplicates", "New releases", "Suggested follows", "Data gaps"]) {
     expect(html).toMatch(new RegExp(`<h2[^>]*>${t}(?:<|\\s)`));
@@ -296,7 +296,7 @@ test("set_series_kind sets the kind, keeps position, redirects; bad kind is a 40
 test("render: Not a duplicate beside Keep this one, and a kind select per no-position row", async () => {
   const html = await render({
     duplicates: [{ key: "k", works: [{ id: 31, title: "Dup A" }, { id: 32, title: "Dup B" }] }],
-    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [], newlyPublished: [], waiting: [] },
+    gaps: { seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }], noCreators: [], noYear: [], newlyPublished: [], waiting: [], sameNumber: [] },
   });
   expect(html.match(/>Not a duplicate</g)).toHaveLength(2);
   expect(html.match(/>Keep this one</g)).toHaveLength(2);
@@ -351,7 +351,7 @@ test("the page shows Newly published with a Seen button and Waiting to be publis
     gaps: {
       seriesPosition: [], noCreators: [], noYear: [],
       newlyPublished: [{ workId: 31, title: "Fresh Book", year: 2026 }],
-      waiting: [{ workId: 32, title: "Future Book", year: 2027 }, { workId: 33, title: "Undated Future", year: null }],
+      waiting: [{ workId: 32, title: "Future Book", year: 2027 }, { workId: 33, title: "Undated Future", year: null }], sameNumber: [],
     },
   });
   expect(html).toContain("Newly published");
@@ -368,8 +368,38 @@ test("a book with a future year but no flag still shows as waiting", async () =>
 
 test("Waiting to be published still shows when there are no data gaps at all", async () => {
   const html = await render({
-    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [{ workId: 41, title: "Lone Future Book", year: 2027 }] },
+    gaps: { seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [{ workId: 41, title: "Lone Future Book", year: 2027 }], sameNumber: [] },
   });
   expect(html).toContain("Waiting to be published");
   expect(html).toContain("Lone Future Book");
+});
+
+test("the page lists a same-number clash with links to the series and both books, and an Ignore", async () => {
+  const html = await render({
+    gaps: {
+      seriesPosition: [], noCreators: [], noYear: [], newlyPublished: [], waiting: [],
+      sameNumber: [{ seriesId: 31, seriesName: "Hellblazer", position: 11.5, books: [{ workId: 41, title: "Rake" }, { workId: 42, title: "Last Man Standing" }] }],
+    },
+  });
+  const gapSection = html.slice(html.indexOf("Data gaps"));
+  expect(gapSection).toMatch(/<summary[^>]*>Same number twice\s/);
+  const row = gapSection.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/series\/31"[\s\S]*?<\/li>/)?.[0] ?? "";
+  expect(row).toMatch(/href="\/series\/31"[^>]*>Hellblazer #11\.5</);
+  expect(row).toContain('href="/works/41"');
+  expect(row).toContain('href="/works/42"');
+  expect(row).toContain('name="intent" value="ignore_same_number"');
+  expect(row).toContain('name="seriesId" value="31"');
+  expect(row).toContain('name="position" value="11.5"');
+});
+
+test("ignore_same_number hides the clash and redirects; a bad position is a 400", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Clash Saga" }).returning().all();
+  for (const title of ["Clash A", "Clash B"]) db.insert(seriesWork).values({ seriesId: s.id, workId: addWork(title), position: 7 }).run();
+  expect(listDataGaps(db).sameNumber.some((g) => g.seriesId === s.id)).toBe(true);
+  const res = await post({ intent: "ignore_same_number", seriesId: String(s.id), position: "7" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("Location")).toBe("/tidy");
+  expect(listDataGaps(db).sameNumber.some((g) => g.seriesId === s.id)).toBe(false);
+  await expect(post({ intent: "ignore_same_number", seriesId: String(s.id), position: "x" })).rejects.toMatchObject({ status: 400 });
 });

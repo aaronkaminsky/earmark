@@ -17,7 +17,7 @@ import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
-import { GAP_KINDS, type GapKind, ignoreGap, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
+import { GAP_KINDS, type GapKind, ignoreGap, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -49,6 +49,15 @@ export async function action({ request }: Route.ActionArgs) {
     if (workId === null) throw new Response("bad work", { status: 400 });
     if (kind === "series_position" && seriesId === null) throw new Response("bad series", { status: 400 });
     ignoreGap(db, kind as GapKind, workId, kind === "series_position" ? seriesId! : undefined);
+    return redirect("/tidy");
+  }
+
+  if (form.get("intent") === "ignore_same_number") {
+    const seriesId = positiveInt(form.get("seriesId"));
+    const position = Number(form.get("position"));
+    if (seriesId === null) throw new Response("bad series", { status: 400 });
+    if (!Number.isFinite(position) || String(form.get("position") ?? "").trim() === "") throw new Response("bad position", { status: 400 });
+    ignoreSameNumber(db, seriesId, position);
     return redirect("/tidy");
   }
 
@@ -135,7 +144,8 @@ function GapList({ title, count, tone = "accent", children }: { title: string; c
 export default function Tidy() {
   const { duplicates, releases, checkState, suggestions, gaps } = useLoaderData<typeof loader>();
   const releaseCount = releases.groups.reduce((n, g) => n + g.rows.length, 0);
-  const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length;
+  const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
+    + gaps.sameNumber.length;
   return (
     <div>
       <PageHeader title="Tidy up" />
@@ -250,6 +260,30 @@ export default function Tidy() {
                     </Form>
                     <IgnoreForm kind="series_position" workId={g.workId} seriesId={g.seriesId} />
                   </div>
+                </li>
+              ))}
+            </ul>
+          </GapList>
+          <GapList title="Same number twice" count={gaps.sameNumber.length}>
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.sameNumber.map((g) => (
+                <li key={`${g.seriesId}-${g.position}-${g.books[0].workId}`} className="flex items-center justify-between gap-2 py-2">
+                  <span>
+                    <Link to={`/series/${g.seriesId}`} className={`font-medium ${LINK}`}>{g.seriesName} #{g.position}</Link>
+                    {": "}
+                    {g.books.map((b, i) => (
+                      <span key={b.workId}>
+                        {i > 0 ? " · " : null}
+                        <Link to={`/works/${b.workId}`} className={LINK}>{b.title}</Link>
+                      </span>
+                    ))}
+                  </span>
+                  <Form method="post" preventScrollReset>
+                    <input type="hidden" name="intent" value="ignore_same_number" />
+                    <input type="hidden" name="seriesId" value={g.seriesId} />
+                    <input type="hidden" name="position" value={g.position} />
+                    <Button type="submit" variant="secondary" size="sm">Ignore</Button>
+                  </Form>
                 </li>
               ))}
             </ul>

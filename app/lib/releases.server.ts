@@ -312,7 +312,7 @@ export async function runReleaseCheck(
       progress(next.length);
     }
     // Books waiting to be published ride along on every run; this step never fails the run.
-    try { await checkUnpublished(db, opts.seriesSource ?? null); } catch { /* checkUnpublished already fails soft */ }
+    try { await checkUnpublished(db, opts.seriesSource ?? null); } catch (e) { console.error("unpublished check failed:", e); }
   } catch (e) {
     db.update(jobRun).set({ status: "failed", summary: String(e), finishedAt: new Date().toISOString() })
       .where(eq(jobRun.id, run.id)).run();

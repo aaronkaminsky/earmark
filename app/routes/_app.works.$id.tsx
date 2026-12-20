@@ -98,11 +98,13 @@ export async function action({ request, params }: Route.ActionArgs) {
       if (!Number.isInteger(n)) throw new Response("bad publication year", { status: 400 });
       firstPublicationYear = n;
     }
+    const unpublished = unpublishedOnSave(form.get("unpublished") === "on", firstPublicationYear);
     getDb().update(work).set({
       title,
       mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
       firstPublicationYear,
-      unpublished: unpublishedOnSave(form.get("unpublished") === "on", firstPublicationYear),
+      unpublished,
+      ...(unpublished ? { publishedNoticeAt: null } : {}),
     }).where(eq(work.id, Number(params.id))).run();
     return null;
   }

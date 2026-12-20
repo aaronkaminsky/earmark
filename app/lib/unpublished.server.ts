@@ -20,14 +20,14 @@ export function unpublishedOnSave(checked: boolean, year: number | null, now = n
 
 /**
  * Notices Unpublished books that have come out. A Hardcover date on or before today publishes the book; a later date
- * fills in its year and keeps it Unpublished. Without a date, a book whose own year has arrived is published as due.
+ * fills in its year and keeps it Unpublished. Without a date, a book is published as due once its year is over.
  * Published here means: year set, flag cleared, and a notice for Tidy's "Newly published". Hardcover failing changes
  * nothing it would have answered; the due path still runs.
  */
 export async function checkUnpublished(db: Db, source: SeriesSource | null, now = new Date()): Promise<{ published: number; dated: number }> {
   // Any writer (Add, import, a release) can store a future year without the flag; flag those first, so the rest of
   // this check, and the day their year arrives, sees them.
-  db.$client.prepare("UPDATE work SET unpublished = 1 WHERE unpublished = 0 AND first_publication_year > ?").run(thisYear(now));
+  db.$client.prepare("UPDATE work SET unpublished = 1, published_notice_at = NULL WHERE unpublished = 0 AND first_publication_year > ?").run(thisYear(now));
   const rows = db.$client.prepare(
     `SELECT w.id id, w.first_publication_year year,
        (SELECT e.value FROM external_id e WHERE e.entity_type = 'work' AND e.entity_id = w.id AND e.provider = 'hardcover' LIMIT 1) hardcoverId
@@ -50,7 +50,7 @@ export async function checkUnpublished(db: Db, source: SeriesSource | null, now 
     if (date && date <= today) {
       db.update(work).set({ firstPublicationYear: year, unpublished: false, publishedNoticeAt: stamp }).where(eq(work.id, r.id)).run();
       published++;
-    } else if (!date && year != null && year <= thisYear(now)) {
+    } else if (!date && year != null && year < thisYear(now)) {
       db.update(work).set({ firstPublicationYear: year, unpublished: false, publishedNoticeAt: stamp }).where(eq(work.id, r.id)).run();
       published++;
     } else if (known != null && known !== r.year) {

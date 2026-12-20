@@ -73,19 +73,21 @@ test("no Hardcover date and no year changes nothing", async () => {
   expect(state(db, id)).toEqual({ year: null, unpublished: true, noticed: false });
 });
 
-test("a linked book whose own year has arrived, with no Hardcover date, comes back as due", async () => {
+test("a linked book whose own year is over, with no Hardcover date, comes back as due", async () => {
   const db = createTestDb();
-  const id = book(db, { hardcover: "1", year: 2026 });
+  const id = book(db, { hardcover: "1", year: 2025 });
   await checkUnpublished(db, stub({}), now);
-  expect(state(db, id)).toEqual({ year: 2026, unpublished: false, noticed: true });
+  expect(state(db, id)).toEqual({ year: 2025, unpublished: false, noticed: true });
 });
 
-test("an unlinked book whose year has arrived comes back as due; one with a future year stays", async () => {
+test("an unlinked book whose year is over comes back as due; this year's and a future year's stay", async () => {
   const db = createTestDb();
-  const due = book(db, { year: 2026 });
+  const due = book(db, { year: 2025 });
+  const current = book(db, { year: 2026 });
   const later = book(db, { year: 2027 });
   await checkUnpublished(db, stub({}), now);
-  expect(state(db, due)).toEqual({ year: 2026, unpublished: false, noticed: true });
+  expect(state(db, due)).toEqual({ year: 2025, unpublished: false, noticed: true });
+  expect(state(db, current)).toEqual({ year: 2026, unpublished: true, noticed: false });
   expect(state(db, later)).toEqual({ year: 2027, unpublished: true, noticed: false });
 });
 
@@ -115,4 +117,33 @@ test("a book given a future year without the flag (e.g. added from a release) is
   const id = book(db, { year: 2027, unpublished: false });
   await checkUnpublished(db, stub({}), now);
   expect(state(db, id)).toEqual({ year: 2027, unpublished: true, noticed: false });
+});
+
+test("a Hardcover year of this year with no date fills the year but keeps the book Unpublished", async () => {
+  const db = createTestDb();
+  const id = book(db, { hardcover: "1" });
+  await checkUnpublished(db, stub({ "1": { releaseDate: null, releaseYear: 2026 } }), now);
+  expect(state(db, id)).toEqual({ year: 2026, unpublished: true, noticed: false });
+});
+
+test("a Hardcover year already over, with no date, publishes the book", async () => {
+  const db = createTestDb();
+  const id = book(db, { hardcover: "1" });
+  await checkUnpublished(db, stub({ "1": { releaseDate: null, releaseYear: 2024 } }), now);
+  expect(state(db, id)).toEqual({ year: 2024, unpublished: false, noticed: true });
+});
+
+test("a book flagged Unpublished with this year's year is not undone by the check", async () => {
+  const db = createTestDb();
+  const id = book(db, { year: 2026 });
+  await checkUnpublished(db, stub({}), now);
+  expect(state(db, id)).toEqual({ year: 2026, unpublished: true, noticed: false });
+});
+
+test("flagging a future-year book clears an old Newly published notice", async () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "A Book", unpublished: false, firstPublicationYear: 2027, publishedNoticeAt: "2026-01-01T00:00:00Z" })
+    .returning().all();
+  await checkUnpublished(db, stub({}), now);
+  expect(state(db, w.id)).toEqual({ year: 2027, unpublished: true, noticed: false });
 });

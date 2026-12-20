@@ -10,7 +10,7 @@ import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
 import type { LibraryStatus } from "./import.server";
 import { combineEntries } from "./merge-entries";
-import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName } from "./normalize";
+import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName, otherIsbnForm } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string, skip: (workId: number) => boolean = () => false): number | null {
   const rows = db.$client.prepare(
@@ -129,9 +129,13 @@ export function addBookByHand(db: Db, input: HandBook): { workId: number; create
   const b = { ...input, isbn: input.isbn ? cleanIsbn(input.isbn) : null };
   return db.transaction(() => {
     if (b.isbn) {
-      const col = b.isbn.length === 13 ? edition.isbn13 : edition.isbn10;
-      const [found] = db.select({ workId: edition.workId }).from(edition).where(eq(col, b.isbn)).all();
-      if (found) return { workId: found.workId, created: false };
+      // Either length may be stored, so look for both forms of the typed ISBN.
+      for (const isbn of [b.isbn, otherIsbnForm(b.isbn)]) {
+        if (!isbn) continue;
+        const col = isbn.length === 13 ? edition.isbn13 : edition.isbn10;
+        const [found] = db.select({ workId: edition.workId }).from(edition).where(eq(col, isbn)).all();
+        if (found) return { workId: found.workId, created: false };
+      }
     }
     const [w] = db.insert(work).values({ title: b.title, firstPublicationYear: b.year }).returning().all();
     for (const name of b.authors) {

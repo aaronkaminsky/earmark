@@ -9,10 +9,9 @@ import { matchKey } from "./normalize";
  */
 export function addedFrom(db: Db, workId: number): { at: string | null; from: string | null } {
   const w = db.$client.prepare(
-    `SELECT w.title, w.created_at workCreated, le.created_at entryCreated,
-       (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id WHERE wc.work_id = w.id ORDER BY c.id LIMIT 1) author
+    `SELECT w.title, w.created_at workCreated, le.created_at entryCreated
      FROM work w LEFT JOIN library_entry le ON le.work_id = w.id WHERE w.id = ?`,
-  ).get(workId) as { title: string; workCreated: string; entryCreated: string | null; author: string | null } | undefined;
+  ).get(workId) as { title: string; workCreated: string; entryCreated: string | null } | undefined;
   if (!w) return { at: null, from: null };
   const at = (w.entryCreated ?? w.workCreated).slice(0, 10);
 
@@ -22,13 +21,18 @@ export function addedFrom(db: Db, workId: number): { at: string | null; from: st
      WHERE i.work_id = ? ORDER BY i.created_at LIMIT 1`,
   ).get(workId) as { source: string; at: string } | undefined;
   if (imp) sources.push({ at: imp.at, from: imp.source === "photo" ? "from a photo scan" : "from the library import" });
+  // A release's key uses whichever author its source listed first, so try every author of the book.
+  const authors = (db.$client.prepare(
+    "SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id WHERE wc.work_id = ?",
+  ).all(workId) as { name: string }[]).map((a) => a.name);
+  const keys = authors.length ? authors.map((a) => matchKey(w.title, a)) : [matchKey(w.title, undefined)];
   const rel = db.$client.prepare(
     `SELECT r.updated_at at, COALESCE(s.name, c.name) name FROM release r
      JOIN follow f ON f.id = r.follow_id
      LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
      LEFT JOIN creator c ON f.target_type = 'creator' AND c.id = f.target_id
-     WHERE r.state = 'added' AND r.match_key = ? ORDER BY r.updated_at LIMIT 1`,
-  ).get(matchKey(w.title, w.author ?? undefined)) as { at: string; name: string | null } | undefined;
+     WHERE r.state = 'added' AND r.match_key IN (SELECT value FROM json_each(?)) ORDER BY r.updated_at LIMIT 1`,
+  ).get(JSON.stringify(keys)) as { at: string; name: string | null } | undefined;
   if (rel?.name) sources.push({ at: rel.at, from: `from following ${rel.name}` });
   if (sources.length) {
     // Two timestamp formats live here ("YYYY-MM-DD HH:MM:SS" and ISO); compare them normalized.

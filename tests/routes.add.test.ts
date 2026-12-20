@@ -178,6 +178,10 @@ test("add_by_hand refuses a missing title, an invalid ISBN, a bad year and an un
     [{ title: "  " }, "Enter a title."],
     [{ title: "T", isbn: "12345" }, "That isn't a valid ISBN."],
     [{ title: "T", year: "19x" }, "Enter the year as a number."],
+    [{ title: "T", year: "1e3" }, "Enter the year as a number."],
+    [{ title: "T", year: "-5" }, "Enter the year as a number."],
+    [{ title: "T", position: "0x10" }, "Enter the series number as a number."],
+    [{ title: "T", position: "-1" }, "Enter the series number as a number."],
     [{ title: "T", seriesId: "999999" }, "That series doesn't exist."],
   ] as const) {
     const res = await postHand({ authors: "", year: "", isbn: "", status: "want_to_read", seriesId: "", position: "", ...fields });

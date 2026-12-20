@@ -123,14 +123,14 @@ function addByHand(db: ReturnType<typeof getDb>, form: FormData) {
   const title = text("title");
   if (!title) return fail("Enter a title.");
   const yearText = text("year");
+  if (yearText && !/^\d{1,4}$/.test(yearText)) return fail("Enter the year as a number.");
   const year = yearText ? Number(yearText) : null;
-  if (year !== null && !Number.isInteger(year)) return fail("Enter the year as a number.");
   const isbnText = text("isbn");
   const isbn = isbnText ? cleanIsbn(isbnText) : null;
   if (isbnText && !isbn) return fail("That isn't a valid ISBN.");
   const positionText = text("position");
+  if (positionText && !/^\d+(\.\d+)?$/.test(positionText)) return fail("Enter the series number as a number.");
   const position = positionText ? Number(positionText) : null;
-  if (position !== null && !Number.isFinite(position)) return fail("Enter the series number as a number.");
   const seriesText = text("seriesId");
   const seriesId = seriesText ? Number(seriesText) : null;
   if (seriesId !== null && !db.select({ id: series.id }).from(series).where(eq(series.id, seriesId)).get()) {

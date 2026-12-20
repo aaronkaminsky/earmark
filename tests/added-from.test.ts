@@ -59,3 +59,13 @@ test("a book with no outside link and no import was added by hand; otherwise onl
   const plain = book(db, "Searched");
   expect(addedFrom(db, plain)).toEqual({ at: "2026-07-11", from: null });
 });
+
+test("a co-authored book matches its release whichever author the release listed first", () => {
+  const db = createTestDb();
+  ingestCandidate(db, { provider: "t", externalId: "older", title: "Other", authors: ["Second Artist"], isbns: [] });
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: "co", title: "Co Book", authors: ["First Writer", "Second Artist"], isbns: [] });
+  const [s] = db.insert(series).values({ name: "Co Series" }).returning().all();
+  const [f] = db.insert(follow).values({ targetType: "series", targetId: s.id }).returning().all();
+  db.insert(release).values({ followId: f.id, title: "Co Book", provider: "hardcover", providerRef: "co", state: "added", matchKey: matchKey("Co Book", "First Writer") }).run();
+  expect(addedFrom(db, workId).from).toBe("from following Co Series");
+});

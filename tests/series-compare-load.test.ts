@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, release, series, seriesWork } from "../app/db/schema";
+import { externalId, pairingRejection, release, series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
@@ -294,4 +294,16 @@ test("loadComparison fills rejected, kept, unlistedOk, alsoIn and isbn", async (
   });
   expect(byTitle.get("Load Two")).toMatchObject({ rejected: [], kept: { bookId: "HB2", position: 5 }, unlistedOk: false, alsoIn: [] });
   expect(byTitle.get("Load Stray")).toMatchObject({ unlistedOk: true });
+});
+
+test("a rejected link never hides a valid one", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
+  const one = db.select().from(externalId).all().find((x) => x.value === "Load One")!.entityId;
+  db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB1" }).run();
+  db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB2" }).run();
+  db.insert(pairingRejection).values({ workId: one, hardcoverBookId: "HB1" }).run();
+  const { source } = stub([member(1, "Load One"), member(2, "Load Two")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  expect(allRows(c).map((r) => [r.member.title, r.kind])).toEqual([["Load One", "missing"], ["Load Two", "owned"]]);
 });

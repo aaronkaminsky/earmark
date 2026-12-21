@@ -76,7 +76,10 @@ export async function loadComparison(
      WHERE x.entity_type = 'work' AND x.provider = 'hardcover'
        AND x.entity_id IN (SELECT work_id FROM series_work WHERE series_id = ?) ORDER BY x.id`,
   ).all(seriesId) as { workId: number; value: string }[];
-  for (const l of linkRows) linksByWork.set(l.workId, [...(linksByWork.get(l.workId) ?? []), l.value]);
+  for (const l of linkRows) {
+    if (answers.rejected.get(l.workId)?.has(l.value)) continue;
+    linksByWork.set(l.workId, [...(linksByWork.get(l.workId) ?? []), l.value]);
+  }
   const isbns = [...new Set(rows.map((r) => r.isbn).filter((i): i is string => !!i))];
   const books: Map<string, IsbnBook> = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
   const hardcoverId = String(s.hardcoverSeriesId);
@@ -276,7 +279,8 @@ export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId
   if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
   const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
   // The same choice loadComparison makes, so "Use X" writes the member the page showed.
-  const chosen = inListLink(links.map((l) => l.value), new Set((members ?? []).map((m) => m.externalId)));
+  const rejected = answersFor(db, s.id, [workId]).rejected.get(workId);
+  const chosen = inListLink(links.map((l) => l.value).filter((v) => !rejected?.has(v)), new Set((members ?? []).map((m) => m.externalId)));
   const member = members?.find((m) => m.externalId === chosen);
   if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
   db.update(seriesWork).set({ position: member.position })

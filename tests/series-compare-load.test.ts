@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, release, series } from "../app/db/schema";
+import { externalId, release, series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
+import { keepPosition, markUnlistedOk, rejectPairing } from "../app/lib/series-answers.server";
 import { loadComparison } from "../app/lib/series-compare.server";
 import { setSeriesKind } from "../app/lib/series.server";
 import { allRows } from "../app/lib/series-standing";
@@ -269,4 +270,28 @@ test("a kind on a work that is not in Hardcover's list shows in that group's unl
   const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
   expect(c.groups.find((g) => g.kind === "stories" && g.name === null)!.unlisted.map((w) => w.title)).toEqual(["My Stray Tale"]);
   expect(c.extras.map((w) => w.title)).not.toContain("My Stray Tale");
+});
+
+test("loadComparison fills rejected, kept, unlistedOk, alsoIn and isbn", async () => {
+  const db = createTestDb();
+  const id = seed(db, [
+    { title: "Load One", isbn: "9780000000400", pos: 1 },
+    { title: "Load Two", isbn: "9780000000401", pos: 2 },
+    { title: "Load Stray", isbn: "9780000000402", pos: 7 },
+  ]);
+  const wid = (title: string) => db.select().from(externalId).all().find((x) => x.value === title)!.entityId;
+  rejectPairing(db, id, wid("Load One"), "HB9");
+  keepPosition(db, id, wid("Load Two"), "HB2", 5);
+  markUnlistedOk(db, id, wid("Load Stray"));
+  const other = db.insert(series).values({ name: "Aardvark Cycle" }).returning().get();
+  db.insert(seriesWork).values({ seriesId: other.id, workId: wid("Load One"), position: 3 }).run();
+  const { source } = stub([member(1, "Load One"), member(2, "Load Two")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  const byTitle = new Map([...allRows(c).flatMap((r) => ("work" in r ? [r.work] : [])), ...c.extras].map((x) => [x.title, x]));
+  expect(byTitle.get("Load One")).toMatchObject({
+    rejected: ["HB9"], kept: null, unlistedOk: false, isbn: "9780000000400",
+    alsoIn: [{ seriesId: other.id, name: "Aardvark Cycle", position: 3 }],
+  });
+  expect(byTitle.get("Load Two")).toMatchObject({ rejected: [], kept: { bookId: "HB2", position: 5 }, unlistedOk: false, alsoIn: [] });
+  expect(byTitle.get("Load Stray")).toMatchObject({ unlistedOk: true });
 });

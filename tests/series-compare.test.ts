@@ -142,3 +142,21 @@ test("a story pairs by its in-between number; other unpositioned members do not"
   // Positive control: at another number the story does not pair.
   expect(shape(compareSeries([story], [w("Novella", { position: 7 })], []))).toEqual([["Interlude", "missing", null]]);
 });
+
+test("a rejected entry is never paired by ISBN, title, number or as a fallback, and the work stays free", () => {
+  const work = w("One", { isbnBookId: "B1", position: 1, rejected: ["B1"] });
+  const c = compareSeries([m(1, "One")], [work], []);
+  expect(shape(c)).toEqual([["One", "missing", null]]);
+  expect(c.extras).toEqual([work]);
+  const byLink = compareSeries([m(1, "One")], [w("One", { linkedBookId: "B1", rejected: ["B1"] })], []);
+  expect(shape(byLink)).toEqual([["One", "missing", null]]);
+  const byNumber = compareSeries([m(1, "Uno")], [w("Other", { position: 1, rejected: ["B1"] })], []);
+  expect(shape(byNumber)).toEqual([["Uno", "missing", null]]);
+  const asFallback = compareSeries([], [w("Hid", { linkedBookId: "H1", rejected: ["H1"] })], [], [m(null, "Hid", "H1")]);
+  expect(shape(asFallback)).toEqual([["Hid", "missing", null]]);
+});
+
+test("a work that rejected one entry still pairs with another by title", () => {
+  const c = compareSeries([m(1, "Alpha"), m(2, "Beta")], [w("Beta", { rejected: ["B1"] })], []);
+  expect(shape(c)).toEqual([["Alpha", "missing", null], ["Beta", "assumed", "title"]]);
+});

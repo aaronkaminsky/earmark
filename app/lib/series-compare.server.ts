@@ -13,6 +13,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
 import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
+import { answersFor } from "./series-answers.server";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
@@ -53,7 +54,18 @@ export async function loadComparison(
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
-  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection"> & { isbn: string | null; collection: number })[];
+  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection" | "rejected" | "kept" | "unlistedOk" | "alsoIn"> & { isbn: string | null; collection: number })[];
+  const answers = answersFor(db, seriesId, rows.map((r) => r.workId));
+  const alsoInByWork = new Map<number, NonNullable<LibraryWork["alsoIn"]>>();
+  const alsoRows = db.$client.prepare(
+    `SELECT sw.work_id workId, sw.series_id seriesId, s.name, sw.position FROM series_work sw
+     JOIN series s ON s.id = sw.series_id
+     WHERE sw.series_id <> ? AND sw.work_id IN (SELECT work_id FROM series_work WHERE series_id = ?)
+     ORDER BY s.name, sw.series_id`,
+  ).all(seriesId, seriesId) as { workId: number; seriesId: number; name: string; position: number | null }[];
+  for (const a of alsoRows) {
+    alsoInByWork.set(a.workId, [...(alsoInByWork.get(a.workId) ?? []), { seriesId: a.seriesId, name: a.name, position: a.position }]);
+  }
   // A work can hold Hardcover links for other series' lists, or for a hidden edition, too: prefer a
   // visible member of this list, then a hidden or tag-only one.
   const memberIds = new Set(members.map((m) => m.externalId));
@@ -68,11 +80,14 @@ export async function loadComparison(
   const isbns = [...new Set(rows.map((r) => r.isbn).filter((i): i is string => !!i))];
   const books: Map<string, IsbnBook> = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
   const hardcoverId = String(s.hardcoverSeriesId);
-  const works: LibraryWork[] = rows.map(({ isbn, ...r }) => {
+  const works: LibraryWork[] = rows.map((r) => {
+    const { isbn } = r;
     const book = isbn ? books.get(isbn) : undefined;
     return {
       ...r, collection: !!r.collection, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
       inHardcoverList: !!book?.series.some((x) => x.externalId === hardcoverId),
+      rejected: [...(answers.rejected.get(r.workId) ?? [])], kept: answers.kept.get(r.workId) ?? null,
+      unlistedOk: answers.ok.has(r.workId), alsoIn: alsoInByWork.get(r.workId) ?? [],
     };
   });
   const f = getSeriesFollow(db, seriesId);

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, pairingRejection, release, series, seriesWork } from "../app/db/schema";
+import { externalId, pairingRejection, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
@@ -309,4 +309,17 @@ test("a rejected link never hides a valid one", async () => {
   const { source } = stub([member(1, "Load One"), member(2, "Load Two")]);
   const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
   expect(allRows(c).map((r) => [r.member.title, r.kind])).toEqual([["Load One", "missing"], ["Load Two", "owned"]]);
+});
+
+test("a work's is_collection column reaches the comparison as null, false or true", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load Unset", isbn: "9780000000410", pos: null }, { title: "Load No", isbn: "9780000000411", pos: null },
+    { title: "Load Yes", isbn: "9780000000412", pos: null }]);
+  const setFlag = (title: string, v: boolean) => db.update(work).set({ isCollection: v }).where(eq(work.title, title)).run();
+  setFlag("Load No", false);
+  setFlag("Load Yes", true);
+  const { source } = stub([member(1, "Load Elsewhere")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
+  const flags = Object.fromEntries(unlisted(c).map((w) => [w.title, w.collection]));
+  expect(flags).toEqual({ "Load Unset": null, "Load No": false, "Load Yes": true });
 });

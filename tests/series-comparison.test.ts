@@ -475,11 +475,22 @@ test("an assumed unflagged book offers it too; a flagged one offers Not a collec
   expect(html).toContain("collection</span>");
 });
 
-test("a Hardcover-flagged collection gets neither item; a main-group row and a duplicate row get neither", () => {
+test("the collection toggle offers Not a collection on a Hardcover-flagged row; the control offers Treat as a collection", () => {
   const hc = plainMenu(renderRows([plainRow("owned", "stories", null, { compilation: true })]));
   expect(hc).toContain("Contents…");
+  expect(hc).toContain("Not a collection");
+  expect(hc).toContain('name="on" value="0"');
   expect(hc).not.toContain("Treat as a collection");
-  expect(hc).not.toContain("Not a collection");
+  const plain = plainMenu(renderRows([plainRow("owned", "stories", null, { compilation: false })]));
+  expect(plain).toContain("Treat as a collection");
+  expect(plain).toContain('name="on" value="1"');
+  expect(plain).not.toContain("Not a collection");
+  const forcedOn = plainMenu(renderRows([plainRow("owned", "stories", true, { compilation: false })]));
+  expect(forcedOn).toContain("Not a collection");
+  const forcedOff = plainMenu(renderRows([plainRow("assumed", "stories", false, { compilation: true })]));
+  expect(forcedOff).toContain("Treat as a collection");
+  expect(forcedOff).toContain('name="on" value="1"');
+  expect(forcedOff).not.toContain("Contents…");
   const main = plainMenu(renderRows([plainRow("owned", "main", false)], "main"));
   expect(main).toContain("Remove Plain Book from series");
   expect(main).not.toContain("Treat as a collection");

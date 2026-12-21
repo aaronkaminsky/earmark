@@ -160,6 +160,18 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await expect(dialog).toBeHidden();
   await expect(collected.getByLabel("Actions for Tales Collected")).toBeFocused();
 
+  // Hardcover flags this one as a collection; Not a collection overrides that, and Treat as a collection brings it back.
+  await collected.getByLabel("Actions for Tales Collected").click();
+  await collected.getByRole("button", { name: "Not a collection" }).click();
+  await expect(row("Tale Alpha")).toContainText("not in library");
+  await collected.getByLabel("Actions for Tales Collected").click();
+  await expect(contentsButton).toHaveCount(0);
+  await collected.getByRole("button", { name: "Treat as a collection" }).click();
+  await expect(row("Tale Alpha")).toContainText("in Tales Collected");
+  await collected.getByLabel("Actions for Tales Collected").click();
+  await expect(contentsButton).toHaveText("Contents… (2)");
+  await collected.getByLabel("Actions for Tales Collected").click();
+
   // Saving keeps the page where it was: no scroll to the top.
   await page.setViewportSize({ width: 1000, height: 300 });
   await collected.getByLabel("Actions for Tales Collected").scrollIntoViewIfNeeded();

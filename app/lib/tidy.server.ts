@@ -20,6 +20,8 @@ export type DataGaps = {
   waiting: { workId: number; title: string; year: number | null }[];
   /** Two or more books at one number in a series, in the same kind group (no kind counts as main). */
   sameNumber: { seriesId: number; seriesName: string; position: number; books: { workId: number; title: string }[] }[];
+  /** Followed series with a whole number missing from 1 up to its highest whole main number; all of them, ascending. */
+  missingNumber: { seriesId: number; seriesName: string; numbers: number[] }[];
 };
 
 export function listDataGaps(db: Db): DataGaps {
@@ -58,7 +60,8 @@ export function listDataGaps(db: Db): DataGaps {
      WHERE w.unpublished = 1 OR w.first_publication_year > ?
      ORDER BY w.title COLLATE NOCASE`,
   ).all(thisYear()) as DataGaps["waiting"];
-  return { seriesPosition, noCreators, noYear, newlyPublished, waiting, sameNumber: sameNumberClashes(db) };
+  return { seriesPosition, noCreators, noYear, newlyPublished, waiting, sameNumber: sameNumberClashes(db),
+    missingNumber: missingNumberRows(db) };
 }
 
 type ClashRow = { seriesId: number; seriesName: string; position: number; grp: string; workId: number; title: string; ignored: number };
@@ -99,6 +102,53 @@ export function ignoreSameNumber(db: Db, seriesId: number, position: number): vo
   }
 }
 
+type MissingRow = { seriesId: number; seriesName: string; numbers: number[] };
+
+/** Whole numbers missing from every actively followed series' main group, ignored or not. */
+function missingNumbersNow(db: Db, seriesId?: number): MissingRow[] {
+  const rows = db.$client.prepare(
+    `SELECT s.id seriesId, s.name seriesName, sw.position position
+     FROM series_work sw
+     JOIN series s ON s.id = sw.series_id
+     WHERE sw.position IS NOT NULL AND (sw.kind IS NULL OR sw.kind = 'main')
+       AND (? IS NULL OR s.id = ?)
+       AND EXISTS (SELECT 1 FROM follow f WHERE f.target_type = 'series' AND f.target_id = s.id AND f.status = 'active')
+     ORDER BY s.name COLLATE NOCASE, s.id`,
+  ).all(seriesId ?? null, seriesId ?? null) as { seriesId: number; seriesName: string; position: number }[];
+  const bySeries = new Map<number, { name: string; positions: number[] }>();
+  for (const r of rows) {
+    const g = bySeries.get(r.seriesId) ?? { name: r.seriesName, positions: [] };
+    g.positions.push(r.position);
+    bySeries.set(r.seriesId, g);
+  }
+  const out: MissingRow[] = [];
+  for (const [id, { name, positions }] of bySeries) {
+    const held = new Set(positions.filter(Number.isInteger));
+    const top = Math.max(0, ...held);
+    const numbers: number[] = [];
+    for (let n = 1; n <= top; n++) if (!held.has(n)) numbers.push(n);
+    if (numbers.length > 0) out.push({ seriesId: id, seriesName: name, numbers });
+  }
+  return out;
+}
+
+/** Series with missing numbers; one the user ignored stays hidden until a number it didn't cover goes missing. */
+function missingNumberRows(db: Db): DataGaps["missingNumber"] {
+  const ignored = db.$client.prepare(`SELECT series_id seriesId, work_id n FROM gap_ignore WHERE kind = 'missing_number'`)
+    .all() as { seriesId: number; n: number }[];
+  const ignoredKeys = new Set(ignored.map((r) => `${r.seriesId}|${r.n}`));
+  return missingNumbersNow(db).filter((r) => r.numbers.some((n) => !ignoredKeys.has(`${r.seriesId}|${n}`)));
+}
+
+/** Ignores every number missing in this series now. */
+export function ignoreMissingNumbers(db: Db, seriesId: number): void {
+  for (const r of missingNumbersNow(db, seriesId)) {
+    for (const n of r.numbers) {
+      db.insert(gapIgnore).values({ kind: "missing_number", workId: n, seriesId }).onConflictDoNothing().run();
+    }
+  }
+}
+
 /** The user has seen that this book came out. */
 export function markPublishedSeen(db: Db, workId: number): void {
   db.update(work).set({ publishedNoticeAt: null }).where(eq(work.id, workId)).run();
@@ -114,5 +164,5 @@ export function tidyCount(db: Db): number {
     + newReleaseCount(db)
     + suggestedFollows(db, -1).length
     + gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
-    + gaps.sameNumber.length;
+    + gaps.sameNumber.length + gaps.missingNumber.length;
 }

@@ -3,7 +3,7 @@ import { createTestDb, getDb } from "../app/db/client.server";
 import { creator, follow, libraryEntry, release, series, seriesWork, work, workCreator } from "../app/db/schema";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { dismissDuplicate, findDuplicateWorkGroups } from "../app/lib/catalog.server";
-import { ignoreGap, ignoreSameNumber, listDataGaps, tidyCount } from "../app/lib/tidy.server";
+import { ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, tidyCount } from "../app/lib/tidy.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -47,6 +47,7 @@ test("listDataGaps lists the three kinds and nothing else", () => {
   expect(gaps.noCreators).toEqual([{ workId: b, title: "B" }]);
   expect(gaps.noYear).toEqual([{ workId: c, title: "C", mediaType: "book" }]);
   expect(gaps.sameNumber).toEqual([]);
+  expect(gaps.missingNumber).toEqual([]);
 });
 
 test("a movie or show with no creators is not a creator gap, but a missing year still is", () => {
@@ -251,5 +252,94 @@ test("tidyCount includes same-number clashes", () => {
   const before = tidyCount(db);
   placeKind(db, s, addWork(db, "A"), 4, null);
   placeKind(db, s, addWork(db, "B"), 4, null);
+  expect(tidyCount(db)).toBe(before + 1);
+});
+
+function followSeries(db: TestDb, id: number) {
+  setSeriesFollowStatus(db, id, "active");
+}
+
+function numbered(db: TestDb, name: string, positions: number[], o: { follow?: boolean } = {}) {
+  const s = addSeries(db, name);
+  if (o.follow !== false) followSeries(db, s);
+  positions.forEach((p, i) => placeKind(db, s, addWork(db, `${name} ${i}`), p, null));
+  return s;
+}
+
+test("a followed series with 1, 2, 4 is missing 3", () => {
+  const db = createTestDb();
+  const s = numbered(db, "Gappy", [1, 2, 4]);
+  expect(listDataGaps(db).missingNumber).toEqual([{ seriesId: s, seriesName: "Gappy", numbers: [3] }]);
+});
+
+test("an unfollowed or archived series is not checked", () => {
+  const db = createTestDb();
+  numbered(db, "Never", [1, 3], { follow: false });
+  const b = numbered(db, "Archived", [1, 3]);
+  setSeriesFollowStatus(db, b, "archived");
+  expect(listDataGaps(db).missingNumber).toEqual([]);
+});
+
+test("a series starting at 2 is missing 1", () => {
+  const db = createTestDb();
+  numbered(db, "Late", [2, 3]);
+  expect(listDataGaps(db).missingNumber.map((g) => g.numbers)).toEqual([[1]]);
+});
+
+test("a fractional number neither fills nor raises the top", () => {
+  const db = createTestDb();
+  const a = numbered(db, "A", [1, 2.5, 4]);
+  numbered(db, "B", [1, 2, 3.5]);
+  numbered(db, "C", [1, 2.5]);
+  expect(listDataGaps(db).missingNumber).toEqual([
+    { seriesId: a, seriesName: "A", numbers: [2, 3] },
+  ]);
+});
+
+test("a side story doesn't fill a gap or raise the top; no kind counts as main", () => {
+  const db = createTestDb();
+  const s = addSeries(db, "Mixed");
+  followSeries(db, s);
+  placeKind(db, s, addWork(db, "One"), 1, null);
+  placeKind(db, s, addWork(db, "Two"), 2, "spinoff");
+  placeKind(db, s, addWork(db, "Three"), 3, "main");
+  placeKind(db, s, addWork(db, "Five"), 5, "spinoff");
+  expect(listDataGaps(db).missingNumber).toEqual([{ seriesId: s, seriesName: "Mixed", numbers: [2] }]);
+});
+
+test("a series with no numbers has no gap", () => {
+  const db = createTestDb();
+  numbered(db, "Bare", [null as unknown as number, null as unknown as number]);
+  expect(listDataGaps(db).missingNumber).toEqual([]);
+});
+
+test("rows are ordered by series name, ignoring case", () => {
+  const db = createTestDb();
+  numbered(db, "Banana", [1, 3]);
+  numbered(db, "apple", [1, 3]);
+  expect(listDataGaps(db).missingNumber.map((g) => g.seriesName)).toEqual(["apple", "Banana"]);
+});
+
+test("ignoring hides the row until a further number goes missing, then lists them all", () => {
+  const db = createTestDb();
+  const s = numbered(db, "S", [1, 3]);
+  ignoreMissingNumbers(db, s);
+  expect(listDataGaps(db).missingNumber).toEqual([]);
+  placeKind(db, s, addWork(db, "Five"), 5, null);
+  expect(listDataGaps(db).missingNumber).toEqual([{ seriesId: s, seriesName: "S", numbers: [2, 4] }]);
+});
+
+test("filling an ignored number doesn't bring the row back", () => {
+  const db = createTestDb();
+  const s = numbered(db, "S", [1, 4]);
+  ignoreMissingNumbers(db, s);
+  placeKind(db, s, addWork(db, "Two"), 2, null);
+  expect(listDataGaps(db).missingNumber).toEqual([]);
+});
+
+test("tidyCount counts one per series with missing numbers", () => {
+  const db = createTestDb();
+  const before = tidyCount(db);
+  numbered(db, "S", [1, 4]);
   expect(tidyCount(db)).toBe(before + 1);
 });

@@ -366,3 +366,20 @@ test("a release check run still finishes when the Unpublished check throws", asy
   expect(db.select().from(work).where(eq(work.id, w.id)).all()[0].unpublished).toBe(true);
   expect(db.$client.prepare("SELECT status FROM job_run WHERE type = 'release_check'").all()).toEqual([{ status: "done" }]);
 });
+
+test("a release check run logs an error from the Unpublished check and still finishes", async () => {
+  const db = createTestDb();
+  const [w] = db.insert(work).values({ title: "Boom", unpublished: true }).returning().all();
+  db.insert(externalId).values({ entityType: "work", entityId: w.id, provider: "hardcover", value: "557" }).run();
+  const { s } = source([]);
+  Object.defineProperty(s, "booksById", { get() { throw new Error("db boom"); } });
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+    expect(spy).toHaveBeenCalledWith("unpublished check failed:", expect.objectContaining({ message: "db boom" }));
+    expect(spy.mock.calls[0][1]).toBeInstanceOf(Error);
+    expect(db.$client.prepare("SELECT status FROM job_run WHERE type = 'release_check'").all()).toEqual([{ status: "done" }]);
+  } finally {
+    spy.mockRestore();
+  }
+});

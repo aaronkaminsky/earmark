@@ -858,12 +858,13 @@ test("set_series_membership rejects bad kind, position and series with 400, and 
   expect((await bad({ seriesId: "999999", position: "1", kind: "main" })).status).toBe(404);
 });
 
-async function saveDetails(year: string, unpublished: boolean) {
+async function saveDetails(year: string, unpublished: boolean, startNoticed = false) {
   const workId = await makeWork();
   const { action } = await import("../app/routes/_app.works.$id");
   const { getDb } = await import("../app/db/client.server");
   const { work } = await import("../app/db/schema");
   const { eq } = await import("drizzle-orm");
+  if (startNoticed) getDb().update(work).set({ publishedNoticeAt: "2026-01-01T00:00:00Z" }).where(eq(work.id, workId)).run();
   const form = new FormData();
   form.set("intent", "edit_work");
   form.set("title", "Some Title");
@@ -875,17 +876,25 @@ async function saveDetails(year: string, unpublished: boolean) {
     params: { id: String(workId) },
   });
   const [row] = getDb().select().from(work).where(eq(work.id, workId)).all();
-  return { unpublished: row.unpublished, year: row.firstPublicationYear };
+  return { unpublished: row.unpublished, year: row.firstPublicationYear, noticed: row.publishedNoticeAt != null };
 }
 
 test("edit_work with Unpublished ticked and no year stores unpublished with no year", async () => {
-  expect(await saveDetails("", true)).toEqual({ unpublished: true, year: null });
+  expect(await saveDetails("", true)).toEqual({ unpublished: true, year: null, noticed: false });
 });
 
 test("edit_work with a future year stores unpublished even when the box is unticked", async () => {
-  expect(await saveDetails("2999", false)).toEqual({ unpublished: true, year: 2999 });
+  expect(await saveDetails("2999", false)).toEqual({ unpublished: true, year: 2999, noticed: false });
 });
 
 test("edit_work with a past year and the box unticked stores not unpublished", async () => {
-  expect(await saveDetails("2001", false)).toEqual({ unpublished: false, year: 2001 });
+  expect(await saveDetails("2001", false)).toEqual({ unpublished: false, year: 2001, noticed: false });
+});
+
+test("edit_work re-marking a published book Unpublished clears its Newly published notice", async () => {
+  expect(await saveDetails("", true, true)).toEqual({ unpublished: true, year: null, noticed: false });
+});
+
+test("edit_work with Unpublished unticked keeps a Newly published notice", async () => {
+  expect(await saveDetails("2001", false, true)).toEqual({ unpublished: false, year: 2001, noticed: true });
 });

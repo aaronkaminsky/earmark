@@ -17,7 +17,7 @@ import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
-import { GAP_KINDS, type GapKind, ignoreGap, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
+import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -58,6 +58,13 @@ export async function action({ request }: Route.ActionArgs) {
     if (seriesId === null) throw new Response("bad series", { status: 400 });
     if (!Number.isFinite(position) || String(form.get("position") ?? "").trim() === "") throw new Response("bad position", { status: 400 });
     ignoreSameNumber(db, seriesId, position);
+    return redirect("/tidy");
+  }
+
+  if (form.get("intent") === "ignore_missing_number") {
+    const seriesId = positiveInt(form.get("seriesId"));
+    if (seriesId === null) throw new Response("bad series", { status: 400 });
+    ignoreMissingNumbers(db, seriesId);
     return redirect("/tidy");
   }
 
@@ -145,7 +152,7 @@ export default function Tidy() {
   const { duplicates, releases, checkState, suggestions, gaps } = useLoaderData<typeof loader>();
   const releaseCount = releases.groups.reduce((n, g) => n + g.rows.length, 0);
   const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
-    + gaps.sameNumber.length;
+    + gaps.sameNumber.length + gaps.missingNumber.length;
   return (
     <div>
       <PageHeader title="Tidy up" />
@@ -282,6 +289,23 @@ export default function Tidy() {
                     <input type="hidden" name="intent" value="ignore_same_number" />
                     <input type="hidden" name="seriesId" value={g.seriesId} />
                     <input type="hidden" name="position" value={g.position} />
+                    <Button type="submit" variant="secondary" size="sm">Ignore</Button>
+                  </Form>
+                </li>
+              ))}
+            </ul>
+          </GapList>
+          <GapList title="Missing number" count={gaps.missingNumber.length}>
+            <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              {gaps.missingNumber.map((g) => (
+                <li key={g.seriesId} className="flex items-center justify-between gap-2 py-2">
+                  <span>
+                    <Link to={`/series/${g.seriesId}`} className={`font-medium ${LINK}`}>{g.seriesName}</Link>
+                    {" missing #"}{g.numbers.join(", ")}
+                  </span>
+                  <Form method="post" preventScrollReset>
+                    <input type="hidden" name="intent" value="ignore_missing_number" />
+                    <input type="hidden" name="seriesId" value={g.seriesId} />
                     <Button type="submit" variant="secondary" size="sm">Ignore</Button>
                   </Form>
                 </li>

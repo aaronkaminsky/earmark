@@ -33,8 +33,8 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
   const table = page.getByRole("region", { name: "Compared with Hardcover" });
   const row = (title: string) => table.locator("tr", { hasText: title });
-  await expect(row("Compare Dawn")).toContainText("✓");
-  await expect(row("Compare Fall")).toContainText("missing");
+  await expect(row("Compare Dawn")).toContainText(/read|in progress/);
+  await expect(row("Compare Fall")).toContainText("not in library");
 
   // Add book 3 as read while the (read) Deluxe copy still sits at #9: only a dated read event can
   // make book 3 the last read, since undated reads tie-break to the later position.
@@ -46,19 +46,27 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await menu("Compare Fall");
   await row("Compare Fall").getByLabel("Status for Compare Fall").selectOption("read");
   await row("Compare Fall").getByRole("button", { name: "Add" }).click();
-  await expect(row("Compare Fall")).toContainText("✓");
+  await expect(row("Compare Fall")).toContainText("read");
   await expect(page.locator("p", { hasText: "Last read:" })).toContainText("Compare Fall");
 
-  // The Deluxe copy is really book 2: pair it, then take Hardcover's position.
-  await menu("Compare Rising Deluxe Edition", table.locator("li", { hasText: "Compare Rising Deluxe Edition" }));
-  await page.getByLabel("Hardcover book that Compare Rising Deluxe Edition is").selectOption({ label: "2 · Compare Rising" });
-  await page.getByRole("button", { name: "Pair Compare Rising Deluxe Edition" }).click();
-  await expect(row("Compare Rising")).toContainText("Compare Rising Deluxe Edition");
-  await menu("Compare Rising");
-  await row("Compare Rising").getByRole("button", { name: "Use 2" }).click();
-  await menu("Compare Rising");
-  await expect(row("Compare Rising").getByRole("button", { name: "Use 2" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // The Deluxe copy is really book 2: it sits in the list flagged as not in Hardcover's list. Pair it,
+  // then take Hardcover's number from the paired row's panel.
+  const deluxe = "Compare Rising Deluxe Edition";
+  await expect(row(deluxe)).toHaveCount(1);
+  await page.getByRole("button", { name: `Problem with ${deluxe}` }).click();
+  await page.getByLabel(`Hardcover book that ${deluxe} is`).selectOption({ label: "2 · Compare Rising" });
+  await page.getByRole("button", { name: `Pair ${deluxe}` }).click();
+  await expect(page.getByRole("button", { name: `Problem with ${deluxe}` })).toHaveCount(0);
+  const rising = table.locator("tr", { has: page.getByRole("link", { name: "Compare Rising", exact: true }) });
+  await expect(rising).toContainText("read");
+  await expect(rising).not.toContainText("→");
+  await page.getByRole("button", { name: "Problem with Compare Rising" }).click();
+  await expect(table.getByText("You have this at #9; Hardcover numbers it #2.")).toBeVisible();
+  await expect(table.getByRole("button", { name: "Keep #9" })).toBeVisible();
+  await expect(table.getByRole("button", { name: "Not this book" })).toBeVisible();
+  await table.getByRole("button", { name: "Use #2" }).click();
+  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
+  await expect(table.getByRole("button", { name: "Use #2" })).toHaveCount(0);
 
   // Dismiss needs a follow; adding a dismissed book is the restore.
   await menu("Compare End");
@@ -70,8 +78,32 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await expect(row("Compare End")).toHaveCount(0);
   await page.getByText("Show 1 dismissed").click();
   await page.getByRole("button", { name: "Put back Compare End" }).click();
-  await expect(row("Compare End")).toContainText("missing");
+  await expect(row("Compare End")).toContainText("not in library");
   await menu("Compare End");
   await row("Compare End").getByRole("button", { name: "Add" }).click();
-  await expect(row("Compare End")).toContainText("✓");
+  await expect(row("Compare End")).toContainText("read");
+});
+
+test("keeping your own number clears the triangle", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+  await page.goto("/?q=compare");
+  await page.click("table >> text=Compare Saga");
+  await page.waitForURL(/\/series\/\d+/);
+  const table = page.getByRole("region", { name: "Compared with Hardcover" });
+  const rising = table.locator("tr", { has: page.getByRole("link", { name: "Compare Rising", exact: true }) });
+  await expect(rising).toBeVisible();
+  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
+
+  // Give the book a number Hardcover doesn't have, so the row is flagged again.
+  await rising.locator("details[data-row-menu] summary").click();
+  await rising.getByLabel("Position of Compare Rising Deluxe Edition", { exact: true }).fill("7");
+  await rising.getByRole("button", { name: "Set position of Compare Rising Deluxe Edition", exact: true }).click();
+  await page.getByRole("button", { name: "Problem with Compare Rising" }).click();
+  await table.getByRole("button", { name: "Keep #7" }).click();
+  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
+  await expect(table.getByRole("button", { name: "Keep #7" })).toHaveCount(0);
+  await expect(rising.locator("td").first()).toHaveText("7");
 });

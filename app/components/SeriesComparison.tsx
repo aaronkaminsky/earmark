@@ -6,12 +6,13 @@ import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, placeUnlisted, rowNumber, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
-import { isRescued } from "../lib/series-problems";
+import { isRescued, rowProblem, unlistedProblem, type Problem } from "../lib/series-problems";
 import { KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Input } from "./Input";
+import { ProblemPanel } from "./ProblemPanel";
 import { RowMenu } from "./RowMenu";
 import { Select } from "./Select";
 
@@ -31,15 +32,6 @@ function StatusSelect({ label }: { label: string }) {
       <option value="in_progress">in progress</option>
       <option value="read">read</option>
     </Select>
-  );
-}
-
-function WorkLabel({ work }: { work: LibraryWork }) {
-  return (
-    <>
-      <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{work.title}</Link>
-      {work.status ? <> <Badge tone={work.status}>{statusLabel(work.status)}</Badge></> : null}
-    </>
   );
 }
 
@@ -385,21 +377,12 @@ function CollectionToggle({ row }: { row: CompareRow }) {
   );
 }
 
-function sameTitle(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
-}
-
 function Grey({ children }: { children: ReactNode }) {
   return <span className="text-xs text-gray-500 dark:text-gray-400">{children}</span>;
 }
 
 function TitleLink({ row, work }: { row: CompareRow; work: LibraryWork }) {
-  return (
-    <>
-      <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{row.member.title}</Link>
-      {sameTitle(row.member.title, work.title) ? null : <> <Grey>· {work.title}</Grey></>}
-    </>
-  );
+  return <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{row.member.title}</Link>;
 }
 
 function StatusBadge({ work }: { work: LibraryWork }) {
@@ -408,17 +391,9 @@ function StatusBadge({ work }: { work: LibraryWork }) {
 
 function TitleCell({ row }: { row: CompareRow }) {
   switch (row.kind) {
-    case "owned": {
-      const differs = row.positionDiffers && !isRescued(row);
-      return (
-        <>
-          <TitleLink row={row} work={row.work} />
-          {differs ? <span className="ml-2 text-xs text-amber-700 dark:text-amber-400">position {row.work.position ?? "—"} → {row.member.position}</span> : null}
-        </>
-      );
-    }
+    case "owned":
     case "assumed":
-      return <>⚠ <TitleLink row={row} work={row.work} /> <Grey>(matched by {row.via})</Grey></>;
+      return <TitleLink row={row} work={row.work} />;
     case "duplicate":
       return <TitleLink row={row} work={row.works[0]} />;
     case "typed":
@@ -431,7 +406,6 @@ function TitleCell({ row }: { row: CompareRow }) {
 function StatusCell({ row }: { row: CompareRow }) {
   switch (row.kind) {
     case "owned":
-      return <>✓ <StatusBadge work={row.work} /></>;
     case "assumed":
       return <StatusBadge work={row.work} />;
     case "duplicate":
@@ -448,7 +422,7 @@ function StatusCell({ row }: { row: CompareRow }) {
         </>
       );
     case "missing":
-      return <span className="text-gray-500 dark:text-gray-400">— missing</span>;
+      return <span className="text-gray-500 dark:text-gray-400">not in library</span>;
     case "dismissed":
       return <span className="text-gray-400 dark:text-gray-500">dismissed</span>;
   }
@@ -504,15 +478,6 @@ function MenuItems({ row, group, followed, contents, keepIn }: {
     case "owned":
       return (
         <>
-          {row.positionDiffers && !isRescued(row) ? (
-            <Form method="post" preventScrollReset>
-              <input type="hidden" name="intent" value="compare_position" />
-              <input type="hidden" name="workId" value={row.work.workId} />
-              <Button type="submit" variant="secondary" size="sm" aria-label={`Use ${row.member.position} for ${row.work.title}`}>
-                Use {row.member.position}
-              </Button>
-            </Form>
-          ) : null}
           <StatusForm work={row.work} />
           <MarkReadUpTo row={row} group={group} />
           <WorkControls work={row.work} />
@@ -525,14 +490,6 @@ function MenuItems({ row, group, followed, contents, keepIn }: {
     case "assumed":
       return (
         <>
-          {isRescued(row) ? null : (
-            <Form method="post" preventScrollReset>
-              <input type="hidden" name="intent" value="compare_link" />
-              <input type="hidden" name="workId" value={row.work.workId} />
-              <input type="hidden" name="bookId" value={row.member.externalId} />
-              <Button type="submit" variant="secondary" size="sm" aria-label={`Link ${row.work.title}`}>Link</Button>
-            </Form>
-          )}
           <StatusForm work={row.work} />
           <MarkReadUpTo row={row} group={group} />
           <WorkControls work={row.work} />
@@ -635,21 +592,51 @@ function Tag({ children }: { children: string }) {
   );
 }
 
+type Panel = { openKey: string | null; onToggle: (key: string) => void; pairable: SeriesMember[] };
+
+function ProblemTriangle({ title, open, controls, onToggle }: { title: string; open: boolean; controls: string; onToggle: () => void }) {
+  return (
+    <button
+      type="button" aria-label={`Problem with ${title}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}
+      title="Something here doesn't line up with Hardcover"
+      className="text-sm leading-none text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300"
+    >
+      ▲
+    </button>
+  );
+}
+
+const PANEL_COLUMNS = 5;
+
+function PanelRow({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <tr id={id}>
+      <td colSpan={PANEL_COLUMNS} className="pb-2 pt-1">{children}</td>
+    </tr>
+  );
+}
+
 const nestedRowId = (row: CompareRow) => `nested-${row.member.externalId}`;
 
 /** A row; a collection's also holds its Contents dialog. */
-function MemberRow({ row, group, followed, compare, fold }: {
-  row: CompareRow; group: GroupedRows; followed: boolean; compare: GroupedComparison; fold: Fold | null;
+function MemberRow({ row, group, followed, compare, fold, panel }: {
+  row: CompareRow; group: GroupedRows; followed: boolean; compare: GroupedComparison; fold: Fold | null; panel: Panel;
 }) {
   const [open, setOpen] = useState(false);
   const m = isGrouped(row.member) ? row.member : null;
   const collection = contentsWork(row);
   const contents: Contents | null = collection ? { count: contentsCount(collection, compare), onOpen: () => setOpen(true) } : null;
   const nested = isNested(row);
+  const problem = isRescued(row) ? null : rowProblem(row);
+  const key = `row:${row.member.externalId}`;
+  const panelOpen = problem != null && panel.openKey === key;
   return (
     <>
       <tr id={nested ? nestedRowId(row) : undefined} className="border-t border-gray-100 align-top dark:border-gray-800">
         <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{m ? rowNumber(row) ?? "" : ""}</td>
+        <td className="py-1 text-center">
+          {problem ? <ProblemTriangle title={row.member.title} open={panelOpen} controls={`panel-${key}`} onToggle={() => panel.onToggle(key)} /> : null}
+        </td>
         <td className={nested ? "py-1 border-l-2 border-orange-300 pl-2" : "py-1"}>
           <TitleCell row={row} />{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}
           {fold ? <FoldToggle fold={fold} /> : null}
@@ -665,46 +652,12 @@ function MemberRow({ row, group, followed, compare, fold }: {
           {collection ? <ContentsDialog work={collection} compare={compare} open={open} onClose={() => setOpen(false)} /> : null}
         </td>
       </tr>
+      {panelOpen ? (
+        <PanelRow id={`panel-${key}`}>
+          <ProblemPanel problem={problem} row={row} compare={compare} pairable={panel.pairable} />
+        </PanelRow>
+      ) : null}
     </>
-  );
-}
-
-function PairForm({ work, pairable }: { work: LibraryWork; pairable: SeriesMember[] }) {
-  return (
-    <Form method="post" preventScrollReset className="flex items-center gap-1">
-      <input type="hidden" name="intent" value="compare_pair" />
-      <input type="hidden" name="workId" value={work.workId} />
-      <Select name="bookId" aria-label={`Hardcover book that ${work.title} is`}>
-        {pairable.map((m) => (
-          <option key={m.externalId} value={m.externalId}>{m.position ?? (isGrouped(m) ? m.groupPosition : null) ?? "—"} · {m.title}</option>
-        ))}
-      </Select>
-      <Button type="submit" variant="secondary" size="sm" aria-label={`Pair ${work.title}`}>Same as</Button>
-    </Form>
-  );
-}
-
-/** Works no row claimed. Those in Hardcover's list get a position control instead of Remove. */
-function WorkList({ title, works, pairable, inList }: {
-  title: string; works: LibraryWork[]; pairable: SeriesMember[]; inList: boolean;
-}) {
-  if (!works.length) return null;
-  return (
-    <div className="mt-4">
-      <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h3>
-      <ul className="space-y-1 text-sm">
-        {works.map((w) => (
-          <li key={w.workId} className="flex flex-wrap items-center justify-between gap-2">
-            <span><WorkLabel work={w} />{w.position != null ? <span className="text-xs text-gray-500 dark:text-gray-400"> · #{w.position}</span> : null}</span>
-            <RowMenu label={`Actions for ${w.title}`}>
-              {pairable.length ? <PairForm work={w} pairable={pairable} /> : null}
-              {inList ? <PositionForm work={w} /> : <RemoveForm work={w} />}
-              <KindForm work={w} />
-            </RowMenu>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -726,40 +679,52 @@ export function foldRows(rows: CompareRow[], folded: ReadonlySet<number>): { row
   return out;
 }
 
-/** A book Hardcover doesn't list that the user gave a kind, shown in its group. */
-function UnlistedRow({ work: w }: { work: LibraryWork }) {
+/** One of the user's books that pairs with no Hardcover entry, shown in its group. */
+function UnlistedRow({ work: w, compare, panel }: { work: LibraryWork; compare: GroupedComparison; panel: Panel }) {
+  const problem = unlistedProblem(w);
+  const key = `unlisted:${w.workId}`;
+  const panelOpen = problem != null && panel.openKey === key;
   return (
-    <tr className="border-t border-gray-100 align-top dark:border-gray-800">
-      <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{w.position ?? ""}</td>
-      <td className="py-1">
-        <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-        <Tag>not in Hardcover's list</Tag>
-      </td>
-      <td className="py-1"><StatusBadge work={w} /></td>
-      <td className="py-1 text-right">
-        <RowMenu label={`Actions for ${w.title}`}>
-          <PositionForm work={w} />
-          <KindForm work={w} />
-          <RemoveForm work={w} />
-        </RowMenu>
-      </td>
-    </tr>
+    <>
+      <tr className="border-t border-gray-100 align-top dark:border-gray-800">
+        <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{w.position ?? ""}</td>
+        <td className="py-1 text-center">
+          {problem ? <ProblemTriangle title={w.title} open={panelOpen} controls={`panel-${key}`} onToggle={() => panel.onToggle(key)} /> : null}
+        </td>
+        <td className="py-1">
+          <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
+        </td>
+        <td className="py-1"><StatusBadge work={w} /></td>
+        <td className="py-1 text-right">
+          <RowMenu label={`Actions for ${w.title}`}>
+            <PositionForm work={w} />
+            <KindForm work={w} />
+            <RemoveForm work={w} />
+          </RowMenu>
+        </td>
+      </tr>
+      {panelOpen ? (
+        <PanelRow id={`panel-${key}`}>
+          <ProblemPanel problem={problem} work={w} compare={compare} pairable={panel.pairable} />
+        </PanelRow>
+      ) : null}
+    </>
   );
 }
 
-function GroupTable({ group, followed, compare, folded, onToggle }: {
+function GroupTable({ group, followed, compare, folded, onToggle, panel }: {
   group: GroupedRows; followed: boolean; compare: GroupedComparison;
-  folded: ReadonlySet<number>; onToggle: (workId: number) => void;
+  folded: ReadonlySet<number>; onToggle: (workId: number) => void; panel: Panel;
 }) {
   const heading = groupLabel(group);
   const rows = group.rows.filter((r) => r.kind !== "dismissed");
   const missing = missingMembers(group);
   // Books Hardcover doesn't list sit among the rows by number, not after them.
   const body = placeUnlisted(foldRows(rows, folded), (x) => x.row, group.unlisted).map((e) => e.kind === "unlisted"
-    ? <UnlistedRow key={`unlisted-${e.work.workId}`} work={e.work} />
+    ? <UnlistedRow key={`unlisted-${e.work.workId}`} work={e.work} compare={compare} panel={panel} />
     : (
       <MemberRow
-        key={e.item.row.member.externalId} row={e.item.row} group={group} followed={followed} compare={compare}
+        key={e.item.row.member.externalId} row={e.item.row} group={group} followed={followed} compare={compare} panel={panel}
         fold={e.item.fold && { ...e.item.fold, onToggle: () => onToggle(e.item.fold!.key) }}
       />
     ));
@@ -787,7 +752,8 @@ function GroupTable({ group, followed, compare, folded, onToggle }: {
         <table className="w-full table-fixed text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-              <th className="w-12 py-1">#</th>
+              <th className="w-10 py-1">#</th>
+              <th className="w-4 py-1"><span className="sr-only">Problem</span></th>
               <th className="py-1"><span className="sr-only">Title</span></th>
               <th className="w-24 py-1 sm:w-56"><span className="sr-only">Status</span></th>
               <th className="w-10 py-1"><span className="sr-only">Actions</span></th>
@@ -819,12 +785,14 @@ export function SeriesComparison({ compare, followed }: { compare: GroupedCompar
     if (!next.delete(workId)) next.add(workId);
     return next;
   });
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const dismissed = compare.groups.flatMap((g) => g.rows.filter((r) => r.kind === "dismissed").map((row) => ({ row, group: g })));
   const pairable = compare.groups.flatMap((g) => g.rows)
     .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
+  const panel: Panel = { openKey, onToggle: (key) => setOpenKey((cur) => (cur === key ? null : key)), pairable };
   return (
     <section className="mb-6" aria-label="Compared with Hardcover">
-      {compare.groups.map((g) => <GroupTable key={groupKey(g)} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} />)}
+      {compare.groups.map((g) => <GroupTable key={groupKey(g)} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} panel={panel} />)}
       {dismissed.length ? (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {dismissed.length} dismissed</summary>
@@ -841,8 +809,6 @@ export function SeriesComparison({ compare, followed }: { compare: GroupedCompar
           </ul>
         </details>
       ) : null}
-      <WorkList title="Not in Hardcover's list" works={compare.extras} pairable={pairable} inList={false} />
-      <WorkList title="In Hardcover's list, not a numbered entry" works={compare.inList} pairable={pairable} inList />
       {compare.hidden.length ? (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {compare.hidden.length} hidden</summary>

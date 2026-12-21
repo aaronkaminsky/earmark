@@ -29,12 +29,12 @@ test("Treat as a collection: Contents appears and nests a story; Not a collectio
 
   const table = page.getByRole("region", { name: "Compared with Hardcover" });
   const stories = table.locator("div.mb-4", { has: page.getByRole("heading", { name: /Short stories & novellas/ }) });
-  const row = (title: string) => stories.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
+  const row = (title: string) => stories.locator("tbody > tr").filter({ has: page.locator("td:nth-child(3)", { hasText: new RegExp(`^${title}`) }) });
   const vault = row("Flag Vault");
   const menu = vault.getByLabel("Actions for Flag Vault");
   const contents = vault.getByRole("button", { name: /^Contents…/ });
   const dialog = page.getByRole("dialog", { name: "What's in Flag Vault?" });
-  await expect(row("Flag Tale")).toContainText("missing");
+  await expect(row("Flag Tale")).toContainText("not in library");
 
   await menu.click();
   await expect(contents).toHaveCount(0);
@@ -51,12 +51,12 @@ test("Treat as a collection: Contents appears and nests a story; Not a collectio
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(row("Flag Tale")).toContainText("in Flag Vault");
-  await expect(stories.locator("tbody > tr").locator("td:nth-child(2)")).toHaveText([/^Flag Vault/, /^Flag Tale/]);
+  await expect(stories.locator("tbody > tr").locator("td:nth-child(3)")).toHaveText([/^Flag Vault/, /^Flag Tale/]);
 
   await menu.click();
   await vault.getByRole("button", { name: "Not a collection" }).click();
-  await expect(row("Flag Tale")).toContainText("missing");
-  await expect(stories.locator("tbody > tr").locator("td:nth-child(2)")).toHaveText([/^Flag Tale/, /^Flag Vault/]);
+  await expect(row("Flag Tale")).toContainText("not in library");
+  await expect(stories.locator("tbody > tr").locator("td:nth-child(3)")).toHaveText([/^Flag Tale/, /^Flag Vault/]);
   await menu.click();
   await expect(contents).toHaveCount(0);
   await expect(vault.getByRole("button", { name: "Treat as a collection" })).toBeVisible();

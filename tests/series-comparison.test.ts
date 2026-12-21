@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
 import { compareErrorFrom, ContentsDialog, foldRows, SeriesComparison } from "../app/components/SeriesComparison";
+import { ProblemPanel } from "../app/components/ProblemPanel";
+import type { Problem } from "../app/lib/series-problems";
+import type { CompareRow } from "../app/lib/series-compare";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
@@ -15,6 +18,11 @@ const work = (workId: number, title: string, position: number | null): LibraryWo
   workId, title, author: "A", position, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, kind: null,
 });
 
+function renderPanel(problem: Problem, subject: { row?: CompareRow; work?: LibraryWork }, pairable: GroupedMember[] = [], compare: GroupedComparison = { ...base, groups: [] }): string {
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(ProblemPanel, { problem, ...subject, compare, pairable }) }]);
+  return renderToStaticMarkup(createElement(Stub));
+}
+
 function render(compare: GroupedComparison): string {
   const Stub = createRoutesStub([{ path: "/", Component: () => createElement(SeriesComparison, { compare, followed: false }) }]);
   return renderToStaticMarkup(createElement(Stub));
@@ -22,7 +30,7 @@ function render(compare: GroupedComparison): string {
 
 const base = { extras: [], inList: [], hidden: [], trackMode: "volumes" as const, contents: {}, stories: {} };
 
-test("a row rescued from hidden into Other gets no Link and no Use, while a visible Other row keeps its Link", () => {
+test("a row rescued from hidden into Other gets no Problem button and no Use, while a visible Other row keeps its triangle", () => {
   const html = render({
     ...base,
     groups: [{
@@ -35,8 +43,9 @@ test("a row rescued from hidden into Other gets no Link and no Use, while a visi
       ],
     }],
   });
-  expect(html).toContain('aria-label="Link Visible Side Book"');
-  expect(html).not.toContain('aria-label="Link Saga Omnibus"');
+  expect(html).toContain('aria-label="Problem with Visible Side Book"');
+  expect(html).not.toContain('aria-label="Problem with Saga Omnibus"');
+  expect(html).not.toContain('aria-label="Link ');
   expect(html).toContain('aria-label="Remove Saga Omnibus from series"');
   expect(html).toContain('aria-label="Position of Saga Omnibus"');
   expect(html).not.toContain("Use ");
@@ -46,7 +55,7 @@ test("a row rescued from hidden into Other gets no Link and no Use, while a visi
   expect(html).toContain("Other books in this world");
 });
 
-test("a visible row tagged anthology is not rescued: it keeps its Link", () => {
+test("a visible row tagged anthology is not rescued: it keeps its triangle", () => {
   const html = render({
     ...base,
     groups: [{
@@ -56,20 +65,15 @@ test("a visible row tagged anthology is not rescued: it keeps its Link", () => {
       ],
     }],
   });
-  expect(html).toContain('aria-label="Link Shadowed Souls"');
+  expect(html).toContain('aria-label="Problem with Shadowed Souls"');
 });
 
-test("the Same as list numbers a story by its group position", () => {
-  const html = render({
-    ...base,
-    groups: [{
-      kind: "stories", name: null, read: 0, total: 1, unlisted: [], rows: [
-        { kind: "missing", release: null, member: member("S", "The Warrior", { group: "stories", position: null, groupPosition: 10.3 }) },
-      ],
-    }],
-    extras: [work(6, "Stray Novella", null)],
-  });
-  expect(html).toMatch(/<option value="S">10\.3(<!-- -->)? · (<!-- -->)?The Warrior<\/option>/);
+test("the Pair with list numbers a story by its group position", () => {
+  const stray = work(6, "Stray Novella", null);
+  const panel = renderPanel({ kind: "unlisted", inList: false }, { work: stray }, [
+    member("S", "The Warrior", { group: "stories", position: null, groupPosition: 10.3 }),
+  ]);
+  expect(panel).toMatch(/<option value="S">10\.3(<!-- -->)? · (<!-- -->)?The Warrior<\/option>/);
 });
 
 test("the number column shows a story's group position", () => {
@@ -85,7 +89,7 @@ test("the number column shows a story's group position", () => {
   expect(html).toContain("Short stories &amp; novellas");
 });
 
-test("a main row with a differing position still offers Use, numbered by its group position", () => {
+test("a main row with a differing position shows a Problem button and is numbered by its group position", () => {
   const html = render({
     ...base,
     groups: [{
@@ -95,8 +99,8 @@ test("a main row with a differing position still offers Use, numbered by its gro
       ],
     }],
   });
-  expect(html).toContain('aria-label="Use 2 for Main Two"');
-  expect(html).toContain("position 9 → 2");
+  expect(html).toContain('aria-label="Problem with Main Two"');
+  expect(html).toContain('aria-expanded="false"');
   expect(html).toContain("Main series");
   expect(html).toContain("1/1");
 });
@@ -131,9 +135,8 @@ test("an owned row shows one title, linked to its work, with no second title whe
   });
   expect(html.match(/href="\/works\/11"/g)).toHaveLength(1);
   expect(html).toContain(">Same Title</a>");
-  expect(html).not.toContain("· same title");
-  expect(html).not.toContain("· <!-- -->same title");
-  expect(html).toMatch(/· (<!-- -->)?Small Favor \(Dresden Files, #10\)/);
+  expect(html).not.toContain("· ");
+  expect(html).not.toContain(">Small Favor (Dresden Files, #10)<");
   expect(html).toContain(">Small Favor</a>");
 });
 
@@ -150,7 +153,7 @@ test("row actions live in the row menu, once each", () => {
   });
   const slices = menuSlices(html);
   expect(slices).toHaveLength(2);
-  const labels = ["Use 2 for Main Two", "Position of Main Two", "Set position of Main Two", "Remove Main Two from series", "Add Main Three", "Status for Main Three"];
+  const labels = ["Position of Main Two", "Set position of Main Two", "Remove Main Two from series", "Add Main Three", "Status for Main Three"];
   for (const l of labels) {
     expect(html.split(`aria-label="${l}"`)).toHaveLength(2);
     expect(slices.filter((s) => s.includes(`aria-label="${l}"`))).toHaveLength(1);
@@ -173,7 +176,8 @@ test("a missing row has no link, an owned row in the same render has one", () =>
   expect(html.match(/<a /g)).toHaveLength(1);
   expect(html).toContain('href="/works/21"');
   expect(html).toContain("Missing Two");
-  expect(html).toContain("— missing");
+  expect(html).toContain("not in library");
+  expect(html).not.toContain("— missing");
 });
 
 test("a nested contained row has no menu, an owned row in the same group does", () => {
@@ -485,7 +489,7 @@ test("a Hardcover-flagged collection gets neither item; a main-group row and a d
   expect(dup).not.toContain("Treat as a collection");
 });
 
-test("an unlisted book renders inside its group with the tag and a kind select; owned rows get one too", () => {
+test("an unlisted book renders inside its group with a triangle and a kind select; owned rows get one too", () => {
   const html = render({
     ...base,
     groups: [{
@@ -497,7 +501,9 @@ test("an unlisted book renders inside its group with the tag and a kind select; 
     }],
   });
   expect(html).toContain("Stray Tale");
-  expect(html).toContain("not in Hardcover&#x27;s list");
+  expect(html).toContain('aria-label="Problem with Stray Tale"');
+  expect(html).not.toContain('aria-label="Problem with Listed Book"');
+  expect(html).not.toContain("not in Hardcover&#x27;s list");
   expect(html).toContain('aria-label="Kind of Stray Tale"');
   expect(html).toMatch(/<option value="stories" selected="">Short story or novella<\/option>/);
   expect(html).toContain('aria-label="Kind of Listed Book"');
@@ -523,4 +529,131 @@ test("the # column shows the user's number for a book they placed, and books Har
   expect(cells).toEqual(["4", "6", "7", "9"]);
   expect(html.indexOf("Black Science Volume 7")).toBeLessThan(html.indexOf("Vol. 9"));
   expect(html).not.toContain(">26<");
+});
+
+const mainTwo = member("M", "Main Two", { group: "main", position: 2, groupPosition: 2, releaseYear: 2011 });
+const ownedRow = (positionDiffers: boolean, w = { ...work(4, "Main Two", 9), linkedBookId: "M", isbn: "9780000000001", alsoIn: [{ seriesId: 5, name: "Other Saga", position: 3 }] }): CompareRow =>
+  ({ kind: "owned", via: "link", positionDiffers, member: mainTwo, work: w });
+const oneGroup = (rows: CompareRow[], unlisted: LibraryWork[] = []): GroupedComparison =>
+  ({ ...base, groups: [{ kind: "main", name: null, read: 1, total: 1, unlisted, rows }] });
+
+test("a clean owned row shows no inline diagnostics", () => {
+  const html = render(oneGroup([
+    { kind: "owned", via: "link", positionDiffers: false, member: mainTwo, work: work(4, "Main Two (Saga, #2)", 2) },
+    { kind: "owned", via: "link", positionDiffers: true, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }), work: work(5, "Main Three Deluxe", 8) },
+  ]));
+  expect(html).toContain(">Main Two</a>");
+  expect(html).toContain(">Main Three</a>");
+  expect(html).not.toContain("→");
+  expect(html).not.toContain("matched by");
+  expect(html).not.toContain("⚠");
+  expect(html).not.toContain("✓ ");
+  expect(html).not.toContain("· ");
+  expect(html).not.toContain(">Main Three Deluxe<");
+  expect(html).not.toContain(">Main Two (Saga, #2)<");
+});
+
+test("a guessed row has a Problem button and no matched-by text", () => {
+  const html = render(oneGroup([{ kind: "assumed", via: "title", member: mainTwo, work: work(4, "Main Two", 2) }]));
+  expect(html).toContain('aria-label="Problem with Main Two"');
+  expect(html).toContain("▲");
+  expect(html).not.toContain("matched by");
+});
+
+test("a row with no problem has no Problem button, a flagged row in the same render does", () => {
+  const html = render(oneGroup([
+    ownedRow(true),
+    { kind: "owned", via: "link", positionDiffers: false, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }), work: work(5, "Main Three", 3) },
+  ]));
+  expect(html.match(/aria-label="Problem with /g)).toHaveLength(1);
+  expect(html).toContain('aria-label="Problem with Main Two"');
+});
+
+test("a numbers panel offers Use, Keep, Pair with and Not this book, with both columns", () => {
+  const html = renderPanel({ kind: "numbers", yours: 9, theirs: 2 }, { row: ownedRow(true) }, [member("P", "Main Five", { position: 5 })]);
+  expect(html).toContain("You have this at #9; Hardcover numbers it #2.");
+  expect(html).toContain(">Use #2<");
+  expect(html).toContain(">Keep #9<");
+  expect(html).toContain(">Not this book<");
+  expect(html).toContain('aria-label="Hardcover book that Main Two is"');
+  expect(html).toContain(">Pair<");
+  expect(html).toContain(">Hardcover<");
+  expect(html).toContain(">Your library<");
+  expect(html).toContain("9780000000001");
+  expect(html).toContain("your link");
+  expect(html).toContain("Other Saga");
+  expect(html).toContain("2011");
+  expect(html).toContain('name="intent" value="compare_position"');
+  expect(html).toContain('name="intent" value="compare_keep_position"');
+  expect(html).toContain('name="intent" value="compare_reject"');
+  expect(html).toContain('name="bookId" value="M"');
+  expect(html).not.toContain("Yes, same book");
+  expect(html).not.toContain('href="https://');
+  expect(html.match(/href="\/works\/4"/g)).toHaveLength(1);
+});
+
+test("a guessed row's panel offers Yes, same book, and says how it was paired", () => {
+  const row: CompareRow = { kind: "assumed", via: "isbn", member: mainTwo, work: work(4, "Main Two", 2) };
+  const html = renderPanel({ kind: "guessed", via: "isbn" }, { row });
+  expect(html).toContain("Paired by ISBN only, not confirmed.");
+  expect(html).toContain(">Yes, same book<");
+  expect(html).toContain('name="intent" value="compare_link"');
+  expect(html).toContain(">Not this book<");
+  expect(html).toContain("ISBN (a guess)");
+  expect(html).not.toContain(">Use #");
+  expect(html).not.toContain(">Keep #");
+});
+
+test("a duplicate row's panel has one column and one Not this book per work", () => {
+  const row: CompareRow = { kind: "duplicate", member: mainTwo, works: [work(4, "Main Two", 2), work(5, "Main Two Again", 2)] };
+  const html = renderPanel({ kind: "duplicate" }, { row }, [member("P", "Main Five", { position: 5 })]);
+  expect(html).toContain(">Your book A<");
+  expect(html).toContain(">Your book B<");
+  expect(html.match(/>Not this book</g)).toHaveLength(2);
+  expect(html.match(/>Pair</g)).toHaveLength(2);
+});
+
+test("an unlisted book is in the main list with a triangle, and its panel has It's fine", () => {
+  const html = render(oneGroup([ownedRow(false)], [work(7, "Stray Book", 4)]));
+  expect(html).toContain('aria-label="Problem with Stray Book"');
+  expect(html).toContain('aria-label="Actions for Stray Book"');
+  expect(html).toContain('href="/works/7"');
+  const panel = renderPanel({ kind: "unlisted", inList: false }, { work: work(7, "Stray Book", 4) }, [member("P", "Main Five", { position: 5 })]);
+  expect(panel).toContain("This book is in your series but not in Hardcover&#x27;s list for it.");
+  expect(panel).toContain(">It&#x27;s fine, keep it<");
+  expect(panel).toContain(">Remove from this series<");
+  expect(panel).toContain(">Pair<");
+  expect(panel).toContain('name="intent" value="remove_work"');
+  expect(panel).toContain('name="intent" value="compare_unlisted_ok"');
+});
+
+test("the menu on a numbers row no longer offers Use, and a guessed row's no longer offers Link", () => {
+  const html = render(oneGroup([ownedRow(true), { kind: "assumed", via: "title", member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }), work: work(5, "Main Three", 3) }]));
+  const slices = menuSlices(html);
+  expect(slices).toHaveLength(2);
+  expect(slices[0]).toContain('aria-label="Remove Main Two from series"');
+  expect(slices[1]).toContain('aria-label="Remove Main Three from series"');
+  expect(html).not.toContain('aria-label="Use ');
+  expect(html).not.toContain('aria-label="Link ');
+});
+
+test("the two unpaired-book sections are gone", () => {
+  const html = render({ ...oneGroup([ownedRow(false)]), extras: [work(8, "Extra Book", null)], inList: [work(9, "Listed Book", null)] });
+  expect(html).toContain(">Main Two</a>");
+  expect(html).not.toContain("Not in Hardcover&#x27;s list");
+  expect(html).not.toContain("not a numbered entry");
+});
+
+test("a rescued row gets no Problem button", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "other", name: null, read: 1, total: 1, unlisted: [], rows: [
+        { kind: "assumed", via: "isbn", member: member("B", "Saga Omnibus", { tags: ["box set"], rescued: true }), work: work(2, "Saga Omnibus", null) },
+        { kind: "assumed", via: "title", member: member("V", "Visible Side Book", {}), work: work(1, "Visible Side Book", null) },
+      ],
+    }],
+  });
+  expect(html).toContain('aria-label="Problem with Visible Side Book"');
+  expect(html).not.toContain('aria-label="Problem with Saga Omnibus"');
 });

@@ -35,8 +35,8 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   const stories = table.locator("div.mb-4", { has: page.getByRole("heading", { name: /Short stories & novellas/ }) });
   await expect(stories.getByRole("heading")).toContainText("1/4");
   // The checklist lists story titles inside the collection's row, so find a row by its Hardcover title cell.
-  const row = (title: string) => stories.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
-  await expect(row("Tale Gamma")).toContainText("missing");
+  const row = (title: string) => stories.locator("tbody > tr").filter({ has: page.locator("td:nth-child(3)", { hasText: new RegExp(`^${title}`) }) });
+  await expect(row("Tale Gamma")).toContainText("not in library");
   const collected = row("Tales Collected");
   const contentsButton = collected.getByRole("button", { name: /^Contents…/ });
   const openContents = async () => {
@@ -60,10 +60,10 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
 
   await collected.getByLabel("Actions for Tales Collected").click();
   await expect(contentsButton).toHaveText("Contents… (2)");
-  await expect(stories.locator("tbody > tr").locator("td:nth-child(2)")).toHaveText([/^Tale Beta/, /^Tales Collected/, /^Tale Alpha/, /^Tale Gamma/]);
+  await expect(stories.locator("tbody > tr").locator("td:nth-child(3)")).toHaveText([/^Tale Beta/, /^Tales Collected/, /^Tale Alpha/, /^Tale Gamma/]);
   await expect(row("Tale Alpha")).toContainText("in Tales Collected");
   await expect(row("Tale Gamma")).toContainText("in Tales Collected");
-  await expect(row("Tale Beta")).toContainText("missing");
+  await expect(row("Tale Beta")).toContainText("not in library");
   await expect(stories.getByRole("heading")).toContainText("3/4");
 
   const foldToggle = collected.getByRole("button", { name: /stories$/ });
@@ -149,7 +149,7 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await expect(dialog.getByText("Discard your changes?")).toBeVisible();
   await dialog.getByRole("button", { name: "Discard" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row("Tale Beta")).toContainText("missing");
+  await expect(row("Tale Beta")).toContainText("not in library");
   await collected.getByLabel("Actions for Tales Collected").click();
   await expect(contentsButton).toHaveText("Contents… (2)");
   await contentsButton.click();

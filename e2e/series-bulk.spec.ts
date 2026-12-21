@@ -33,8 +33,8 @@ test("bulk: quick links, status change, add all missing, mark read up to here", 
   const main = group(/Main series/);
   const stories = group(/Short stories & novellas/);
   const row = (scope: typeof table, title: string) =>
-    scope.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
-  const status = (scope: typeof table, title: string) => row(scope, title).locator("td:nth-child(3)");
+    scope.locator("tbody > tr").filter({ has: page.locator("td:nth-child(3)", { hasText: new RegExp(`^${title}`) }) });
+  const status = (scope: typeof table, title: string) => row(scope, title).locator("td:nth-child(4)");
   const openMenu = async (scope: typeof table, title: string) => {
     await scope.getByLabel(`Actions for ${title}`).click();
   };
@@ -48,7 +48,7 @@ test("bulk: quick links, status change, add all missing, mark read up to here", 
   await openMenu(main, "Bulk Three");
   await three.getByLabel("Change status of Bulk Three").selectOption("in_progress");
   await three.getByRole("button", { name: "Save status of Bulk Three" }).click();
-  await expect(status(main, "Bulk Three")).toHaveText(/^✓\s*in progress$/);
+  await expect(status(main, "Bulk Three")).toHaveText(/^in progress$/);
   await expect(three.locator("details[data-row-menu]")).not.toHaveAttribute("open", /.*/);
 
   // 3. Add all missing in the main group.
@@ -58,8 +58,8 @@ test("bulk: quick links, status change, add all missing, mark read up to here", 
   await expect(addAll.locator("li")).toHaveText(["Bulk One", "Bulk Two"]);
   await addAll.getByLabel(/^Status for all missing in /).selectOption("want_to_read");
   await addAll.getByRole("button", { name: "Add 2", exact: true }).click();
-  await expect(status(main, "Bulk One")).toHaveText(/^✓\s*want to read$/);
-  await expect(status(main, "Bulk Two")).toHaveText(/^✓\s*want to read$/);
+  await expect(status(main, "Bulk One")).toHaveText(/^want to read$/);
+  await expect(status(main, "Bulk Two")).toHaveText(/^want to read$/);
   await expect(mainHeading).not.toContainText("Add all");
 
   // 4. Mark read up to here on Bulk Two lists One and Two, not Three.
@@ -69,9 +69,9 @@ test("bulk: quick links, status change, add all missing, mark read up to here", 
   await markRead.locator("summary").click();
   await expect(markRead.locator("li")).toHaveText(["Bulk One", "Bulk Two"]);
   await markRead.getByRole("button", { name: "Mark 2 read" }).click();
-  await expect(status(main, "Bulk One")).toHaveText(/^✓\s*read$/);
-  await expect(status(main, "Bulk Two")).toHaveText(/^✓\s*read$/);
-  await expect(status(main, "Bulk Three")).toHaveText(/^✓\s*in progress$/);
+  await expect(status(main, "Bulk One")).toHaveText(/^read$/);
+  await expect(status(main, "Bulk Two")).toHaveText(/^read$/);
+  await expect(status(main, "Bulk Three")).toHaveText(/^in progress$/);
 
   // 5. Add all in the stories group.
   const storiesHeading = stories.getByRole("heading");
@@ -80,6 +80,6 @@ test("bulk: quick links, status change, add all missing, mark read up to here", 
   await expect(storiesAdd.locator("li")).toHaveText(["Bulk Tale A", "Bulk Tale B"]);
   await storiesAdd.getByLabel(/^Status for all missing in /).selectOption("read");
   await storiesAdd.getByRole("button", { name: "Add 2", exact: true }).click();
-  await expect(status(stories, "Bulk Tale A")).toHaveText(/^✓\s*read$/);
-  await expect(status(stories, "Bulk Tale B")).toHaveText(/^✓\s*read$/);
+  await expect(status(stories, "Bulk Tale A")).toHaveText(/^read$/);
+  await expect(status(stories, "Bulk Tale B")).toHaveText(/^read$/);
 });

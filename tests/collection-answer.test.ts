@@ -94,3 +94,10 @@ test("a null source is false", async () => {
   const { db, workId } = setup(["S1"]);
   expect(await hardcoverSaysCollection(db, null, workId)).toBe(false);
 });
+
+test("the second of two hardcover links is the flagged member", async () => {
+  const { db, workId } = setup(["S1"]);
+  db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: "B2" }).run();
+  const { source } = stub({ "100": grouping(gm("B1", "main"), gm("B2", "stories", { compilation: true })) });
+  expect(await hardcoverSaysCollection(db, source, workId)).toBe(true);
+});

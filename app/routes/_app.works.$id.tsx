@@ -554,7 +554,7 @@ export default function WorkPage() {
           ) : null}
           <Button type="submit">Save</Button>
         </Form>
-        {collectionAnswer != null ? (
+        {collectionAnswer != null && collectionAnswer !== hcCollection ? (
           <Form method="post" className="mt-2">
             <input type="hidden" name="intent" value="reset_collection" />
             <Button type="submit" variant="secondary">Use Hardcover&apos;s answer</Button>

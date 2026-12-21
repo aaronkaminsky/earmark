@@ -287,3 +287,8 @@ test("collection box: a yes answer over Hardcover's no is checked with a reset",
 test("collection box: no answer and Hardcover no is unchecked, bare", async () => {
   expect(await collectionBox(null, false)).toEqual({ checked: false, note: false, reset: false, was: "0" });
 });
+
+test("collection box: an answer equal to Hardcover's shows no reset", async () => {
+  expect(await collectionBox(true, true)).toEqual({ checked: true, note: false, reset: false, was: "1" });
+  expect(await collectionBox(false, false)).toEqual({ checked: false, note: false, reset: false, was: "0" });
+});

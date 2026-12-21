@@ -5,13 +5,14 @@ import type { Route } from "./+types/_app.scan";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
+import { WaitingScans } from "../components/WaitingScans";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { anthropicApiKey, defaultVisionModel, fixtureVision } from "../lib/config.server";
 import { processBatch } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
-import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend } from "../lib/scan.server";
+import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend, waitingScans } from "../lib/scan.server";
 import { resizeToJpeg, type Resized } from "../lib/resize-image";
 import { PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel, type VisionModel } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
@@ -32,6 +33,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     defaultModel: defaultVisionModel(),
     models: VISION_MODELS.map((id) => ({ id, label: MODEL_LABELS[id], prices: PRICES[id] })),
     spend: totalVisionSpend(db),
+    waiting: waitingScans(db),
   };
 }
 
@@ -149,7 +151,7 @@ const MAX_EDGE = 2576;
 const JPEG_QUALITY = 0.85;
 
 export default function ScanPage() {
-  const { configured, defaultModel, models, spend } = useLoaderData<typeof loader>();
+  const { configured, defaultModel, models, spend, waiting } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
   const navigation = useNavigation();
   const submit = useSubmit();
@@ -212,6 +214,15 @@ export default function ScanPage() {
   return (
     <div>
       <PageHeader title="Scan" />
+
+      {waiting.length > 0 ? (
+        <section className="mb-6 max-w-md">
+          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            Scans waiting for review
+          </h2>
+          <WaitingScans scans={waiting} />
+        </section>
+      ) : null}
 
       <Form method="post" encType="multipart/form-data" onSubmit={onSubmit} className="max-w-md space-y-4">
         {/*

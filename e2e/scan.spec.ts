@@ -68,11 +68,29 @@ test("login → scan → review → add", async ({ page }) => {
   expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(tabsBox!.y);
   await page.setViewportSize(desktop);
 
+  // Walking away before reviewing leaves the scan listed on Tidy up, linking back to its review.
+  const reviewUrl = page.url();
+  const batchPath = new URL(reviewUrl).pathname;
+  await page.goto("/tidy");
+  const waiting = page.locator("details", { has: page.locator("h2", { hasText: "Scans waiting for review" }) });
+  await expect(waiting.locator(`a[href="${batchPath}"]`)).toBeVisible();
+  await waiting.locator(`a[href="${batchPath}"]`).click();
+  await page.waitForURL(new RegExp(`${batchPath}`));
+
   const dune = page.locator("li", { hasText: "Dune" }).first();
   await dune.locator("select").selectOption("want_to_read");
 
   await page.click("button:has-text('Add books')");
   await expect(page.locator("body")).toContainText("Added");
+
+  // The unmatched spine is still open, so the scan still waits; "Done with this scan" clears it.
+  await page.goto("/tidy");
+  await expect(waiting.locator(`a[href="${batchPath}"]`)).toBeVisible();
+  await waiting.locator(`a[href="${batchPath}"]`).click();
+  await page.click("button:has-text('Done with this scan')");
+  await expect(page.locator("button:has-text('Done with this scan')")).toHaveCount(0);
+  await page.goto("/tidy");
+  await expect(waiting.locator(`a[href="${batchPath}"]`)).toHaveCount(0);
 
   await page.goto("/?q=dune");
   await expect(page.locator("table")).toContainText("Dune");

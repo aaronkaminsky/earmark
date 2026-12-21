@@ -7,6 +7,7 @@ import { Select } from "../components/Select";
 import { PageHeader } from "../components/PageHeader";
 import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import { ReleasesInbox } from "../components/ReleasesInbox";
+import { WaitingScans } from "../components/WaitingScans";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { dismissDuplicate, findDuplicateWorkGroups } from "../lib/catalog.server";
@@ -16,6 +17,7 @@ import { handleReleaseAction } from "../lib/release-actions.server";
 import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
+import { waitingScans } from "../lib/scan.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
 
@@ -28,6 +30,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     checkState: releaseCheckState(db),
     suggestions: suggestedFollows(db, -1),
     gaps: listDataGaps(db),
+    waiting: waitingScans(db),
   };
 }
 
@@ -149,13 +152,17 @@ function GapList({ title, count, tone = "accent", children }: { title: string; c
 }
 
 export default function Tidy() {
-  const { duplicates, releases, checkState, suggestions, gaps } = useLoaderData<typeof loader>();
+  const { duplicates, releases, checkState, suggestions, gaps, waiting } = useLoaderData<typeof loader>();
   const releaseCount = releases.groups.reduce((n, g) => n + g.rows.length, 0);
   const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
     + gaps.sameNumber.length + gaps.missingNumber.length;
   return (
     <div>
       <PageHeader title="Tidy up" />
+
+      <Section title="Scans waiting for review" count={waiting.length}>
+        <WaitingScans scans={waiting} />
+      </Section>
 
       <Section title="Possible duplicates" count={duplicates.length}>
         <ul className="space-y-3 text-sm">

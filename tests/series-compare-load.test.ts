@@ -8,7 +8,9 @@ import { matchKey } from "../app/lib/normalize";
 import { keepPosition, markUnlistedOk, rejectPairing } from "../app/lib/series-answers.server";
 import { loadComparison } from "../app/lib/series-compare.server";
 import { setSeriesKind } from "../app/lib/series.server";
-import { allRows } from "../app/lib/series-standing";
+import { allRows, type GroupedComparison } from "../app/lib/series-standing";
+
+const unlisted = (c: GroupedComparison) => c.groups.flatMap((g) => g.unlisted);
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 import type { CacheOpts, SeriesMember, SeriesSource } from "../app/providers/types";
 
@@ -85,7 +87,7 @@ test("works carry their link, ISBN book and the follow's release states", async 
   expect(allRows(c).map((r) => [r.member.title, r.kind])).toEqual([
     ["Load One", "owned"], ["Load Two", "assumed"], ["Load Three", "dismissed"], ["Load Four", "missing"],
   ]);
-  expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
+  expect(unlisted(c).map((x) => x.title)).toEqual(["Load Stray"]);
   expect(seen.every((o) => o.cacheOnly === false)).toBe(true);
 });
 
@@ -101,7 +103,7 @@ test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", a
   expect(allRows(c).map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
     ["Load One", "assumed", "isbn"],
   ]);
-  expect(c.extras.map((x) => x.title)).toEqual(["Load Zed"]);
+  expect(unlisted(c).map((x) => x.title)).toEqual(["Load Zed"]);
 });
 
 test("a work whose ISBN book lists this Hardcover series is in the list, not an extra", async () => {
@@ -124,8 +126,9 @@ test("a work whose ISBN book lists this Hardcover series is in the list, not an 
     async findSeries() { return null; },
   };
   const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
-  expect(c.inList.map((x) => x.title)).toEqual(["Load Omnibus"]);
-  expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
+  expect(unlisted(c).map((x) => x.title).sort()).toEqual(["Load Omnibus", "Load Stray"]);
+  expect(unlisted(c).find((x) => x.title === "Load Omnibus")!.inHardcoverList).toBe(true);
+  expect(unlisted(c).find((x) => x.title === "Load Stray")!.inHardcoverList).toBe(false);
 });
 
 test("a release on another follow does not mark this series' member", async () => {
@@ -183,7 +186,7 @@ test("an owned box set, hidden by the grouping, appears in other tagged box set"
   expect(other.rows.map((r) => [r.member.title, r.kind, (r.member as { tags?: string[] }).tags])).toEqual([
     ["Group Saga Box Set", "owned", ["box set"]],
   ]);
-  expect(c.extras).toEqual([]);
+  expect(unlisted(c)).toEqual([]);
   expect(c.hidden.map((h) => h.title)).toEqual(["Grupo Ascenso"]);
 });
 
@@ -194,7 +197,7 @@ test("positive control: the same box set unowned is in no group, and listed in h
   expect(c.groups.map((g) => g.kind)).toEqual(["main", "spinoff", "stories"]);
   expect(allRows(c).map((r) => r.member.title)).not.toContain("Group Saga Box Set");
   expect(c.hidden.map((h) => [h.title, h.reason]).sort()).toEqual([["Group Saga Box Set", "box set"], ["Grupo Ascenso", "other edition"]]);
-  expect(c.extras.map((x) => x.title)).toEqual(["My Group Box"]);
+  expect(unlisted(c).map((x) => x.title)).toEqual(["My Group Box"]);
 });
 
 test("a work linked to an anthology that is only a tag appears in other, tagged anthology", async () => {
@@ -269,7 +272,7 @@ test("a kind on a work that is not in Hardcover's list shows in that group's unl
   setSeriesKind(db, id, workId, "stories");
   const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
   expect(c.groups.find((g) => g.kind === "stories" && g.name === null)!.unlisted.map((w) => w.title)).toEqual(["My Stray Tale"]);
-  expect(c.extras.map((w) => w.title)).not.toContain("My Stray Tale");
+  expect(unlisted(c).map((w) => w.title)).toEqual(["My Stray Tale"]);
 });
 
 test("loadComparison fills rejected, kept, unlistedOk, alsoIn and isbn", async () => {
@@ -287,7 +290,7 @@ test("loadComparison fills rejected, kept, unlistedOk, alsoIn and isbn", async (
   db.insert(seriesWork).values({ seriesId: other.id, workId: wid("Load One"), position: 3 }).run();
   const { source } = stub([member(1, "Load One"), member(2, "Load Two")]);
   const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
-  const byTitle = new Map([...allRows(c).flatMap((r) => ("work" in r ? [r.work] : [])), ...c.extras].map((x) => [x.title, x]));
+  const byTitle = new Map([...allRows(c).flatMap((r) => ("work" in r ? [r.work] : [])), ...unlisted(c)].map((x) => [x.title, x]));
   expect(byTitle.get("Load One")).toMatchObject({
     rejected: ["HB9"], kept: null, unlistedOk: false, isbn: "9780000000400",
     alsoIn: [{ seriesId: other.id, name: "Aardvark Cycle", position: 3 }],

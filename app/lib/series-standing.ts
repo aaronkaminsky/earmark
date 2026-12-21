@@ -2,6 +2,7 @@ import type { SeriesMember } from "../providers/types";
 import type { CollectionContents, CollectionStories } from "./series-contents";
 import type { CompareRow, Comparison, LibraryWork } from "./series-compare";
 import type { GroupedMember, GroupKind, HiddenReason, SeriesGrouping, TrackMode } from "./series-groups";
+import { keptApplies } from "./series-problems";
 
 /** read: rows whose work is done; total: rows not dismissed. */
 export type GroupedRows = {
@@ -98,8 +99,8 @@ const KIND_ORDER: GroupKind[] = ["main", "spinoff", "stories", "other"];
  * Places each book the user gave a kind into the group of that kind. An owned or assumed row (a
  * rescued stray included) moves out of a group of another kind; a user "spinoff" goes to an unnamed
  * spinoff group after the Hardcover-named ones. Moved rows are placed among the target's own rows by
- * library position (after the numbered rows when unnumbered), ties by Hardcover release year, then title. An extra or inList work with
- * a kind leaves those lists for the target group's unlisted. Missing target groups are created in
+ * library position (after the numbered rows when unnumbered), ties by Hardcover release year, then title. An extra or inList work
+ * leaves those lists for its kind's group's unlisted (main when it has none). Missing target groups are created in
  * main, spinoff, stories, other order; a group emptied by moves is dropped. Re-tallies.
  */
 const workOfRow = (r: CompareRow) => (r.kind === "owned" || r.kind === "assumed" ? r.work : null);
@@ -113,6 +114,7 @@ const isNestedRow = (r: CompareRow) => r.kind === "typed" || (r.kind === "contai
 export function rowNumber(r: CompareRow): number | null {
   const w = workOfRow(r);
   if (w?.kind != null) return w.position;
+  if (w && keptApplies(r)) return w.position;
   return (r.member as GroupedMember).groupPosition ?? r.member.position ?? w?.position ?? null;
 }
 
@@ -188,12 +190,11 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
       t.rows.splice(at < 0 ? t.rows.length : at, 0, ...unit);
     }
   }
-  const withKind = (w: LibraryWork) => w.kind != null;
-  for (const w of [...gc.extras, ...gc.inList].filter(withKind)) target(w.kind!).unlisted.push(w);
+  for (const w of [...gc.extras, ...gc.inList]) target(w.kind ?? "main").unlisted.push(w);
   const groups = drafts.filter((d) => !(d.touched && d.rows.length === 0 && d.unlisted.length === 0))
     .map((d) => tally(d.kind, d.name, d.rows, d.unlisted));
   return {
-    ...gc, groups, extras: gc.extras.filter((w) => !withKind(w)), inList: gc.inList.filter((w) => !withKind(w)),
+    ...gc, groups, extras: [], inList: [],
   };
 }
 

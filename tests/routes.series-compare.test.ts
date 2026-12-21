@@ -78,7 +78,7 @@ test("the loader reads only the cache: an unlisted series offers Load, and compa
   expect(p.compare.groups.map((g: any) => g.kind)).toEqual(["main"]);
   expect(p.compare.groups[0].rows).toHaveLength(4);
   expect(p.compare.groups[0].rows.map((r: any) => r.kind)).toEqual(["assumed", "missing", "missing", "missing"]);
-  expect(p.compare.extras.map((w: any) => w.title)).toContain("Compare Loader Rising Deluxe");
+  expect(p.compare.groups.flatMap((g: any) => g.unlisted).map((w: any) => w.title)).toContain("Compare Loader Rising Deluxe");
   expect(p.compareLoadable).toBe(false);
   expect(p.compareError).toBeNull();
 

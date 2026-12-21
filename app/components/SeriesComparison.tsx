@@ -6,6 +6,7 @@ import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, placeUnlisted, rowNumber, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
+import { isRescued } from "../lib/series-problems";
 import { KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
@@ -118,15 +119,6 @@ function WorkControls({ work }: { work: LibraryWork }) {
 /** Sources type their members as SeriesMember, but a grouped comparison's carry the group fields. */
 function isGrouped(m: SeriesMember): m is GroupedMember {
   return "group" in m && "tags" in m;
-}
-
-/**
- * A row moved into Other from hidden or tag-only: its member isn't a visible entry of the list, so
- * member-bound actions (Link, Use N) don't apply.
- */
-function isRescued(row: CompareRow): boolean {
-  const m = row.member;
-  return isGrouped(m) && m.rescued === true;
 }
 
 function contentCandidates(rows: CompareRow[], work: LibraryWork): CompareRow[] {

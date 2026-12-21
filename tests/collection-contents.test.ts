@@ -51,7 +51,7 @@ test("containedBookIds lists every ticked book", () => {
   const db = createTestDb();
   const w1 = add(db, "Box One");
   const w2 = add(db, "Box Two");
-  db.update(work).set({ treatAsCollection: true }).run();
+  db.update(work).set({ isCollection: true }).run();
   expect(containedBookIds(db)).toEqual(new Set());
   tick(db, w1, "HB1");
   tick(db, w2, "HB2");
@@ -64,8 +64,8 @@ test("containedBookIds ignores ticks of a work that is not (or no longer) flagge
   const off = add(db, "Box Off");
   tick(db, on, "HB1");
   tick(db, off, "HB2");
-  db.update(work).set({ treatAsCollection: true }).where(eq(work.id, on)).run();
+  db.update(work).set({ isCollection: true }).where(eq(work.id, on)).run();
   expect(containedBookIds(db)).toEqual(new Set(["HB1"]));
-  db.update(work).set({ treatAsCollection: false }).where(eq(work.id, on)).run();
+  db.update(work).set({ isCollection: false }).where(eq(work.id, on)).run();
   expect(containedBookIds(db)).toEqual(new Set());
 });

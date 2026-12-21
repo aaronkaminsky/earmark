@@ -64,7 +64,7 @@ test("a book ticked in a library collection is not inserted as a release; an unt
   seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
   const box = ingestCandidate(db, { provider: "t", externalId: "Box", title: "Canon Omnibus", authors: ["Other Person"], isbns: [] }).workId;
   db.insert(collectionContent).values({ collectionWorkId: box, hardcoverBookId: "HB-A", createdAt: "2026-01-01" }).run();
-  db.update(work).set({ treatAsCollection: true }).where(eq(work.id, box)).run();
+  db.update(work).set({ isCollection: true }).where(eq(work.id, box)).run();
   const { s } = source([member(1, "Canon One"), { ...member(null, "Canon A"), externalId: "HB-A" },
     { ...member(null, "Canon B"), externalId: "HB-B" }], { "9780000000011": "HB1" });
   await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });

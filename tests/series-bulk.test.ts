@@ -6,7 +6,7 @@ import type { SeriesMember } from "../app/providers/types";
 
 const lw = (workId: number, title: string, status: string | null): LibraryWork => ({
   workId, title, author: null, position: null, status, linkedBookId: null, isbnBookId: null,
-  inHardcoverList: false, collection: false, kind: null,
+  inHardcoverList: false, collection: null, kind: null,
 });
 const m = (id: string, title: string): SeriesMember =>
   ({ externalId: id, title, authors: [], position: null, releaseDate: null, releaseYear: null });

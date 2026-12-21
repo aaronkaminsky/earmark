@@ -15,7 +15,7 @@ const member = (id: string, title: string, over: Partial<GroupedMember>): Groupe
   group: "other", groupName: null, groupPosition: null, tags: [], compilation: false, anthology: false, ...over,
 });
 const work = (workId: number, title: string, position: number | null): LibraryWork => ({
-  workId, title, author: "A", position, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, kind: null,
+  workId, title, author: "A", position, status: "read", linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: null, kind: null,
 });
 
 function renderPanel(problem: Problem, subject: { row?: CompareRow; work?: LibraryWork }, pairable: GroupedMember[] = [], compare: GroupedComparison = { ...base, groups: [] }): string {
@@ -443,7 +443,7 @@ test("a save redirect with compareError keeps the dialog open with that message;
 });
 
 type Rows = GroupedComparison["groups"][number]["rows"];
-const plainRow = (kind: "owned" | "assumed", group: "stories" | "main", flagged: boolean, over: Partial<GroupedMember> = {}) => {
+const plainRow = (kind: "owned" | "assumed", group: "stories" | "main", flagged: boolean | null, over: Partial<GroupedMember> = {}) => {
   const wk = { ...work(70, "Plain Book", null), collection: flagged };
   const m = member("P70", "Plain Book", { group, ...over });
   return kind === "owned"
@@ -476,7 +476,7 @@ test("an assumed unflagged book offers it too; a flagged one offers Not a collec
 });
 
 test("a Hardcover-flagged collection gets neither item; a main-group row and a duplicate row get neither", () => {
-  const hc = plainMenu(renderRows([plainRow("owned", "stories", false, { compilation: true })]));
+  const hc = plainMenu(renderRows([plainRow("owned", "stories", null, { compilation: true })]));
   expect(hc).toContain("Contents…");
   expect(hc).not.toContain("Treat as a collection");
   expect(hc).not.toContain("Not a collection");
@@ -484,7 +484,7 @@ test("a Hardcover-flagged collection gets neither item; a main-group row and a d
   expect(main).toContain("Remove Plain Book from series");
   expect(main).not.toContain("Treat as a collection");
   const dup = plainMenu(renderRows([{ kind: "duplicate", member: member("DUP", "Plain Book", { group: "stories" }),
-    works: [{ ...work(71, "Plain Book", null), collection: false }, { ...work(72, "Plain Book", null), collection: false }] }]));
+    works: [{ ...work(71, "Plain Book", null), collection: null }, { ...work(72, "Plain Book", null), collection: null }] }]));
   expect(dup).toContain("Open Plain Book");
   expect(dup).not.toContain("Treat as a collection");
 });

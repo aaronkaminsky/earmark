@@ -8,7 +8,7 @@ import { applyKinds, groupComparison, type GroupedComparison } from "../app/lib/
 let nextId = 100;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: false, kind: null, ...o,
+  linkedBookId: `B-${title}`, isbnBookId: null, inHardcoverList: false, collection: null, kind: null, ...o,
 });
 const dismissedRelease = (title: string): ReleaseRef => ({ id: 1, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 
@@ -348,4 +348,20 @@ test("applyKinds leaves its input unchanged and is idempotent", () => {
   expect(withExtra).toEqual(snapshot);
   expect(applyKinds(once)).toEqual(once);
   expect(once.groups.find((g) => g.kind === "stories")!.unlisted).toHaveLength(1);
+});
+
+test("a book set to not a collection gets no Contents even when Hardcover flags it", () => {
+  const g = grouping();
+  g.groups[1].members.push(gm("K", "stories", 3.0, { compilation: true }));
+  const no = plain({ collection: false });
+  const off = compare([no], { [no.workId]: ["B-S2"] }, [], g);
+  expect(contentsWork(rowOf(off, "K"))).toBeNull();
+  expect(rowOf(off, "S2").kind).toBe("missing");
+  const follow = plain({ collection: null });
+  expect(contentsWork(rowOf(compare([follow], {}, [], g), "K"))?.workId).toBe(follow.workId);
+});
+
+test("a book set to a collection is one without Hardcover's flag", () => {
+  const yes = plain({ collection: true });
+  expect(contentsWork(rowOf(compare([yes], {}, [], withPlainBook()), "K"))?.workId).toBe(yes.workId);
 });

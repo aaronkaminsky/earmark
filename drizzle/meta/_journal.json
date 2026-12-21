@@ -162,6 +162,13 @@
       "when": 1797878960699,
       "tag": "0022_series_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797965360699,
+      "tag": "0023_collection_answer",
+      "breakpoints": true
     }
   ]
 }

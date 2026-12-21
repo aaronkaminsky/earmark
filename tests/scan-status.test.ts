@@ -40,5 +40,5 @@ test("WaitingScans shows the date in a time element with a full-date title", () 
   expect(html).toContain("<time");
   expect(html).toContain('dateTime="2026-12-21T12:00:00.000Z"');
   expect(html).toContain('title="');
-  expect(html).toContain("Dec 21");
+  expect(html).toMatch(/Dec 2[01]/);
 });

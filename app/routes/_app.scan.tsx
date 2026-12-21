@@ -14,6 +14,7 @@ import { anthropicApiKey, defaultVisionModel, fixtureVision } from "../lib/confi
 import { processBatch } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
 import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend, waitingScans } from "../lib/scan.server";
+import { createLatest } from "../lib/latest";
 import { resizeToJpeg, type Resized } from "../lib/resize-image";
 import { PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel, type VisionModel } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
@@ -162,6 +163,7 @@ export default function ScanPage() {
   const [prepError, setPrepError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
   const resized = useRef<Resized | null>(null);
+  const picks = useRef(createLatest());
 
   const busy = navigation.state !== "idle";
   const phase = preparing ? "preparing" : busy ? "scanning" : "idle";
@@ -184,8 +186,10 @@ export default function ScanPage() {
     if (!file) return;
     setPrepError(null);
     setPreparing(true);
+    const id = picks.current.next();
     try {
       const out = await resizeToJpeg(file, MAX_EDGE, JPEG_QUALITY);
+      if (!picks.current.isLatest(id)) return;
       resized.current = out;
       setPreview((old) => {
         if (old) URL.revokeObjectURL(old.url);
@@ -197,11 +201,12 @@ export default function ScanPage() {
         };
       });
     } catch (err) {
+      if (!picks.current.isLatest(id)) return;
       resized.current = null;
       setPreview(null);
       setPrepError(err instanceof Error ? err.message : String(err));
     } finally {
-      setPreparing(false);
+      if (picks.current.isLatest(id)) setPreparing(false);
     }
   }
 
@@ -241,10 +246,10 @@ export default function ScanPage() {
           {preparing ? (
             <div className="py-6"><ScanStatus phase="preparing" /></div>
           ) : preview ? (
-            <div className="relative mx-auto w-full max-w-xs">
+            <div className={`relative mx-auto w-full max-w-xs ${busy ? "min-h-44" : ""}`}>
               <img src={preview.url} alt="" className={`mx-auto max-h-56 rounded-lg ${busy ? "opacity-40" : ""}`} />
               {busy ? (
-                <div className="absolute inset-0 flex items-center justify-center p-3">
+                <div className="absolute inset-0 flex items-center justify-center overflow-auto rounded-lg bg-white/70 p-3 dark:bg-gray-900/70">
                   <ScanStatus phase="scanning" />
                 </div>
               ) : null}

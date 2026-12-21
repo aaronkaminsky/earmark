@@ -23,8 +23,8 @@ import {
 } from "../lib/hardcover-link.server";
 import type { LibraryStatus } from "../lib/import.server";
 import {
-  CompareError, addAllMissing, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepOnlyInCollection, linkWorkToMember,
-  loadComparison, markReadUpToHere, saveCollectionContents, setSeriesWorkStatus, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
+  CompareError, addAllMissing, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepMemberPosition, keepOnlyInCollection, linkWorkToMember,
+  loadComparison, markReadUpToHere, markWorkUnlistedOk, rejectWorkPairing, saveCollectionContents, setSeriesWorkStatus, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
 import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
 import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
@@ -284,6 +284,16 @@ export async function action({ request, params }: Route.ActionArgs) {
       } else if (intent === "compare_link" || intent === "compare_pair") {
         needWork();
         await linkWorkToMember(db, source, seriesId, workId, bookId);
+      } else if (intent === "compare_reject") {
+        needWork();
+        if (!bookId) throw new Response("bad book", { status: 400 });
+        rejectWorkPairing(db, seriesId, workId, bookId);
+      } else if (intent === "compare_keep_position") {
+        needWork();
+        await keepMemberPosition(db, source, seriesId, workId);
+      } else if (intent === "compare_unlisted_ok") {
+        needWork();
+        markWorkUnlistedOk(db, seriesId, workId);
       } else if (intent === "compare_contents") {
         needWork();
         const titles = form.getAll("storyTitle").map(String);

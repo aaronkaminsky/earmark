@@ -13,7 +13,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
 import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
-import { answersFor } from "./series-answers.server";
+import { answersFor, clearAnswers, keepPosition, markUnlistedOk, rejectPairing } from "./series-answers.server";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
@@ -266,25 +266,52 @@ export async function linkWorkToMember(
       db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: member.externalId }).run();
     }
     markRelease(db, s.id, member, "added");
+    clearAnswers(db, s.id, workId);
   });
 }
 
-/** Only an identity-linked work takes Hardcover's position; guessed pairings are never rewritten. */
-export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId: number, workId: number): Promise<void> {
-  const s = matchedSeries(db, seriesId);
-  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+/** The visible member of the list an identity-linked work is paired with, as loadComparison chooses it. */
+async function linkedMember(db: Db, source: SeriesSource, s: NonNullable<ReturnType<typeof matchedSeries>>, workId: number, action: string) {
   if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
   const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
     eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).orderBy(externalId.id).all();
-  if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
+  if (!links.length) throw new CompareError(`Only a book linked to Hardcover can ${action}.`, false);
   const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
   // The same choice loadComparison makes, so "Use X" writes the member the page showed.
   const rejected = answersFor(db, s.id, [workId]).rejected.get(workId);
   const chosen = inListLink(links.map((l) => l.value).filter((v) => !rejected?.has(v)), new Set((members ?? []).map((m) => m.externalId)));
   const member = members?.find((m) => m.externalId === chosen);
   if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
+  return member;
+}
+
+/** Only an identity-linked work takes Hardcover's position; guessed pairings are never rewritten. */
+export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId: number, workId: number): Promise<void> {
+  const s = matchedSeries(db, seriesId);
+  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+  const member = await linkedMember(db, source, s, workId, "take Hardcover's position");
   db.update(seriesWork).set({ position: member.position })
     .where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, workId))).run();
+}
+
+/** Records that the user keeps their own number for the book this work is linked to. */
+export async function keepMemberPosition(db: Db, source: SeriesSource, seriesId: number, workId: number): Promise<void> {
+  const s = matchedSeries(db, seriesId);
+  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+  const member = await linkedMember(db, source, s, workId, "keep its number");
+  keepPosition(db, s.id, workId, member.externalId, member.position!);
+}
+
+/** Lets an unpaired work stay in the series without a problem flag. */
+export function markWorkUnlistedOk(db: Db, seriesId: number, workId: number): void {
+  if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
+  markUnlistedOk(db, seriesId, workId);
+}
+
+/** Records "this work is not that Hardcover book": unpairs it and stops it pairing again. */
+export function rejectWorkPairing(db: Db, seriesId: number, workId: number, bookId: string): void {
+  if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
+  rejectPairing(db, seriesId, workId, bookId);
 }
 
 /**

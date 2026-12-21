@@ -8,10 +8,11 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { collectionContent, collectionStory, consumptionEvent, externalId, libraryEntry, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
+import { collectionContent, keptPosition, pairingRejection, unlistedOk, collectionStory, consumptionEvent, externalId, libraryEntry, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { COLD_CACHE_MESSAGE } from "../app/lib/series-compare.server";
+import { rowProblem, unlistedProblem } from "../app/lib/series-problems";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -391,5 +392,110 @@ test("compare_add_all adds every missing member with the chosen status; a bad st
     expect(res.headers.get("Location"), t).toBe(`/series/${id}`);
     expect(w, t).toBeDefined();
     expect(entryOf(w!.id)?.status).toBe("want_to_read");
+  }
+});
+
+const answerRows = (seriesId: number, workId: number) => ({
+  rejected: getDb().select().from(pairingRejection).where(eq(pairingRejection.workId, workId)).all(),
+  kept: getDb().select().from(keptPosition).where(eq(keptPosition.workId, workId)).all().filter((k) => k.seriesId === seriesId),
+  ok: getDb().select().from(unlistedOk).where(eq(unlistedOk.workId, workId)).all().filter((k) => k.seriesId === seriesId),
+});
+// Identity links are global across the shared db, so earlier tests hold the fixture's books; take the book back first.
+async function pairTo(id: number, wid: number, bookId: string) {
+  getDb().delete(externalId).where(eq(externalId.value, bookId)).run();
+  await act(id, { intent: "compare_pair", workId: String(wid), bookId });
+}
+const unlistedTitles = (c: any) => c.groups.flatMap((g: any) => g.unlisted).map((w: any) => w.title);
+
+test("compare_reject unpairs the work for good and the loader lists it as unlisted", async () => {
+  const id = seedCompare("Compare Reject");
+  const wid = deluxeId(id);
+  await pairTo(id, wid, "HC-CMP-2");
+  const paired = (await load(id)).compare;
+  expect(paired.groups[0].rows[1]).toMatchObject({ kind: "owned" });
+  expect(unlistedTitles(paired)).not.toContain("Compare Reject Rising Deluxe");
+
+  const res = await act(id, { intent: "compare_reject", workId: String(wid), bookId: "HC-CMP-2" });
+  expect(res.status).toBe(302);
+  expect(answerRows(id, wid).rejected.map((r) => r.hardcoverBookId)).toEqual(["HC-CMP-2"]);
+  expect(hardcoverLinks().filter((l) => l.entityId === wid)).toEqual([]);
+  const after = (await load(id)).compare;
+  expect(after.groups[0].rows[1]).toMatchObject({ kind: "missing" });
+  expect(unlistedTitles(after)).toContain("Compare Reject Rising Deluxe");
+});
+
+test("compare_reject without a book id, with a bad work, or for a work outside the series is a 400", async () => {
+  const id = seedCompare("Compare Reject Bad");
+  const wid = deluxeId(id);
+  const other = seedCompare("Compare Reject Other");
+  expect((await thrown(act(id, { intent: "compare_reject", workId: String(wid) }))).status).toBe(400);
+  expect((await thrown(act(id, { intent: "compare_reject", workId: "abc", bookId: "HC-CMP-2" }))).status).toBe(400);
+  expect((await thrown(act(id, { intent: "compare_reject", workId: String(deluxeId(other)), bookId: "HC-CMP-2" }))).status).toBe(400);
+  expect(getDb().select().from(pairingRejection).where(eq(pairingRejection.workId, wid)).all()).toEqual([]);
+  // positive control: a work in the series with a book id is accepted
+  expect((await act(id, { intent: "compare_reject", workId: String(wid), bookId: "HC-CMP-2" })).status).toBe(302);
+  expect(answerRows(id, wid).rejected).toHaveLength(1);
+});
+
+test("compare_keep_position keeps the number: the numbers problem goes away", async () => {
+  const id = seedCompare("Compare Keep");
+  const wid = deluxeId(id);
+  await pairTo(id, wid, "HC-CMP-2");
+  const rowOf = async () => (await load(id)).compare.groups[0].rows[1];
+  expect(rowProblem(await rowOf())).toMatchObject({ kind: "numbers", yours: 9, theirs: 2 });
+
+  const res = await act(id, { intent: "compare_keep_position", workId: String(wid) });
+  expect(res.status).toBe(302);
+  expect(answerRows(id, wid).kept).toMatchObject([{ hardcoverBookId: "HC-CMP-2", hardcoverPosition: 2 }]);
+  expect(rowProblem(await rowOf())).toBeNull();
+  expect(getDb().select().from(seriesWork).where(eq(seriesWork.workId, wid)).all().find((s) => s.seriesId === id)!.position).toBe(9);
+});
+
+test("compare_keep_position on a work with no Hardcover link, a bad work id or a work outside the series is a 400", async () => {
+  const id = seedCompare("Compare Keep Bad");
+  const wid = deluxeId(id);
+  expect((await thrown(act(id, { intent: "compare_keep_position", workId: String(wid) }))).status).toBe(400);
+  expect((await thrown(act(id, { intent: "compare_keep_position", workId: "0" }))).status).toBe(400);
+  expect((await thrown(act(id, { intent: "compare_keep_position", workId: String(deluxeId(seedCompare("Compare Keep Other"))) }))).status).toBe(400);
+  expect(answerRows(id, wid).kept).toEqual([]);
+  await pairTo(id, wid, "HC-CMP-2");
+  expect((await act(id, { intent: "compare_keep_position", workId: String(wid) })).status).toBe(302);
+  expect(answerRows(id, wid).kept).toHaveLength(1);
+});
+
+test("compare_unlisted_ok clears the unlisted problem", async () => {
+  const id = seedCompare("Compare Unlisted Ok");
+  const wid = deluxeId(id);
+  const rowOf = async () => (await load(id)).compare.groups.flatMap((g: any) => g.unlisted).find((w: any) => w.workId === wid);
+  expect(unlistedProblem(await rowOf())).toMatchObject({ kind: "unlisted" });
+  const res = await act(id, { intent: "compare_unlisted_ok", workId: String(wid) });
+  expect(res.status).toBe(302);
+  expect(answerRows(id, wid).ok).toHaveLength(1);
+  expect(unlistedProblem(await rowOf())).toBeNull();
+});
+
+test("compare_unlisted_ok with a bad work id or a work outside the series is a 400", async () => {
+  const id = seedCompare("Compare Unlisted Bad");
+  const wid = deluxeId(id);
+  expect((await thrown(act(id, { intent: "compare_unlisted_ok", workId: "abc" }))).status).toBe(400);
+  expect((await thrown(act(id, { intent: "compare_unlisted_ok", workId: String(deluxeId(seedCompare("Compare Unlisted Other"))) }))).status).toBe(400);
+  expect(answerRows(id, wid).ok).toEqual([]);
+  expect((await act(id, { intent: "compare_unlisted_ok", workId: String(wid) })).status).toBe(302);
+  expect(answerRows(id, wid).ok).toHaveLength(1);
+});
+
+test("pairing clears an earlier Keep # and It's fine", async () => {
+  for (const intent of ["compare_pair", "compare_link"]) {
+    const id = seedCompare(`Compare Clears ${intent}`);
+    const wid = deluxeId(id);
+    await pairTo(id, wid, "HC-CMP-2");
+    await act(id, { intent: "compare_keep_position", workId: String(wid) });
+    await act(id, { intent: "compare_unlisted_ok", workId: String(wid) });
+    expect(answerRows(id, wid).kept).toHaveLength(1);
+    expect(answerRows(id, wid).ok).toHaveLength(1);
+    getDb().delete(externalId).where(eq(externalId.value, "HC-CMP-2")).run();
+    const res = await act(id, { intent, workId: String(wid), bookId: "HC-CMP-2" });
+    expect(res.status).toBe(302);
+    expect(answerRows(id, wid), intent).toMatchObject({ kept: [], ok: [] });
   }
 });

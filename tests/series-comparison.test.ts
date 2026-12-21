@@ -23,8 +23,8 @@ function renderPanel(problem: Problem, subject: { row?: CompareRow; work?: Libra
   return renderToStaticMarkup(createElement(Stub));
 }
 
-function render(compare: GroupedComparison): string {
-  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(SeriesComparison, { compare, followed: false }) }]);
+function render(compare: GroupedComparison, initialOpenKey: string | null = null): string {
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(SeriesComparison, { compare, followed: false, initialOpenKey }) }]);
   return renderToStaticMarkup(createElement(Stub));
 }
 
@@ -656,4 +656,29 @@ test("a rescued row gets no Problem button", () => {
   });
   expect(html).toContain('aria-label="Problem with Visible Side Book"');
   expect(html).not.toContain('aria-label="Problem with Saga Omnibus"');
+});
+
+test("an open panel is one row spanning every column, and only the opened row's panel renders", () => {
+  const two: CompareRow = { kind: "owned", via: "link", positionDiffers: true, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }), work: work(5, "Main Three", 8) };
+  const compare = oneGroup([ownedRow(true), two], [work(7, "Stray Book", 4)]);
+  const closed = render(compare);
+  expect(closed).not.toContain('id="panel-');
+  const open = render(compare, "row:M");
+  const headers = open.match(/<th /g)!.length;
+  expect(headers).toBeGreaterThan(0);
+  expect(open.match(/<tr id="panel-/g)).toHaveLength(1);
+  expect(open).toContain('<tr id="panel-row:M"><td colSpan="' + headers + '"');
+  expect(open).toContain("You have this at #9; Hardcover numbers it #2.");
+  expect(open).toContain('aria-expanded="true"');
+  expect(open.match(/aria-expanded="false"/g)).toHaveLength(2);
+  expect(open.match(/aria-controls="panel-row:M"/g)).toHaveLength(1);
+  const unlisted = render(compare, "unlisted:7");
+  expect(unlisted.match(/<tr id="panel-/g)).toHaveLength(1);
+  expect(unlisted).toContain("not in Hardcover&#x27;s list for it");
+});
+
+test("a stale open key that is not flagged opens nothing", () => {
+  const html = render(oneGroup([ownedRow(false)]), "row:M");
+  expect(html).not.toContain('id="panel-');
+  expect(html).toContain(">Main Two</a>");
 });

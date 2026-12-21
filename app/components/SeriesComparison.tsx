@@ -12,18 +12,9 @@ import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Input } from "./Input";
-import { ProblemPanel } from "./ProblemPanel";
+import { ProblemPanel, statusLabel } from "./ProblemPanel";
 import { RowMenu } from "./RowMenu";
 import { Select } from "./Select";
-
-const STATUS_LABELS: Record<string, string> = {
-  want_to_read: "want to read",
-  in_progress: "in progress",
-  read: "read",
-  abandoned: "abandoned",
-  excluded: "excluded",
-};
-const statusLabel = (status: string | null) => (status == null ? "not read" : STATUS_LABELS[status] ?? status);
 
 function StatusSelect({ label }: { label: string }) {
   return (
@@ -594,10 +585,18 @@ function Tag({ children }: { children: string }) {
 
 type Panel = { openKey: string | null; onToggle: (key: string) => void; pairable: SeriesMember[] };
 
+const PANEL_HEADERS = [
+  { label: "#", className: "w-10 py-1", visible: true },
+  { label: "Problem", className: "w-4 py-1", visible: false },
+  { label: "Title", className: "py-1", visible: false },
+  { label: "Status", className: "w-24 py-1 sm:w-56", visible: false },
+  { label: "Actions", className: "w-10 py-1", visible: false },
+];
+
 function ProblemTriangle({ title, open, controls, onToggle }: { title: string; open: boolean; controls: string; onToggle: () => void }) {
   return (
     <button
-      type="button" aria-label={`Problem with ${title}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}
+      type="button" aria-label={`Problem with ${title}`} aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle}
       title="Something here doesn't line up with Hardcover"
       className="text-sm leading-none text-amber-500 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300"
     >
@@ -606,12 +605,10 @@ function ProblemTriangle({ title, open, controls, onToggle }: { title: string; o
   );
 }
 
-const PANEL_COLUMNS = 5;
-
 function PanelRow({ id, children }: { id: string; children: ReactNode }) {
   return (
     <tr id={id}>
-      <td colSpan={PANEL_COLUMNS} className="pb-2 pt-1">{children}</td>
+      <td colSpan={PANEL_HEADERS.length} className="pb-2 pt-1">{children}</td>
     </tr>
   );
 }
@@ -752,11 +749,9 @@ function GroupTable({ group, followed, compare, folded, onToggle, panel }: {
         <table className="w-full table-fixed text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-              <th className="w-10 py-1">#</th>
-              <th className="w-4 py-1"><span className="sr-only">Problem</span></th>
-              <th className="py-1"><span className="sr-only">Title</span></th>
-              <th className="w-24 py-1 sm:w-56"><span className="sr-only">Status</span></th>
-              <th className="w-10 py-1"><span className="sr-only">Actions</span></th>
+              {PANEL_HEADERS.map((h) => (
+                <th key={h.label} className={h.className}>{h.visible ? h.label : <span className="sr-only">{h.label}</span>}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -778,14 +773,28 @@ function PutBack({ intent, bookId, title }: { intent: string; bookId: string; ti
   );
 }
 
-export function SeriesComparison({ compare, followed }: { compare: GroupedComparison; followed: boolean }) {
+function flaggedKeys(compare: GroupedComparison): Set<string> {
+  const keys = new Set<string>();
+  for (const g of compare.groups) {
+    for (const r of g.rows) if (!isRescued(r) && rowProblem(r)) keys.add(`row:${r.member.externalId}`);
+    for (const w of g.unlisted) if (unlistedProblem(w)) keys.add(`unlisted:${w.workId}`);
+  }
+  return keys;
+}
+
+export function SeriesComparison({ compare, followed, initialOpenKey = null }: {
+  compare: GroupedComparison; followed: boolean; initialOpenKey?: string | null;
+}) {
   const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
   const toggle = (workId: number) => setFolded((prev) => {
     const next = new Set(prev);
     if (!next.delete(workId)) next.add(workId);
     return next;
   });
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(initialOpenKey);
+  useEffect(() => {
+    setOpenKey((cur) => (cur != null && !flaggedKeys(compare).has(cur) ? null : cur));
+  }, [compare]);
   const dismissed = compare.groups.flatMap((g) => g.rows.filter((r) => r.kind === "dismissed").map((row) => ({ row, group: g })));
   const pairable = compare.groups.flatMap((g) => g.rows)
     .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);

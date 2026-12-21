@@ -8,7 +8,7 @@ const jsonl = [
   '{"title":"Compare Rising Deluxe Edition / Compare Testauthor.","authors":["Testauthor, Compare."],"isbns":["9780000000318"],"series":["Compare Saga ; bk. 9."]}',
 ].join("\n");
 
-test("compare a series with Hardcover: pair an extra, use its position, add as read, dismiss and restore", async ({ page }) => {
+test("compare a series with Hardcover: pair an extra, use or keep its position, add as read, dismiss and restore", async ({ page }) => {
   await page.goto("/");
   await page.fill('input[name="password"]', "e2e-password");
   await page.click("button[type=submit]");
@@ -68,6 +68,17 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
   await expect(table.getByRole("button", { name: "Use #2" })).toHaveCount(0);
 
+  // Give the book a number Hardcover doesn't have, so the row is flagged again, and keep it.
+  await menu("Compare Rising");
+  await rising.getByLabel("Position of Compare Rising Deluxe Edition", { exact: true }).fill("7");
+  await rising.getByRole("button", { name: "Set position of Compare Rising Deluxe Edition", exact: true }).click();
+  await page.getByRole("button", { name: "Problem with Compare Rising" }).click();
+  await table.getByRole("button", { name: "Keep #7" }).click();
+  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
+  await expect(table.getByRole("button", { name: "Keep #7" })).toHaveCount(0);
+  await expect(rising.locator("td").first()).toHaveText("7");
+  await page.keyboard.press("Escape");
+
   // Dismiss needs a follow; adding a dismissed book is the restore.
   await menu("Compare End");
   await expect(row("Compare End").getByRole("button", { name: "Add" })).toBeVisible();
@@ -82,28 +93,4 @@ test("compare a series with Hardcover: pair an extra, use its position, add as r
   await menu("Compare End");
   await row("Compare End").getByRole("button", { name: "Add" }).click();
   await expect(row("Compare End")).toContainText("read");
-});
-
-test("keeping your own number clears the triangle", async ({ page }) => {
-  await page.goto("/");
-  await page.fill('input[name="password"]', "e2e-password");
-  await page.click("button[type=submit]");
-  await page.waitForURL("/");
-  await page.goto("/?q=compare");
-  await page.click("table >> text=Compare Saga");
-  await page.waitForURL(/\/series\/\d+/);
-  const table = page.getByRole("region", { name: "Compared with Hardcover" });
-  const rising = table.locator("tr", { has: page.getByRole("link", { name: "Compare Rising", exact: true }) });
-  await expect(rising).toBeVisible();
-  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
-
-  // Give the book a number Hardcover doesn't have, so the row is flagged again.
-  await rising.locator("details[data-row-menu] summary").click();
-  await rising.getByLabel("Position of Compare Rising Deluxe Edition", { exact: true }).fill("7");
-  await rising.getByRole("button", { name: "Set position of Compare Rising Deluxe Edition", exact: true }).click();
-  await page.getByRole("button", { name: "Problem with Compare Rising" }).click();
-  await table.getByRole("button", { name: "Keep #7" }).click();
-  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
-  await expect(table.getByRole("button", { name: "Keep #7" })).toHaveCount(0);
-  await expect(rising.locator("td").first()).toHaveText("7");
 });

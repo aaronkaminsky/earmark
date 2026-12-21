@@ -16,7 +16,7 @@ const STATUS_LABELS: Record<string, string> = {
   abandoned: "abandoned",
   excluded: "excluded",
 };
-const statusLabel = (status: string) => STATUS_LABELS[status] ?? status;
+export const statusLabel = (status: string | null) => (status == null ? "not read" : STATUS_LABELS[status] ?? status);
 
 const VIA_LABEL = { isbn: "ISBN", title: "title", position: "number" } as const;
 

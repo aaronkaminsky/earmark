@@ -32,7 +32,7 @@ test("compare a series with Hardcover: pair an extra, use or keep its position, 
   // Matching doesn't fetch the member list, and page loads read only the cache: Load fetches it.
   await page.getByRole("button", { name: "Load Hardcover comparison" }).click();
   const table = page.getByRole("region", { name: "Compared with Hardcover" });
-  const row = (title: string) => table.locator("tr", { hasText: title });
+  const row = (title: string) => table.locator("tr").filter({ has: page.locator("td:nth-child(3)", { hasText: title }) });
   await expect(row("Compare Dawn")).toContainText(/read|in progress/);
   await expect(row("Compare Fall")).toContainText("not in library");
 
@@ -54,8 +54,8 @@ test("compare a series with Hardcover: pair an extra, use or keep its position, 
   const deluxe = "Compare Rising Deluxe Edition";
   await expect(row(deluxe)).toHaveCount(1);
   await page.getByRole("button", { name: `Problem with ${deluxe}` }).click();
-  await page.getByLabel(`Hardcover book that ${deluxe} is`).selectOption({ label: "2 · Compare Rising" });
-  await page.getByRole("button", { name: `Pair ${deluxe}` }).click();
+  await page.locator("[id^=panel-]").getByLabel(`Hardcover book that ${deluxe} is`).selectOption({ label: "2 · Compare Rising" });
+  await page.locator("[id^=panel-]").getByRole("button", { name: `Pair ${deluxe}` }).click();
   await expect(page.getByRole("button", { name: `Problem with ${deluxe}` })).toHaveCount(0);
   const rising = table.locator("tr", { has: page.getByRole("link", { name: "Compare Rising", exact: true }) });
   await expect(rising).toContainText("read");

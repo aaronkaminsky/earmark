@@ -4,19 +4,12 @@ import type { CompareRow, LibraryWork } from "../lib/series-compare";
 import type { GroupedMember } from "../lib/series-groups";
 import type { Problem } from "../lib/series-problems";
 import type { GroupedComparison } from "../lib/series-standing";
+import { statusLabel } from "../lib/status-label";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Select } from "./Select";
 
-const STATUS_LABELS: Record<string, string> = {
-  want_to_read: "want to read",
-  in_progress: "in progress",
-  read: "read",
-  abandoned: "abandoned",
-  excluded: "excluded",
-};
-export const statusLabel = (status: string | null) => (status == null ? "not read" : STATUS_LABELS[status] ?? status);
 
 const VIA_LABEL = { isbn: "ISBN", title: "title", position: "number" } as const;
 
@@ -79,7 +72,7 @@ function LibraryColumn({ heading, work, member, via, differs }: {
   );
 }
 
-function IdForms({ work, bookId, intent, label, variant = "secondary" }: {
+export function IdForms({ work, bookId, intent, label, variant = "secondary" }: {
   work: LibraryWork; bookId?: string; intent: string; label: string; variant?: "primary" | "secondary";
 }) {
   return (
@@ -92,7 +85,7 @@ function IdForms({ work, bookId, intent, label, variant = "secondary" }: {
   );
 }
 
-function PairWith({ work, pairable }: { work: LibraryWork; pairable: SeriesMember[] }) {
+export function PairWith({ work, pairable }: { work: LibraryWork; pairable: SeriesMember[] }) {
   if (!pairable.length) return null;
   return (
     <Form method="post" preventScrollReset className="flex items-center gap-1">

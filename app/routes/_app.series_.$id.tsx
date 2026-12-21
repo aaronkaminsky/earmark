@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { clearAnswers } from "../lib/series-answers.server";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
@@ -170,6 +171,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!s) throw new Response("series not found", { status: 404 });
     if (intent === "remove_work") {
       removeWorkFromSeries(db, seriesId, workId);
+      clearAnswers(db, seriesId, workId);
     } else if (intent === "set_kind") {
       const rawKind = String(form.get("kind") ?? "");
       if (rawKind !== "" && !isSeriesKind(rawKind)) throw new Response("bad kind", { status: 400 });

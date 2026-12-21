@@ -12,7 +12,8 @@ import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Input } from "./Input";
-import { ProblemPanel, statusLabel } from "./ProblemPanel";
+import { IdForms, PairWith, ProblemPanel } from "./ProblemPanel";
+import { statusLabel } from "../lib/status-label";
 import { RowMenu } from "./RowMenu";
 import { Select } from "./Select";
 
@@ -643,6 +644,8 @@ function MemberRow({ row, group, followed, compare, fold, panel }: {
           {hasMenu(row) ? (
             <RowMenu label={`Actions for ${row.member.title}`}>
               <MenuItems row={row} group={group} followed={followed} contents={contents} keepIn={holdingCollections(compare, row)} />
+              {(row.kind === "owned" || row.kind === "assumed") && !isRescued(row)
+                ? <IdForms work={row.work} bookId={row.member.externalId} intent="compare_reject" label="Not this book" /> : null}
               {isShown(row) ? <HideAgain row={row} /> : null}
             </RowMenu>
           ) : null}
@@ -697,6 +700,7 @@ function UnlistedRow({ work: w, compare, panel }: { work: LibraryWork; compare: 
             <PositionForm work={w} />
             <KindForm work={w} />
             <RemoveForm work={w} />
+            <PairWith work={w} pairable={panel.pairable} />
           </RowMenu>
         </td>
       </tr>

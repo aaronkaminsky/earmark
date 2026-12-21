@@ -682,3 +682,43 @@ test("a stale open key that is not flagged opens nothing", () => {
   expect(html).not.toContain('id="panel-');
   expect(html).toContain(">Main Two</a>");
 });
+
+test("the unlisted row's menu offers Pair with, so a book marked fine can still be paired", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 0, total: 1, unlisted: [work(9, "Stray Book", 4)], rows: [
+        { kind: "missing", release: null, member: member("N", "Main Five", { group: "main", position: 5, groupPosition: 5 }) },
+      ],
+    }],
+  });
+  const slice = menuSlices(html).find((s) => s.includes('aria-label="Actions for Stray Book"'))!;
+  expect(slice).toContain('value="compare_pair"');
+  expect(slice).toContain('aria-label="Pair Stray Book"');
+});
+
+test("Not this book is in the menu of owned and assumed rows, not rescued or missing ones", () => {
+  const html = render({
+    ...base,
+    groups: [{
+      kind: "main", name: null, read: 1, total: 4, unlisted: [], rows: [
+        { kind: "owned", via: "link", positionDiffers: false, member: member("O", "Owned One", { group: "main", position: 1, groupPosition: 1 }), work: work(1, "Owned One", 1) },
+        { kind: "assumed", via: "title", member: member("A", "Assumed Two", { group: "main", position: 2, groupPosition: 2 }), work: work(2, "Assumed Two", 2) },
+        { kind: "assumed", via: "isbn", member: member("R", "Rescued Box", { tags: ["box set"], rescued: true }), work: work(3, "Rescued Box", null) },
+        { kind: "missing", release: null, member: member("M", "Missing Four", { group: "main", position: 4, groupPosition: 4 }) },
+      ],
+    }],
+  });
+  const slices = menuSlices(html);
+  const of = (t: string) => slices.find((s) => s.includes(`aria-label="Actions for ${t}"`))!;
+  for (const [t, id, w] of [["Owned One", "O", 1], ["Assumed Two", "A", 2]] as const) {
+    expect(of(t)).toContain('value="compare_reject"');
+    expect(of(t)).toContain(`name="bookId" value="${id}"`);
+    expect(of(t)).toContain(`name="workId" value="${w}"`);
+    expect(of(t)).toContain("Not this book");
+  }
+  expect(of("Rescued Box")).toBeDefined();
+  expect(of("Rescued Box")).not.toContain("compare_reject");
+  expect(of("Missing Four")).toBeDefined();
+  expect(of("Missing Four")).not.toContain("compare_reject");
+});

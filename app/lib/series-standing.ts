@@ -98,7 +98,7 @@ const KIND_ORDER: GroupKind[] = ["main", "spinoff", "stories", "other"];
 /**
  * Places each book the user gave a kind into the group of that kind. An owned or assumed row (a
  * rescued stray included) moves out of a group of another kind; a user "spinoff" goes to an unnamed
- * spinoff group after the Hardcover-named ones. Moved rows are placed among the target's own rows by
+ * spinoff group after the Hardcover-named ones. A row whose kept number applies is re-placed in its own group the same way. Moved rows are placed among the target's own rows by
  * library position (after the numbered rows when unnumbered), ties by Hardcover release year, then title. An extra or inList work
  * leaves those lists for its kind's group's unlisted (main when it has none). Missing target groups are created in
  * main, spinoff, stories, other order; a group emptied by moves is dropped. Re-tallies.
@@ -166,11 +166,12 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
     const units: { target: Draft; unit: CompareRow[] }[] = [];
     for (const row of d.rows) {
       const kind = workOf(row)?.kind ?? null;
-      if (!kind || kind === d.kind) continue;
+      const elsewhere = kind != null && kind !== d.kind;
+      if (!elsewhere && !keptApplies(row)) continue;
       const unit = [row, ...nestedOf(d.rows, workOf(row)!.workId)];
       unit.forEach((r) => leaving.add(r));
-      units.push({ target: target(kind), unit });
-      d.touched = true;
+      units.push({ target: elsewhere ? target(kind) : d, unit });
+      if (elsewhere) d.touched = true;
     }
     for (const { target: t, unit } of units) moved.set(t, [...(moved.get(t) ?? []), unit]);
     d.rows = d.rows.filter((r) => !leaving.has(r));

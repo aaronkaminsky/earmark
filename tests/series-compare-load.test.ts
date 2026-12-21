@@ -9,8 +9,6 @@ import { keepPosition, markUnlistedOk, rejectPairing } from "../app/lib/series-a
 import { loadComparison } from "../app/lib/series-compare.server";
 import { setSeriesKind } from "../app/lib/series.server";
 import { allRows, type GroupedComparison } from "../app/lib/series-standing";
-
-const unlisted = (c: GroupedComparison) => c.groups.flatMap((g) => g.unlisted);
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 import type { CacheOpts, SeriesMember, SeriesSource } from "../app/providers/types";
 
@@ -42,6 +40,8 @@ function seed(db: ReturnType<typeof createTestDb>, books: { title: string; isbn:
     .where(eq(series.id, id)).run();
   return id;
 }
+
+const unlisted = (c: GroupedComparison) => c.groups.flatMap((g) => g.unlisted);
 
 test("an unmatched series is null without asking the source", async () => {
   const db = createTestDb();

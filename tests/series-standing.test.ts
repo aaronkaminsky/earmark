@@ -357,6 +357,26 @@ test("a kept number is the row's number", () => {
   expect(rowNumber(row(null))).toBe(4);
 });
 
+function keptThree(extra: LibraryWork[] = []) {
+  return applyKinds(compare(built(["Built One", "Built Two", "Built Three"]), [
+    w("Built One", "read", { position: 1, linkedBookId: "B-Built One" }),
+    w("Built Two", "read", { position: 2, linkedBookId: "B-Built Two" }),
+    w("Built Three", "read", { position: 1.5, linkedBookId: "B-Built Three", kept: { bookId: "B-Built Three", position: 3 } }),
+    ...extra,
+  ]));
+}
+
+test("a kept row sits where its kept number puts it, not where Hardcover's does", () => {
+  const gc = keptThree();
+  expect(titlesIn(gc, "main")).toEqual(["Built One", "Built Three", "Built Two"]);
+});
+
+test("an unpaired book is placed next to a kept row by number", () => {
+  const gc = keptThree([w("Loose", "read", { position: 1.7 })]);
+  expect(groupEntries(inGroup(gc, "main")!).map((e) => (e.kind === "row" ? e.row.member.title : e.work.title)))
+    .toEqual(["Built One", "Built Three", "Loose", "Built Two"]);
+});
+
 test("groupLabel names an unnamed spinoff group Side stories", () => {
   expect(groupLabel({ kind: "spinoff", name: null })).toBe("Side stories");
   expect(groupLabel({ kind: "spinoff", name: "Khaavren" })).toBe("Spinoff: Khaavren");

@@ -287,7 +287,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       } else if (intent === "compare_reject") {
         needWork();
         if (!bookId) throw new Response("bad book", { status: 400 });
-        rejectWorkPairing(db, seriesId, workId, bookId);
+        await rejectWorkPairing(db, source, seriesId, workId, bookId);
       } else if (intent === "compare_keep_position") {
         needWork();
         await keepMemberPosition(db, source, seriesId, workId);

@@ -499,3 +499,31 @@ test("pairing clears an earlier Keep # and It's fine", async () => {
     expect(answerRows(id, wid), intent).toMatchObject({ kept: [], ok: [] });
   }
 });
+
+test("pairing a book the work was told is not that book overrides the earlier Not this book", async () => {
+  const id = seedCompare("Compare Reject Then Pair");
+  const wid = deluxeId(id);
+  await pairTo(id, wid, "HC-CMP-2");
+  await act(id, { intent: "compare_reject", workId: String(wid), bookId: "HC-CMP-2" });
+  expect(answerRows(id, wid).rejected).toHaveLength(1);
+  const res = await act(id, { intent: "compare_pair", workId: String(wid), bookId: "HC-CMP-2" });
+  expect(res.status).toBe(302);
+  expect(answerRows(id, wid).rejected).toEqual([]);
+  expect((await load(id)).compare.groups[0].rows[1]).toMatchObject({ kind: "owned", work: { workId: wid } });
+});
+
+test("compare_reject for a book outside the list is a 400 and changes nothing", async () => {
+  const id = seedCompare("Compare Reject Forged");
+  const wid = deluxeId(id);
+  await pairTo(id, wid, "HC-CMP-2");
+  await act(id, { intent: "compare_keep_position", workId: String(wid) });
+  const links = hardcoverLinks().map((l) => `${l.entityId}:${l.value}`).sort();
+  expect((await thrown(act(id, { intent: "compare_reject", workId: String(wid), bookId: "HC-NOPE" }))).status).toBe(400);
+  expect(answerRows(id, wid).rejected).toEqual([]);
+  expect(answerRows(id, wid).kept).toHaveLength(1);
+  expect(hardcoverLinks().map((l) => `${l.entityId}:${l.value}`).sort()).toEqual(links);
+  expect(links).toContain(`${wid}:HC-CMP-2`);
+  // positive control: a real list member is accepted
+  expect((await act(id, { intent: "compare_reject", workId: String(wid), bookId: "HC-CMP-2" })).status).toBe(302);
+  expect(answerRows(id, wid).rejected).toHaveLength(1);
+});

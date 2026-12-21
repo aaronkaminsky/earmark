@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { collectionContent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
+import { collectionContent, externalId, libraryEntry, pairingRejection, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { deleteWork, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { collectionStories } from "./collection-stories.server";
@@ -266,6 +266,7 @@ export async function linkWorkToMember(
       db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: member.externalId }).run();
     }
     markRelease(db, s.id, member, "added");
+    db.delete(pairingRejection).where(and(eq(pairingRejection.workId, workId), eq(pairingRejection.hardcoverBookId, member.externalId))).run();
     clearAnswers(db, s.id, workId);
   });
 }
@@ -309,7 +310,8 @@ export function markWorkUnlistedOk(db: Db, seriesId: number, workId: number): vo
 }
 
 /** Records "this work is not that Hardcover book": unpairs it and stops it pairing again. */
-export function rejectWorkPairing(db: Db, seriesId: number, workId: number, bookId: string): void {
+export async function rejectWorkPairing(db: Db, source: SeriesSource, seriesId: number, workId: number, bookId: string): Promise<void> {
+  await memberOf(db, source, seriesId, bookId);
   if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
   rejectPairing(db, seriesId, workId, bookId);
 }

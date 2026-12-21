@@ -153,6 +153,12 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     db.run(sql`INSERT OR IGNORE INTO series_member_shown (series_id, hardcover_book_id, created_at)
       SELECT ${targetId}, hardcover_book_id, created_at FROM series_member_shown WHERE series_id = ${sourceId}`);
     db.run(sql`DELETE FROM series_member_shown WHERE series_id = ${sourceId}`);
+    db.run(sql`INSERT OR IGNORE INTO kept_position (series_id, work_id, hardcover_book_id, hardcover_position, created_at)
+      SELECT ${targetId}, work_id, hardcover_book_id, hardcover_position, created_at FROM kept_position WHERE series_id = ${sourceId}`);
+    db.run(sql`DELETE FROM kept_position WHERE series_id = ${sourceId}`);
+    db.run(sql`INSERT OR IGNORE INTO unlisted_ok (series_id, work_id, created_at)
+      SELECT ${targetId}, work_id, created_at FROM unlisted_ok WHERE series_id = ${sourceId}`);
+    db.run(sql`DELETE FROM unlisted_ok WHERE series_id = ${sourceId}`);
 
     db.delete(series).where(eq(series.id, sourceId)).run();
   });
@@ -259,6 +265,8 @@ export function deleteSeries(db: Db, seriesId: number): void {
     if (!s) throw new Error("series not found");
     db.delete(seriesWork).where(eq(seriesWork.seriesId, seriesId)).run();
     db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, seriesId)).run();
+    db.run(sql`DELETE FROM kept_position WHERE series_id = ${seriesId}`);
+    db.run(sql`DELETE FROM unlisted_ok WHERE series_id = ${seriesId}`);
     const [f] = db.select().from(follow)
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, seriesId))).all();
     if (f) {

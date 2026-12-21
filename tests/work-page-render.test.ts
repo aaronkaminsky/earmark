@@ -2,7 +2,10 @@ import bcrypt from "bcryptjs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
+
+const hc = vi.hoisted(() => ({ says: false }));
+vi.mock("../app/lib/collection-answer.server", () => ({ hardcoverSaysCollection: async () => hc.says }));
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -250,4 +253,37 @@ test("Editions & history shows when the book has an edition", async () => {
   const { addBookByHand } = await import("../app/lib/catalog.server");
   const { workId } = addBookByHand(getDb(), { title: "Typed With ISBN", authors: [], year: null, isbn: "9780000000019", status: "want_to_read", seriesId: null, position: null });
   expect(await render(workId)).toContain("Editions &amp; history");
+});
+
+async function collectionBox(answer: boolean | null, hardcoverSays: boolean) {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const id = await makeWork();
+  getDb().update(work).set({ isCollection: answer }).where(eq(work.id, id)).run();
+  hc.says = hardcoverSays;
+  const html = await render(id);
+  hc.says = false;
+  return {
+    checked: /<input[^>]*name="collection"[^>]*checked/.test(html),
+    note: html.includes("(Hardcover says so)"),
+    reset: html.includes("Use Hardcover&#x27;s answer") || html.includes("Use Hardcover's answer"),
+    was: html.match(/name="collectionWas"[^>]*value="(\d)"|value="(\d)"[^>]*name="collectionWas"/)?.slice(1).find(Boolean),
+  };
+}
+
+test("collection box: Hardcover yes with no answer is checked with a note", async () => {
+  expect(await collectionBox(null, true)).toEqual({ checked: true, note: true, reset: false, was: "1" });
+});
+
+test("collection box: a no answer over Hardcover's yes is unchecked with a reset", async () => {
+  expect(await collectionBox(false, true)).toEqual({ checked: false, note: false, reset: true, was: "0" });
+});
+
+test("collection box: a yes answer over Hardcover's no is checked with a reset", async () => {
+  expect(await collectionBox(true, false)).toEqual({ checked: true, note: false, reset: true, was: "1" });
+});
+
+test("collection box: no answer and Hardcover no is unchecked, bare", async () => {
+  expect(await collectionBox(null, false)).toEqual({ checked: false, note: false, reset: false, was: "0" });
 });

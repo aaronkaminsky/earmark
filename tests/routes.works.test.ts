@@ -898,3 +898,36 @@ test("edit_work re-marking a published book Unpublished clears its Newly publish
 test("edit_work with Unpublished unticked keeps a Newly published notice", async () => {
   expect(await saveDetails("2001", false, true)).toEqual({ unpublished: false, year: 2001, noticed: true });
 });
+
+async function collectionOf(workId: number) {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  return getDb().select().from(work).where(eq(work.id, workId)).all()[0].isCollection;
+}
+
+const editFields = { intent: "edit_work", title: "Some Book", mediaType: "book" };
+
+test("edit_work: an unchanged collection box leaves the answer unset, a changed one writes it", async () => {
+  const id = await freshWork();
+  await post(id, { ...editFields, collection: "on", collectionWas: "1" });
+  expect(await collectionOf(id)).toBeNull();
+  await post(id, { ...editFields, collectionWas: "1" });
+  expect(await collectionOf(id)).toBe(false);
+  await post(id, { ...editFields, collectionWas: "0", collection: "on" });
+  expect(await collectionOf(id)).toBe(true);
+});
+
+test("edit_work without the collection fields leaves the answer alone", async () => {
+  const id = await freshWork();
+  await post(id, { ...editFields, collectionWas: "0", collection: "on" });
+  await post(id, editFields);
+  expect(await collectionOf(id)).toBe(true);
+});
+
+test("reset_collection puts the answer back to unset", async () => {
+  const id = await freshWork();
+  await post(id, { ...editFields, collectionWas: "0", collection: "on" });
+  await post(id, { intent: "reset_collection" });
+  expect(await collectionOf(id)).toBeNull();
+});

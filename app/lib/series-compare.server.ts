@@ -19,7 +19,7 @@ import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
 import { workSnapshot } from "./work-maintenance.server";
 
-function matchedSeries(db: Db, seriesId: number) {
+export function matchedSeries(db: Db, seriesId: number) {
   const s = db.select().from(series).where(eq(series.id, seriesId)).get();
   if (!s || (s.hardcoverStatus !== "matched" && s.hardcoverStatus !== "manual") || s.hardcoverSeriesId == null) return null;
   return s;
@@ -104,7 +104,7 @@ export async function loadComparison(
 }
 
 /** A grouping for a source with no listGrouping: the positioned members as the main series, the rest as other. */
-function ungrouped(members: SeriesMember[] | null | undefined): SeriesGrouping | null | undefined {
+export function ungrouped(members: SeriesMember[] | null | undefined): SeriesGrouping | null | undefined {
   if (!members) return members;
   const as = (group: GroupKind) => (m: SeriesMember): GroupedMember =>
     ({ ...m, group, groupName: null, groupPosition: m.position, tags: [], compilation: false, anthology: false });

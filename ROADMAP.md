@@ -55,6 +55,8 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
 - **(Possible) Fill collection contents from Open Library.** Pre-tick a collection's checklist from an Open Library `table_of_contents` when one exists, for review — worth it once the library has more story collections. Parked from 2b slice 1b.
+- **Edit a book's ISBN and editions.** The series page's problem panel shows the ISBN read-only; a wrong ISBN can still pair a book with the wrong Hardcover entry (The Losers Book One carried Double Down's, 2026-12-21).
+- **Series problem panel, slice 2: Merge inside the "two books on one entry" panel**, using the work page's merge preview.
 
 
 ### Bugs and tech debt
@@ -109,6 +111,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-21 — **Series page problem panel:** the comparison list shows number, title and status only; a ▲ on rows that don't line up opens Hardcover vs. your library side by side with fixes (Use #, Keep #, Yes same book, Not this book, Pair with…, It's fine, Remove); books Hardcover doesn't list sit in the list at your number; Tidy badges are grey at 0. Spec `docs/superpowers/specs/2026-12-21-series-page-problem-panel-design.md`.
 - 2026-12-20 — **Missing number, Unpublished fixes:** Tidy's data gaps list followed series with a missing number (1, 2, _, 4; main books only), one row per series with an Ignore that holds until another number goes missing; without a Hardcover date an Unpublished book now waits until its year is over; re-marking a book Unpublished clears its Newly published notice; errors in the Unpublished step are logged. Spec `docs/superpowers/specs/2026-12-20-missing-number-and-unpublished-fixes-design.md`.
 - 2026-12-20 — **Add by hand, Added from, Look up, creator Add:** the Add page has a "Can't find it? Add it by hand" form (title, authors, year, ISBN, status, series and number; an ISBN already in the library opens that book); the book page says "Added <date> from the library import / a photo scan / following <series> / by hand" and hides an empty Editions & history; release rows have a visible "Look up ↗"; a creator follow's releases offer "Add" and "Other series…". Spec `docs/superpowers/specs/2026-12-20-add-by-hand-and-small-items-design.md`.
 - 2026-12-20 — **Die and Girl Genius linked to Hardcover (live):** Die to series 6554, Girl Genius to "Girl Genius Novels" (2825), not the comics series.

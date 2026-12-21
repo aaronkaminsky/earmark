@@ -109,7 +109,7 @@ function Section({ title, count, aside, after, children }: {
     <details open className="mb-4 rounded-xl bg-white p-4 shadow-card dark:bg-gray-900 dark:shadow-card-dark">
       <summary className="flex cursor-pointer flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          {title} <Badge tone="accent">{count}</Badge>
+          {title} <Badge tone={count > 0 ? "accent" : "neutral"}>{count}</Badge>
         </h2>
       </summary>
       <div className="mt-3">
@@ -141,7 +141,7 @@ function GapList({ title, count, tone = "accent", children }: { title: string; c
   return (
     <details className="rounded-lg border border-gray-100 px-3 py-2 dark:border-gray-800">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-200">
-        {title} <Badge tone={tone}>{count}</Badge>
+        {title} <Badge tone={count > 0 ? tone : "neutral"}>{count}</Badge>
       </summary>
       <div className="mt-2">{count === 0 ? <Nothing /> : children}</div>
     </details>

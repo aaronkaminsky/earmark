@@ -283,6 +283,16 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
       ) WHERE other <> ${targetId}`);
     db.run(sql`DELETE FROM duplicate_dismissal WHERE work_a = ${sourceId} OR work_b = ${sourceId}`);
 
+    db.run(sql`INSERT OR IGNORE INTO pairing_rejection (work_id, hardcover_book_id, created_at)
+      SELECT ${targetId}, hardcover_book_id, created_at FROM pairing_rejection WHERE work_id = ${sourceId}`);
+    db.run(sql`DELETE FROM pairing_rejection WHERE work_id = ${sourceId}`);
+    db.run(sql`INSERT OR IGNORE INTO kept_position (series_id, work_id, hardcover_book_id, hardcover_position, created_at)
+      SELECT series_id, ${targetId}, hardcover_book_id, hardcover_position, created_at FROM kept_position WHERE work_id = ${sourceId}`);
+    db.run(sql`DELETE FROM kept_position WHERE work_id = ${sourceId}`);
+    db.run(sql`INSERT OR IGNORE INTO unlisted_ok (series_id, work_id, created_at)
+      SELECT series_id, ${targetId}, created_at FROM unlisted_ok WHERE work_id = ${sourceId}`);
+    db.run(sql`DELETE FROM unlisted_ok WHERE work_id = ${sourceId}`);
+
     const [targetEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, targetId)).all();
     const [sourceEntry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, sourceId)).all();
     if (sourceEntry && !targetEntry) {
@@ -329,6 +339,9 @@ export function deleteWork(db: Db, workId: number): void {
     db.delete(workCreator).where(eq(workCreator.workId, workId)).run();
     db.delete(seriesWork).where(eq(seriesWork.workId, workId)).run();
     db.run(sql`DELETE FROM duplicate_dismissal WHERE work_a = ${workId} OR work_b = ${workId}`);
+    db.run(sql`DELETE FROM pairing_rejection WHERE work_id = ${workId}`);
+    db.run(sql`DELETE FROM kept_position WHERE work_id = ${workId}`);
+    db.run(sql`DELETE FROM unlisted_ok WHERE work_id = ${workId}`);
     db.delete(externalId).where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).run();
     db.delete(libraryEntry).where(eq(libraryEntry.workId, workId)).run();
     db.update(importItem).set({ workId: null }).where(eq(importItem.workId, workId)).run();

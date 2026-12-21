@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, release, series } from "../app/db/schema";
+import { externalId, pairingRejection, release, series, seriesWork } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
+import { keepPosition, markUnlistedOk, rejectPairing } from "../app/lib/series-answers.server";
 import { loadComparison } from "../app/lib/series-compare.server";
 import { setSeriesKind } from "../app/lib/series.server";
-import { allRows } from "../app/lib/series-standing";
+import { allRows, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 import type { CacheOpts, SeriesMember, SeriesSource } from "../app/providers/types";
 
@@ -39,6 +40,8 @@ function seed(db: ReturnType<typeof createTestDb>, books: { title: string; isbn:
     .where(eq(series.id, id)).run();
   return id;
 }
+
+const unlisted = (c: GroupedComparison) => c.groups.flatMap((g) => g.unlisted);
 
 test("an unmatched series is null without asking the source", async () => {
   const db = createTestDb();
@@ -84,7 +87,7 @@ test("works carry their link, ISBN book and the follow's release states", async 
   expect(allRows(c).map((r) => [r.member.title, r.kind])).toEqual([
     ["Load One", "owned"], ["Load Two", "assumed"], ["Load Three", "dismissed"], ["Load Four", "missing"],
   ]);
-  expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
+  expect(unlisted(c).map((x) => x.title)).toEqual(["Load Stray"]);
   expect(seen.every((o) => o.cacheOnly === false)).toBe(true);
 });
 
@@ -100,7 +103,7 @@ test("cacheOnly reaches the ISBN lookups; an uncached ISBN gives no identity", a
   expect(allRows(c).map((r) => [r.member.title, r.kind, r.kind === "assumed" ? r.via : null])).toEqual([
     ["Load One", "assumed", "isbn"],
   ]);
-  expect(c.extras.map((x) => x.title)).toEqual(["Load Zed"]);
+  expect(unlisted(c).map((x) => x.title)).toEqual(["Load Zed"]);
 });
 
 test("a work whose ISBN book lists this Hardcover series is in the list, not an extra", async () => {
@@ -123,8 +126,9 @@ test("a work whose ISBN book lists this Hardcover series is in the list, not an 
     async findSeries() { return null; },
   };
   const c = (await loadComparison(db, source, id, { cacheOnly: true }))!;
-  expect(c.inList.map((x) => x.title)).toEqual(["Load Omnibus"]);
-  expect(c.extras.map((x) => x.title)).toEqual(["Load Stray"]);
+  expect(unlisted(c).map((x) => x.title).sort()).toEqual(["Load Omnibus", "Load Stray"]);
+  expect(unlisted(c).find((x) => x.title === "Load Omnibus")!.inHardcoverList).toBe(true);
+  expect(unlisted(c).find((x) => x.title === "Load Stray")!.inHardcoverList).toBe(false);
 });
 
 test("a release on another follow does not mark this series' member", async () => {
@@ -182,7 +186,7 @@ test("an owned box set, hidden by the grouping, appears in other tagged box set"
   expect(other.rows.map((r) => [r.member.title, r.kind, (r.member as { tags?: string[] }).tags])).toEqual([
     ["Group Saga Box Set", "owned", ["box set"]],
   ]);
-  expect(c.extras).toEqual([]);
+  expect(unlisted(c)).toEqual([]);
   expect(c.hidden.map((h) => h.title)).toEqual(["Grupo Ascenso"]);
 });
 
@@ -193,7 +197,7 @@ test("positive control: the same box set unowned is in no group, and listed in h
   expect(c.groups.map((g) => g.kind)).toEqual(["main", "spinoff", "stories"]);
   expect(allRows(c).map((r) => r.member.title)).not.toContain("Group Saga Box Set");
   expect(c.hidden.map((h) => [h.title, h.reason]).sort()).toEqual([["Group Saga Box Set", "box set"], ["Grupo Ascenso", "other edition"]]);
-  expect(c.extras.map((x) => x.title)).toEqual(["My Group Box"]);
+  expect(unlisted(c).map((x) => x.title)).toEqual(["My Group Box"]);
 });
 
 test("a work linked to an anthology that is only a tag appears in other, tagged anthology", async () => {
@@ -268,5 +272,41 @@ test("a kind on a work that is not in Hardcover's list shows in that group's unl
   setSeriesKind(db, id, workId, "stories");
   const c = (await loadComparison(db, fixtureSeriesSource(), id, { cacheOnly: false }))!;
   expect(c.groups.find((g) => g.kind === "stories" && g.name === null)!.unlisted.map((w) => w.title)).toEqual(["My Stray Tale"]);
-  expect(c.extras.map((w) => w.title)).not.toContain("My Stray Tale");
+  expect(unlisted(c).map((w) => w.title)).toEqual(["My Stray Tale"]);
+});
+
+test("loadComparison fills rejected, kept, unlistedOk, alsoIn and isbn", async () => {
+  const db = createTestDb();
+  const id = seed(db, [
+    { title: "Load One", isbn: "9780000000400", pos: 1 },
+    { title: "Load Two", isbn: "9780000000401", pos: 2 },
+    { title: "Load Stray", isbn: "9780000000402", pos: 7 },
+  ]);
+  const wid = (title: string) => db.select().from(externalId).all().find((x) => x.value === title)!.entityId;
+  rejectPairing(db, id, wid("Load One"), "HB9");
+  keepPosition(db, id, wid("Load Two"), "HB2", 5);
+  markUnlistedOk(db, id, wid("Load Stray"));
+  const other = db.insert(series).values({ name: "Aardvark Cycle" }).returning().get();
+  db.insert(seriesWork).values({ seriesId: other.id, workId: wid("Load One"), position: 3 }).run();
+  const { source } = stub([member(1, "Load One"), member(2, "Load Two")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  const byTitle = new Map([...allRows(c).flatMap((r) => ("work" in r ? [r.work] : [])), ...unlisted(c)].map((x) => [x.title, x]));
+  expect(byTitle.get("Load One")).toMatchObject({
+    rejected: ["HB9"], kept: null, unlistedOk: false, isbn: "9780000000400",
+    alsoIn: [{ seriesId: other.id, name: "Aardvark Cycle", position: 3 }],
+  });
+  expect(byTitle.get("Load Two")).toMatchObject({ rejected: [], kept: { bookId: "HB2", position: 5 }, unlistedOk: false, alsoIn: [] });
+  expect(byTitle.get("Load Stray")).toMatchObject({ unlistedOk: true });
+});
+
+test("a rejected link never hides a valid one", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Load One", isbn: "9780000000400", pos: 1 }]);
+  const one = db.select().from(externalId).all().find((x) => x.value === "Load One")!.entityId;
+  db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB1" }).run();
+  db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB2" }).run();
+  db.insert(pairingRejection).values({ workId: one, hardcoverBookId: "HB1" }).run();
+  const { source } = stub([member(1, "Load One"), member(2, "Load Two")]);
+  const c = (await loadComparison(db, source, id, { cacheOnly: false }))!;
+  expect(allRows(c).map((r) => [r.member.title, r.kind])).toEqual([["Load One", "missing"], ["Load Two", "owned"]]);
 });

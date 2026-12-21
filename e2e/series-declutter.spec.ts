@@ -39,7 +39,7 @@ test("declutter: series menu, row menus, folding, dismissed and hidden lists, ke
   const main = group(/Main series/);
   const stories = group(/Short stories & novellas/);
   const row = (scope: typeof table, title: string) =>
-    scope.locator("tbody > tr").filter({ has: page.locator("td:nth-child(2)", { hasText: new RegExp(`^${title}`) }) });
+    scope.locator("tbody > tr").filter({ has: page.locator("td:nth-child(3)", { hasText: new RegExp(`^${title}`) }) });
   const menu = (scope: typeof table, title: string) => scope.getByLabel(`Actions for ${title}`);
   const openMenu = async (scope: typeof table, title: string) => {
     await menu(scope, title).click();
@@ -47,7 +47,7 @@ test("declutter: series menu, row menus, folding, dismissed and hidden lists, ke
 
   // 2. Add Fold Alpha as read from its menu.
   const alpha = row(stories, "Fold Alpha");
-  await expect(alpha).toContainText("missing");
+  await expect(alpha).toContainText("not in library");
   await openMenu(stories, "Fold Alpha");
   await alpha.getByLabel("Status for Fold Alpha").selectOption("read");
   await alpha.getByRole("button", { name: "Add Fold Alpha" }).click();
@@ -107,14 +107,14 @@ test("declutter: series menu, row menus, folding, dismissed and hidden lists, ke
   await ownAlpha().getByLabel(/read history/).check();
   await ownAlpha().getByRole("button", { name: "Keep only in Fold Collected" }).click();
   await expect(row(stories, "Fold Alpha")).toHaveCount(1);
-  await expect(row(stories, "Fold Alpha")).toContainText("✓ in Fold Collected");
+  await expect(row(stories, "Fold Alpha")).toContainText("in Fold Collected");
   await expect(stories.locator('a[href^="/works/"]', { hasText: /^Fold Alpha$/ })).toHaveCount(0);
 
   // 6. Put back the dismissed Fold One.
   const dismissed = table.locator("details", { hasText: "Show 1 dismissed" });
   await dismissed.locator("summary").click();
   await dismissed.getByRole("button", { name: "Put back Fold One" }).click();
-  await expect(row(main, "Fold One")).toContainText("missing");
+  await expect(row(main, "Fold One")).toContainText("not in library");
   await expect(table.getByText("Show 1 dismissed")).toHaveCount(0);
 
   // 7. Put back, then hide again, the few-readers Fold Faint.
@@ -140,7 +140,7 @@ test("declutter: series menu, row menus, folding, dismissed and hidden lists, ke
   await page.setViewportSize({ width: 375, height: 812 });
   const phoneRow = row(main, "Fold One");
   await expect(phoneRow).toHaveCount(1);
-  const titleBox = await phoneRow.locator("td:nth-child(2)").boundingBox();
+  const titleBox = await phoneRow.locator("td:nth-child(3)").boundingBox();
   expect(titleBox!.width).toBeGreaterThanOrEqual(150);
   await menu(main, "Fold One").scrollIntoViewIfNeeded();
   await menu(main, "Fold One").click();

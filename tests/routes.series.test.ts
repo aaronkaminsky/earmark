@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { answersFor, keepPosition, markUnlistedOk } from "../app/lib/series-answers.server";
 import { beforeAll, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
@@ -804,4 +805,28 @@ test("the set_kind forms keep the scroll position", async () => {
     expect(forms.length, f).toBeGreaterThan(0);
     for (const m of forms) expect(m[0]).toMatch(/<Form\b[^>]*\bpreventScrollReset\b/);
   }
+});
+
+test("remove_work clears the work's kept number and fine answers in that series, not others", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, {
+    provider: "t", externalId: "RWA1", title: "Answered Book", authors: [], isbns: [], seriesName: "Answer Series",
+  });
+  const [s] = db.select().from(series).all().filter((x) => x.name === "Answer Series");
+  const other = db.insert(series).values({ name: "Other Answer Series" }).returning().all()[0].id;
+  keepPosition(db, s.id, workId, "B1", 3);
+  markUnlistedOk(db, s.id, workId);
+  keepPosition(db, other, workId, "B1", 3);
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const form = new FormData();
+  form.set("intent", "remove_work");
+  form.set("workId", String(workId));
+  await (action as any)({
+    request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
+    params: { id: String(s.id) },
+  });
+  const a = answersFor(db, s.id, [workId]);
+  expect(a.kept.size).toBe(0);
+  expect(a.ok.size).toBe(0);
+  expect(answersFor(db, other, [workId]).kept.size).toBe(1);
 });

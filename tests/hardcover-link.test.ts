@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, series } from "../app/db/schema";
+import { externalId, pairingRejection, series } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import {
   clearSeriesMatch, hardcoverBookIdsInLibrary, hardcoverErrorMessage, linkSeriesWorks, resolveSeries,
@@ -203,4 +203,14 @@ test("an unlink during resolveSeries' lookup is not overwritten", async () => {
   };
   await resolveSeries(db, source, id);
   expect(row(db, id)).toMatchObject({ hardcoverStatus: "unlinked", hardcoverSeriesId: null });
+});
+
+test("linkSeriesWorks does not bring back a link the user rejected with Not this book", async () => {
+  const db = createTestDb();
+  const id = seed(db, "The Dresden Files", [{ title: "Storm Front", isbn: "9780451457813", pos: 1 }]);
+  const { source } = stubSource({ "9780451457813": { bookId: "B1", series: [dresden] } });
+  const w = db.$client.prepare("SELECT work_id id FROM series_work WHERE series_id = ?").get(id) as { id: number };
+  db.insert(pairingRejection).values({ workId: w.id, hardcoverBookId: "B1" }).run();
+  await linkSeriesWorks(db, source, id);
+  expect(db.select().from(externalId).all().filter((r) => r.provider === "hardcover")).toEqual([]);
 });

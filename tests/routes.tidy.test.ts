@@ -446,3 +446,26 @@ test("the Data gaps count includes missing-number rows", async () => {
   });
   expect(html).toMatch(/<h2[^>]*>Data gaps\s*(?:<!-- -->)?\s*<span[^>]*>1<\/span>/);
 });
+
+test("a Tidy count badge is neutral at 0 and accent above 0", async () => {
+  const badge = (html: string, label: string) => html.match(new RegExp(`${label}[\\s\\S]*?<span class="([^"]*)"`))?.[1] ?? "";
+  const html = await render({
+    duplicates: [{ key: "k", works: [{ id: 31, title: "Dup A" }, { id: 32, title: "Dup B" }] }],
+    releases: { groups: [] },
+    suggestions: [],
+    gaps: {
+      seriesPosition: [{ seriesId: 11, seriesName: "Saga", workId: 21, title: "Unplaced" }],
+      noCreators: [], noYear: [], newlyPublished: [],
+      waiting: [{ workId: 32, title: "Future Book", year: 2027 }],
+      sameNumber: [], missingNumber: [],
+    },
+  });
+  expect(badge(html, "Possible duplicates")).toContain("bg-orange-600");
+  expect(badge(html, "New releases")).toContain("bg-gray-100");
+  expect(badge(html, "Suggested follows")).toContain("bg-gray-100");
+  expect(badge(html, "Data gaps")).toContain("bg-orange-600");
+  expect(badge(html, "Series links with no position")).toContain("bg-orange-600");
+  expect(badge(html, "Same number twice")).toContain("bg-gray-100");
+  expect(badge(html, "Waiting to be published")).toContain("bg-gray-100");
+  expect(badge(html, "Waiting to be published")).not.toContain("bg-orange-600");
+});

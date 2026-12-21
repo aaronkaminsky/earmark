@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { collectionContent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
+import { collectionContent, externalId, libraryEntry, pairingRejection, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { deleteWork, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { collectionStories } from "./collection-stories.server";
@@ -13,6 +13,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
 import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
+import { answersFor, clearAnswers, keepPosition, markUnlistedOk, rejectPairing } from "./series-answers.server";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
@@ -53,7 +54,18 @@ export async function loadComparison(
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
-  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection"> & { isbn: string | null; collection: number })[];
+  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection" | "rejected" | "kept" | "unlistedOk" | "alsoIn"> & { isbn: string | null; collection: number })[];
+  const answers = answersFor(db, seriesId, rows.map((r) => r.workId));
+  const alsoInByWork = new Map<number, NonNullable<LibraryWork["alsoIn"]>>();
+  const alsoRows = db.$client.prepare(
+    `SELECT sw.work_id workId, sw.series_id seriesId, s.name, sw.position FROM series_work sw
+     JOIN series s ON s.id = sw.series_id
+     WHERE sw.series_id <> ? AND sw.work_id IN (SELECT work_id FROM series_work WHERE series_id = ?)
+     ORDER BY s.name, sw.series_id`,
+  ).all(seriesId, seriesId) as { workId: number; seriesId: number; name: string; position: number | null }[];
+  for (const a of alsoRows) {
+    alsoInByWork.set(a.workId, [...(alsoInByWork.get(a.workId) ?? []), { seriesId: a.seriesId, name: a.name, position: a.position }]);
+  }
   // A work can hold Hardcover links for other series' lists, or for a hidden edition, too: prefer a
   // visible member of this list, then a hidden or tag-only one.
   const memberIds = new Set(members.map((m) => m.externalId));
@@ -64,15 +76,21 @@ export async function loadComparison(
      WHERE x.entity_type = 'work' AND x.provider = 'hardcover'
        AND x.entity_id IN (SELECT work_id FROM series_work WHERE series_id = ?) ORDER BY x.id`,
   ).all(seriesId) as { workId: number; value: string }[];
-  for (const l of linkRows) linksByWork.set(l.workId, [...(linksByWork.get(l.workId) ?? []), l.value]);
+  for (const l of linkRows) {
+    if (answers.rejected.get(l.workId)?.has(l.value)) continue;
+    linksByWork.set(l.workId, [...(linksByWork.get(l.workId) ?? []), l.value]);
+  }
   const isbns = [...new Set(rows.map((r) => r.isbn).filter((i): i is string => !!i))];
   const books: Map<string, IsbnBook> = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
   const hardcoverId = String(s.hardcoverSeriesId);
-  const works: LibraryWork[] = rows.map(({ isbn, ...r }) => {
+  const works: LibraryWork[] = rows.map((r) => {
+    const { isbn } = r;
     const book = isbn ? books.get(isbn) : undefined;
     return {
       ...r, collection: !!r.collection, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
       inHardcoverList: !!book?.series.some((x) => x.externalId === hardcoverId),
+      rejected: [...(answers.rejected.get(r.workId) ?? [])], kept: answers.kept.get(r.workId) ?? null,
+      unlistedOk: answers.ok.has(r.workId), alsoIn: alsoInByWork.get(r.workId) ?? [],
     };
   });
   const f = getSeriesFollow(db, seriesId);
@@ -248,24 +266,54 @@ export async function linkWorkToMember(
       db.insert(externalId).values({ entityType: "work", entityId: workId, provider: "hardcover", value: member.externalId }).run();
     }
     markRelease(db, s.id, member, "added");
+    db.delete(pairingRejection).where(and(eq(pairingRejection.workId, workId), eq(pairingRejection.hardcoverBookId, member.externalId))).run();
+    clearAnswers(db, s.id, workId);
   });
+}
+
+/** The visible member of the list an identity-linked work is paired with, as loadComparison chooses it. */
+async function linkedMember(db: Db, source: SeriesSource, s: NonNullable<ReturnType<typeof matchedSeries>>, workId: number, action: string) {
+  if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
+  const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
+    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).orderBy(externalId.id).all();
+  if (!links.length) throw new CompareError(`Only a book linked to Hardcover can ${action}.`, false);
+  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
+  // The same choice loadComparison makes, so "Use X" writes the member the page showed.
+  const rejected = answersFor(db, s.id, [workId]).rejected.get(workId);
+  const chosen = inListLink(links.map((l) => l.value).filter((v) => !rejected?.has(v)), new Set((members ?? []).map((m) => m.externalId)));
+  const member = members?.find((m) => m.externalId === chosen);
+  if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
+  return member;
 }
 
 /** Only an identity-linked work takes Hardcover's position; guessed pairings are never rewritten. */
 export async function applyMemberPosition(db: Db, source: SeriesSource, seriesId: number, workId: number): Promise<void> {
   const s = matchedSeries(db, seriesId);
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
-  if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
-  const links = db.select().from(externalId).where(and(eq(externalId.provider, "hardcover"),
-    eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).orderBy(externalId.id).all();
-  if (!links.length) throw new CompareError("Only a book linked to Hardcover can take Hardcover's position.", false);
-  const members = await source.listMembers(String(s.hardcoverSeriesId), { mode: s.trackMode, shown: shownBookIds(db, s.id) });
-  // The same choice loadComparison makes, so "Use X" writes the member the page showed.
-  const chosen = inListLink(links.map((l) => l.value), new Set((members ?? []).map((m) => m.externalId)));
-  const member = members?.find((m) => m.externalId === chosen);
-  if (!member || member.position == null) throw new CompareError("Hardcover has no position for that book here.", false);
+  const member = await linkedMember(db, source, s, workId, "take Hardcover's position");
   db.update(seriesWork).set({ position: member.position })
     .where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, workId))).run();
+}
+
+/** Records that the user keeps their own number for the book this work is linked to. */
+export async function keepMemberPosition(db: Db, source: SeriesSource, seriesId: number, workId: number): Promise<void> {
+  const s = matchedSeries(db, seriesId);
+  if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
+  const member = await linkedMember(db, source, s, workId, "keep its number");
+  keepPosition(db, s.id, workId, member.externalId, member.position!);
+}
+
+/** Lets an unpaired work stay in the series without a problem flag. */
+export function markWorkUnlistedOk(db: Db, seriesId: number, workId: number): void {
+  if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
+  markUnlistedOk(db, seriesId, workId);
+}
+
+/** Records "this work is not that Hardcover book": unpairs it and stops it pairing again. */
+export async function rejectWorkPairing(db: Db, source: SeriesSource, seriesId: number, workId: number, bookId: string): Promise<void> {
+  await memberOf(db, source, seriesId, bookId);
+  if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
+  rejectPairing(db, seriesId, workId, bookId);
 }
 
 /**

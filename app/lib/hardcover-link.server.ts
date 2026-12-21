@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { externalId, series } from "../db/schema";
+import { externalId, pairingRejection, series } from "../db/schema";
 import { ProviderAuthError, ProviderUnavailableError } from "../providers/http.server";
 import type { SeriesSource } from "../providers/types";
 import { chooseSeries, parseHardcoverSeriesRef, type SeriesVote } from "./series-match";
@@ -39,8 +39,12 @@ async function lookUpAndLink(db: Db, source: SeriesSource, rows: WorkIsbn[]): Pr
   for (const r of rows) {
     const hit = found.get(r.isbn);
     if (!hit) continue;
-    db.insert(externalId).values({ entityType: "work", entityId: r.workId, provider: PROVIDER, value: hit.bookId })
-      .onConflictDoNothing().run();
+    const rejected = db.select().from(pairingRejection)
+      .where(and(eq(pairingRejection.workId, r.workId), eq(pairingRejection.hardcoverBookId, hit.bookId))).get();
+    if (!rejected) {
+      db.insert(externalId).values({ entityType: "work", entityId: r.workId, provider: PROVIDER, value: hit.bookId })
+        .onConflictDoNothing().run();
+    }
     for (const s of hit.series) {
       const v = votes.get(s.externalId) ?? { ...s, votes: 0 };
       v.votes++;

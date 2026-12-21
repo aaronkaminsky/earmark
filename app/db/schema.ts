@@ -108,6 +108,29 @@ export const seriesMemberShown = sqliteTable("series_member_shown", {
   createdAt: text("created_at").notNull(),
 }, (t) => [primaryKey({ columns: [t.seriesId, t.hardcoverBookId] })]);
 
+/** "This Hardcover book is not this work" (Not this book). */
+export const pairingRejection = sqliteTable("pairing_rejection", {
+  workId: integer("work_id").notNull().references(() => work.id),
+  hardcoverBookId: text("hardcover_book_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (t) => [primaryKey({ columns: [t.workId, t.hardcoverBookId] })]);
+
+/** "Keep my number": this work's position differs from Hardcover's on purpose. */
+export const keptPosition = sqliteTable("kept_position", {
+  seriesId: integer("series_id").notNull().references(() => series.id),
+  workId: integer("work_id").notNull().references(() => work.id),
+  hardcoverBookId: text("hardcover_book_id").notNull(),
+  hardcoverPosition: real("hardcover_position").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (t) => [primaryKey({ columns: [t.seriesId, t.workId] })]);
+
+/** "It's fine, keep it": this work is in the series though Hardcover does not list it. */
+export const unlistedOk = sqliteTable("unlisted_ok", {
+  seriesId: integer("series_id").notNull().references(() => series.id),
+  workId: integer("work_id").notNull().references(() => work.id),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (t) => [primaryKey({ columns: [t.seriesId, t.workId] })]);
+
 export const seriesMergeUndo = sqliteTable("series_merge_undo", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   sourceName: text("source_name").notNull(),

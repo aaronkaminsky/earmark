@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { matchKey } from "../app/lib/normalize";
-import { compareSeries, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
+import { compareSeries, type CompareRow, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
 import { applyContents } from "../app/lib/series-contents";
-import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, rowNumber, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
 async function grouping(): Promise<SeriesGrouping> {
@@ -311,7 +311,8 @@ test("an extra with a kind leaves extras and is listed, counted, in that group's
   const cmp = compare(built(["Built One"]), [w("Built One", "read"), extra, plain]);
   expect(cmp.extras.map((x) => x.title)).toEqual(["Stray", "Stray Two"]);
   const gc = applyKinds(cmp);
-  expect(gc.extras.map((x) => x.title)).toEqual(["Stray Two"]);
+  expect(gc.extras).toEqual([]);
+  expect(inGroup(gc, "main")!.unlisted.map((x) => x.title)).toEqual(["Stray Two"]);
   const other = inGroup(gc, "other")!;
   expect(other.unlisted.map((x) => x.title)).toEqual(["Stray"]);
   expect([other.rows.length, other.read, other.total]).toEqual([0, 1, 1]);
@@ -325,6 +326,55 @@ test("an inList work with a kind moves to that group's unlisted and leaves inLis
   expect(gc.inList).toEqual([]);
   expect(inGroup(gc, "stories")!.unlisted.map((x) => x.title)).toEqual(["Omnibus"]);
   expect(gc.groups.map((x) => x.kind)).toEqual(["main", "spinoff", "stories"]);
+});
+
+test("an unpaired book with no kind joins the main group's unlisted and counts toward read/total", () => {
+  const gc = applyKinds(compare(built(["Built One", "Built Two"]), [
+    w("Built One", "read"), w("Loose Read", "read", { position: 5 }),
+    w("Omnibus", "want_to_read", { inHardcoverList: true }),
+  ]));
+  const main = inGroup(gc, "main")!;
+  expect(main.unlisted.map((x) => x.title).sort()).toEqual(["Loose Read", "Omnibus"]);
+  expect([main.read, main.total]).toEqual([2, 4]);
+  expect(gc.extras).toEqual([]);
+  expect(gc.inList).toEqual([]);
+});
+
+test("an unpaired book can be Next up", () => {
+  const gc = applyKinds(compare(built(["Built One"]), [
+    w("Built One", "read"), w("Loose Unread", "want_to_read", { position: 2 }),
+  ]));
+  expect(seriesStanding(gc).main?.title).toBe("Loose Unread");
+});
+
+test("a kept number is the row's number", () => {
+  const row = (kept: LibraryWork["kept"]): CompareRow => {
+    const m = { externalId: "B1", title: "T", authors: [], position: 4, releaseDate: null, releaseYear: 2020,
+      group: "main", groupName: null, groupPosition: 4, tags: [], compilation: false, anthology: false } as GroupedMember;
+    return { kind: "owned", member: m, work: w("T", "read", { position: 3, linkedBookId: "B1", kept }), via: "link", positionDiffers: true };
+  };
+  expect(rowNumber(row({ bookId: "B1", position: 4 }))).toBe(3);
+  expect(rowNumber(row(null))).toBe(4);
+});
+
+function keptThree(extra: LibraryWork[] = []) {
+  return applyKinds(compare(built(["Built One", "Built Two", "Built Three"]), [
+    w("Built One", "read", { position: 1, linkedBookId: "B-Built One" }),
+    w("Built Two", "read", { position: 2, linkedBookId: "B-Built Two" }),
+    w("Built Three", "read", { position: 1.5, linkedBookId: "B-Built Three", kept: { bookId: "B-Built Three", position: 3 } }),
+    ...extra,
+  ]));
+}
+
+test("a kept row sits where its kept number puts it, not where Hardcover's does", () => {
+  const gc = keptThree();
+  expect(titlesIn(gc, "main")).toEqual(["Built One", "Built Three", "Built Two"]);
+});
+
+test("an unpaired book is placed next to a kept row by number", () => {
+  const gc = keptThree([w("Loose", "read", { position: 1.7 })]);
+  expect(groupEntries(inGroup(gc, "main")!).map((e) => (e.kind === "row" ? e.row.member.title : e.work.title)))
+    .toEqual(["Built One", "Built Three", "Loose", "Built Two"]);
 });
 
 test("groupLabel names an unnamed spinoff group Side stories", () => {

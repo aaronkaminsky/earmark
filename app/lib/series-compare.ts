@@ -16,6 +16,16 @@ export type LibraryWork = {
   collection: boolean;
   /** The kind the user gave this membership; null keeps Hardcover's placement. */
   kind: SeriesKind | null;
+  /** Hardcover book ids the user said this work is not; never paired with. */
+  rejected?: readonly string[];
+  /** The user chose to keep this work's number against the Hardcover one it paired with. */
+  kept?: { bookId: string; position: number } | null;
+  /** The user said it is fine that Hardcover's list does not have this work. */
+  unlistedOk?: boolean;
+  /** The work's other series, by name. */
+  alsoIn?: { seriesId: number; name: string; position: number | null }[];
+  /** The work's first ISBN. */
+  isbn?: string | null;
 };
 export type ReleaseRef = { id: number; matchKey: string; state: "new" | "seen" | "added" | "dismissed" };
 
@@ -77,6 +87,7 @@ export function compareSeries(
   const ordered = [...visible, ...hidden];
   const claims = new Map<string, { work: LibraryWork; via: Via }[]>(ordered.map((x) => [x.externalId, []]));
   const claimed = new Set<number>();
+  const rejects = (work: LibraryWork, memberId: string) => !!work.rejected?.includes(memberId);
   const claim = (memberId: string, work: LibraryWork, via: Via) => {
     claims.get(memberId)!.push({ work, via });
     claimed.add(work.workId);
@@ -84,8 +95,8 @@ export function compareSeries(
   const pairByIdentity = (ids: ReadonlySet<string>) => {
     for (const work of works) {
       if (claimed.has(work.workId)) continue;
-      const linked = work.linkedBookId && ids.has(work.linkedBookId) ? work.linkedBookId : null;
-      const byIsbn = !linked && work.isbnBookId && ids.has(work.isbnBookId) ? work.isbnBookId : null;
+      const linked = work.linkedBookId && ids.has(work.linkedBookId) && !rejects(work, work.linkedBookId) ? work.linkedBookId : null;
+      const byIsbn = !linked && work.isbnBookId && ids.has(work.isbnBookId) && !rejects(work, work.isbnBookId) ? work.isbnBookId : null;
       if (linked) claim(linked, work, "link");
       else if (byIsbn) claim(byIsbn, work, "isbn");
     }
@@ -94,7 +105,7 @@ export function compareSeries(
     for (const work of works) {
       if (claimed.has(work.workId)) continue;
       const keys = titleKeys(work.title, work.author);
-      const member = list.find((x) => [...titleKeys(x.title, x.authors[0] ?? null)].some((k) => keys.has(k)));
+      const member = list.find((x) => !rejects(work, x.externalId) && [...titleKeys(x.title, x.authors[0] ?? null)].some((k) => keys.has(k)));
       if (member) claim(member.externalId, work, "title");
     }
   };
@@ -104,7 +115,8 @@ export function compareSeries(
   for (const member of visible) {
     const no = numberLinePosition(member);
     if (no == null || claims.get(member.externalId)!.length) continue;
-    const work = works.find((x) => !claimed.has(x.workId) && !x.linkedBookId && !x.isbnBookId && x.position === no);
+    const work = works.find((x) => !claimed.has(x.workId) && !x.linkedBookId && !x.isbnBookId && x.position === no
+      && !rejects(x, member.externalId));
     if (work) claim(member.externalId, work, "position");
   }
   pairByIdentity(new Set(hidden.map((x) => x.externalId)));

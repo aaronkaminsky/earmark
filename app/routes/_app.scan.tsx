@@ -5,6 +5,7 @@ import type { Route } from "./+types/_app.scan";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
+import { ScanStatus } from "../components/ScanStatus";
 import { WaitingScans } from "../components/WaitingScans";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
@@ -159,9 +160,11 @@ export default function ScanPage() {
   const [model, setModel] = useState(defaultModel);
   const [preview, setPreview] = useState<{ url: string; width: number; height: number; bytes: number } | null>(null);
   const [prepError, setPrepError] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const resized = useRef<Resized | null>(null);
 
   const busy = navigation.state !== "idle";
+  const phase = preparing ? "preparing" : busy ? "scanning" : "idle";
 
   if (!configured) {
     return (
@@ -180,6 +183,7 @@ export default function ScanPage() {
     const file = e.currentTarget.files?.[0];
     if (!file) return;
     setPrepError(null);
+    setPreparing(true);
     try {
       const out = await resizeToJpeg(file, MAX_EDGE, JPEG_QUALITY);
       resized.current = out;
@@ -196,6 +200,8 @@ export default function ScanPage() {
       resized.current = null;
       setPreview(null);
       setPrepError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreparing(false);
     }
   }
 
@@ -232,8 +238,17 @@ export default function ScanPage() {
           offers both, so each route gets its own control.
         */}
         <div className="rounded-xl border-2 border-dashed border-gray-300 p-6 text-center dark:border-gray-700">
-          {preview ? (
-            <img src={preview.url} alt="" className="mx-auto max-h-56 rounded-lg" />
+          {preparing ? (
+            <div className="py-6"><ScanStatus phase="preparing" /></div>
+          ) : preview ? (
+            <div className="relative mx-auto w-full max-w-xs">
+              <img src={preview.url} alt="" className={`mx-auto max-h-56 rounded-lg ${busy ? "opacity-40" : ""}`} />
+              {busy ? (
+                <div className="absolute inset-0 flex items-center justify-center p-3">
+                  <ScanStatus phase="scanning" />
+                </div>
+              ) : null}
+            </div>
           ) : (
             <span className="flex flex-col items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <Camera className="h-8 w-8" aria-hidden="true" />
@@ -296,14 +311,9 @@ export default function ScanPage() {
           </Select>
         </label>
 
-        <Button type="submit" disabled={!preview || busy} className="w-full">
+        <Button type="submit" disabled={!preview || busy || preparing} className="w-full">
           {busy ? "Scanning…" : "Scan"}
         </Button>
-        {busy ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Reading the shelf — this takes a few seconds. Don't leave the page.
-          </p>
-        ) : null}
 
         <noscript>
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">

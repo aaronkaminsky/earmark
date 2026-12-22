@@ -15,6 +15,9 @@ afterEach(() => {
   delete process.env.BACKUP_KEEP_MONTHLY;
   delete process.env.HARDCOVER_API_TOKEN;
   delete process.env.BORROW_SEARCH_URL;
+  delete process.env.NTFY_TOPIC;
+  delete process.env.NTFY_SERVER;
+  delete process.env.NTFY_TOKEN;
 });
 
 test("borrowSearchUrl defaults to WorldCat and honours an override, treating empty as unset", async () => {
@@ -152,4 +155,16 @@ test("hardcoverApiToken reads env and treats empty as unset", async () => {
   expect(hardcoverApiToken()).toBeUndefined();
   process.env.HARDCOVER_API_TOKEN = " tok\n";
   expect(hardcoverApiToken()).toBe("tok");
+});
+
+test("ntfyConfig is off without a topic, defaults to ntfy.sh, and tidies its values", async () => {
+  const { ntfyConfig } = await import("../app/lib/config.server");
+  expect(ntfyConfig()).toBeNull();
+  process.env.NTFY_TOPIC = "  ";
+  expect(ntfyConfig()).toBeNull();
+  process.env.NTFY_TOPIC = " abc ";
+  expect(ntfyConfig()).toEqual({ server: "https://ntfy.sh", topic: "abc", token: undefined });
+  process.env.NTFY_SERVER = " https://push.example/ ";
+  process.env.NTFY_TOKEN = " tk ";
+  expect(ntfyConfig()).toEqual({ server: "https://push.example", topic: "abc", token: "tk" });
 });

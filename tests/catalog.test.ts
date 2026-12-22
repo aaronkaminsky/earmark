@@ -474,3 +474,14 @@ test("ingestCandidate keeps the ISBN-10 only when it pairs with the stored ISBN-
   ingestCandidate(picksMatch, { ...candidate, isbns: ["9781250153708", "1250793793", "1250153700"] });
   expect(storedEditions(picksMatch)).toEqual([{ isbn13: "9781250153708", isbn10: "1250153700" }]);
 });
+
+test("merging gives an Unpublished book without a release date the other's, and never replaces one", () => {
+  const db = createTestDb();
+  const add = (v: Partial<typeof work.$inferInsert>) => db.insert(work).values({ title: "Due", ...v }).returning().get().id;
+  const dateOf = (id: number) => db.select().from(work).where(eq(work.id, id)).get()!.releaseDate;
+  const undated = add({ unpublished: true });
+  const dated = add({ unpublished: true, releaseDate: "2099-03-03" });
+  const published = add({});
+  for (const target of [undated, dated, published]) mergeWorks(db, target, add({ unpublished: true, releaseDate: "2099-05-04" }));
+  expect([undated, dated, published].map(dateOf)).toEqual(["2099-05-04", "2099-03-03", null]);
+});

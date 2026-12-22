@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
-import { checkUnpublished } from "./unpublished.server";
+import { creator, externalId, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
@@ -130,7 +130,12 @@ async function checkViaSeriesSource(
     if (containedBooks.has(m.externalId)) continue;
     // Owned, in order: identity, title, position (unlinked works only); an existing release row
     // for this follow (including a dismissed one) is the onConflictDoNothing below.
-    if (linkedBooks.has(m.externalId)) continue;
+    if (linkedBooks.has(m.externalId)) {
+      const owned = db.select({ id: externalId.entityId }).from(externalId).where(and(
+        eq(externalId.entityType, "work"), eq(externalId.provider, "hardcover"), eq(externalId.value, m.externalId))).get();
+      if (owned) noteFutureRelease(db, owned.id, m.releaseDate);
+      continue;
+    }
     const author = m.authors[0];
     if (findWorkByMatchKey(db, matchKey(m.title, author))) continue;
     const stripped = stripParentheticals(m.title);
@@ -481,6 +486,7 @@ export function addReleaseToLibrary(
       upsertLibraryEntry(db, workId, { status: opts.status });
       recordManualRead(db, workId, opts.status);
     }
+    noteFutureRelease(db, workId, r.publicationDate);
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
     return workId;

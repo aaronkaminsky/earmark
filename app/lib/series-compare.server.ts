@@ -17,6 +17,7 @@ import { answersFor, clearAnswers, keepPosition, markUnlistedOk, rejectPairing }
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
+import { noteFutureRelease } from "./unpublished.server";
 import { workSnapshot } from "./work-maintenance.server";
 
 export function matchedSeries(db: Db, seriesId: number) {
@@ -170,6 +171,7 @@ function addMemberNow(db: Db, s: NonNullable<ReturnType<typeof matchedSeries>>, 
     upsertLibraryEntry(db, workId, { status });
     recordManualRead(db, workId, status);
   }
+  noteFutureRelease(db, workId, member.releaseDate);
   markRelease(db, s.id, member, "added");
   return workId;
 }

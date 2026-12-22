@@ -313,6 +313,9 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     // The target's own collection answer wins; an unset one takes the source's.
     db.run(sql`UPDATE work SET is_collection = (SELECT is_collection FROM work WHERE id = ${sourceId})
       WHERE id = ${targetId} AND is_collection IS NULL`);
+    // A release date is kept only while the target is still waiting for one.
+    db.run(sql`UPDATE work SET release_date = (SELECT release_date FROM work WHERE id = ${sourceId})
+      WHERE id = ${targetId} AND unpublished = 1 AND release_date IS NULL`);
     // Undoing a merge does not move typed stories back.
     db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
     mergeCovers(db, targetId, sourceId);

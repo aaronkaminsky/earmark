@@ -23,7 +23,7 @@
 2. Candidate with only ISBN-10s still stores the first ISBN-10. (Task 1 test)
 3. "Add anyway without the ISBN" keeps title/authors/series/status and creates a new work with no edition. (Task 2 test)
 4. Duplicate found via the *other* form (typed 13, stored 10) shows the notice too. (Task 2 test)
-5. Existing hand-add tests that use made-up ISBNs must now use valid ones (e.g. `9781632157302`, `1401240437`, `9781401251376`).
+5. Existing hand-add tests that use made-up ISBNs must now use valid ones (e.g. `9781632157302` is invalid — use `9781632157300`; `1401240437` and `9781401251376` are valid).
 
 ---
 
@@ -33,7 +33,7 @@
 
 **Produces:** `export function isValidIsbn(isbn: string): boolean` — input is a `cleanIsbn` result (10 or 13 chars, X uppercase only in last place of a 10).
 
-- [ ] **Step 1: Failing tests.** `isValidIsbn`: true for `9781250793799`, `1250793793`, `080442957X`, `9780765334220`; false for `9781250793792`, `1250793794`, `X804429570`, `12345`. `ingestCandidate` with `isbns: ["9781250153708", "1250793793"]` stores `isbn13 "9781250153708", isbn10 null`; with `["9781250793799", "1250793793"]` stores both; with `["1250793793"]` stores `isbn13 null, isbn10 "1250793793"`; with `["9781250153708", "1250793793", "1250153709"]` stores isbn10 `1250153709` (the matching one, not the first).
+- [ ] **Step 1: Failing tests.** `isValidIsbn`: true for `9781250793799`, `1250793793`, `080442957X`, `9780765334220`; false for `9781250793792`, `1250793794`, `X804429570`, `12345`. `ingestCandidate` with `isbns: ["9781250153708", "1250793793"]` stores `isbn13 "9781250153708", isbn10 null`; with `["9781250793799", "1250793793"]` stores both; with `["1250793793"]` stores `isbn13 null, isbn10 "1250793793"`; with `["9781250153708", "1250793793", "1250153700"]` stores isbn10 `1250153700` (the matching one, not the first).
 - [ ] **Step 2:** Run; expect failures.
 - [ ] **Step 3:** Implement. Pairing: `isbn10 = isbn13 ? isbns.find(i => i.length === 10 && i === otherIsbnForm(isbn13)) ?? null : isbns.find(i => i.length === 10) ?? null`.
 - [ ] **Step 4:** Focused tests pass; typecheck.

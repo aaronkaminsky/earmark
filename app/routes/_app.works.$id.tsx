@@ -540,24 +540,39 @@ export default function WorkPage() {
               placeholder="year" className="w-24"
             />
           </label>
-          <label className="flex items-center gap-2 pb-2 text-sm">
-            <input type="checkbox" name="unpublished" defaultChecked={unpublished} className="h-4 w-4 accent-orange-600" />
-            Unpublished
-          </label>
-          <label className="flex items-center gap-2 pb-2 text-sm">
-            <input type="checkbox" name="collection" defaultChecked={collectionIsOn} className="h-4 w-4 accent-orange-600" />
-            Collection of stories
-          </label>
+          <div className="flex w-full flex-col gap-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="unpublished" defaultChecked={unpublished} className="h-4 w-4 accent-orange-600" />
+              Unpublished
+            </label>
+            <div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="collection" defaultChecked={collectionIsOn} className="h-4 w-4 accent-orange-600" />
+                Collection of stories
+              </label>
+              {collectionAnswer == null && hcCollection ? (
+                <p className="mt-0.5 pl-6 text-xs text-gray-500 dark:text-gray-400">Hardcover says so.</p>
+              ) : null}
+              {collectionAnswer != null && collectionAnswer !== hcCollection ? (
+                <p className="mt-0.5 pl-6 text-xs text-gray-500 dark:text-gray-400">
+                  You set this. Hardcover says it {hcCollection ? "is" : "isn't"} one
+                  {" · "}
+                  <button
+                    type="submit" form="reset-collection"
+                    className="underline hover:text-orange-600 dark:hover:text-orange-400"
+                  >
+                    Use Hardcover&apos;s answer
+                  </button>
+                </p>
+              ) : null}
+            </div>
+          </div>
           <input type="hidden" name="collectionWas" value={collectionIsOn ? "1" : "0"} />
-          {collectionAnswer == null && hcCollection ? (
-            <span className="pb-2 text-sm text-gray-500 dark:text-gray-400">(Hardcover says so)</span>
-          ) : null}
           <Button type="submit">Save</Button>
         </Form>
         {collectionAnswer != null && collectionAnswer !== hcCollection ? (
-          <Form method="post" className="mt-2">
+          <Form id="reset-collection" method="post">
             <input type="hidden" name="intent" value="reset_collection" />
-            <Button type="submit" variant="secondary">Use Hardcover&apos;s answer</Button>
           </Form>
         ) : null}
       </EditSection>

@@ -239,4 +239,6 @@ test("the hand form shows the duplicate notice with a link and an add-anyway but
   expect(html).toMatch(/<a[^>]*href="\/works\/7"[^>]*>Open that book<\/a>/);
   expect(html).toMatch(/<button[^>]*name="withoutIsbn"[^>]*value="1"[^>]*>Add anyway without the ISBN<\/button>|<button[^>]*value="1"[^>]*name="withoutIsbn"[^>]*>Add anyway without the ISBN<\/button>/);
   expect(html).toMatch(/<details[^>]*open/);
+  expect(html.indexOf(">Add book</button>")).toBeGreaterThan(0);
+  expect(html.indexOf(">Add book</button>")).toBeLessThan(html.indexOf('name="withoutIsbn"'));
 });

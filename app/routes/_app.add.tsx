@@ -216,10 +216,7 @@ export default function AddPage() {
           {actionData?.duplicate ? (
             <div role="status" className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:col-span-2 dark:border-gray-700 dark:bg-gray-800">
               <p>That ISBN is already on {actionData.duplicate.title}.</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Link to={`/works/${actionData.duplicate.workId}`} className="underline hover:text-orange-600 dark:hover:text-orange-400">Open that book</Link>
-                <Button type="submit" variant="secondary" name="withoutIsbn" value="1">Add anyway without the ISBN</Button>
-              </div>
+              <Link to={`/works/${actionData.duplicate.workId}`} className="underline hover:text-orange-600 dark:hover:text-orange-400">Open that book</Link>
             </div>
           ) : null}
           <label className="space-y-1 sm:col-span-2"><span>Title</span><Input name="title" required className="w-full" /></label>
@@ -240,7 +237,10 @@ export default function AddPage() {
               {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
             </Select>
           </label>
-          <div className="flex items-end"><Button type="submit">Add book</Button></div>
+          <div className="flex flex-wrap items-end gap-3">
+            <Button type="submit">Add book</Button>
+            {actionData?.duplicate ? <Button type="submit" variant="secondary" name="withoutIsbn" value="1">Add anyway without the ISBN</Button> : null}
+          </div>
         </Form>
       </details>
     </div>

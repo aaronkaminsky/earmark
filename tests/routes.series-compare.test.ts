@@ -182,7 +182,7 @@ test("compare_contents stores the ticked books and redirects; a bad workId is a 
   const rows = () => getDb().select().from(collectionContent).where(eq(collectionContent.collectionWorkId, wid)).all()
     .map((r) => r.hardcoverBookId).sort();
   expect(rows()).toEqual(["HC-CMP-3", "HC-CMP-4"]);
-  expect(getDb().select().from(work).where(eq(work.id, wid)).get()!.treatAsCollection).toBe(true);
+  expect(getDb().select().from(work).where(eq(work.id, wid)).get()!.isCollection).toBe(true);
   expect((await thrown(act(id, { intent: "compare_contents", workId: "abc" }))).status).toBe(400);
   expect(rows()).toEqual(["HC-CMP-3", "HC-CMP-4"]);
   // an empty list is valid and clears the ticks
@@ -316,8 +316,8 @@ test("compare_keep_in_collection needs confirmation for read history, then delet
 test("compare_collection flags and unflags a work; bad workId or on is a 400; a work outside the series is refused", async () => {
   const id = seedCompare("Compare Collection Flag");
   const wid = deluxeId(id);
-  const flagOf = (w: number) => getDb().select().from(work).where(eq(work.id, w)).get()!.treatAsCollection;
-  expect(flagOf(wid)).toBe(false);
+  const flagOf = (w: number) => getDb().select().from(work).where(eq(work.id, w)).get()!.isCollection;
+  expect(flagOf(wid)).toBeNull();
   const res = await act(id, { intent: "compare_collection", workId: String(wid), on: "1" });
   expect(res.status).toBe(302);
   expect(res.headers.get("Location")).toBe(`/series/${id}`);
@@ -333,7 +333,7 @@ test("compare_collection flags and unflags a work; bad workId or on is a 400; a 
   expect(outsider).not.toBe(wid);
   const refused = await thrown(act(id, { intent: "compare_collection", workId: String(outsider), on: "1" }));
   expect(refused.status).toBe(400);
-  expect(flagOf(outsider)).toBe(false);
+  expect(flagOf(outsider)).toBeNull();
 });
 
 function seedMatched(name: string, hardcoverSeriesId: number): number {

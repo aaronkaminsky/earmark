@@ -15,7 +15,7 @@ export const work = sqliteTable("work", {
   firstPublicationYear: integer("first_publication_year"),
   description: text("description"),
   subjects: text("subjects").notNull().default("[]"),
-  treatAsCollection: integer("treat_as_collection", { mode: "boolean" }).notNull().default(false),
+  isCollection: integer("is_collection", { mode: "boolean" }),
   /** The user's own cover (upload or link). See app/lib/covers.server.ts. */
   coverUrl: text("cover_url"),
   coverSource: text("cover_source", { enum: ["upload", "link"] }),

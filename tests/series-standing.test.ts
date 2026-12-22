@@ -15,7 +15,7 @@ async function grouping(): Promise<SeriesGrouping> {
 let nextId = 1;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: nextId++, title, author: "Group Testauthor", position: null, status,
-  linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: false, kind: null, ...o,
+  linkedBookId: null, isbnBookId: null, inHardcoverList: false, collection: null, kind: null, ...o,
 });
 const dismissed = (title: string, id: number): ReleaseRef => ({ id, matchKey: matchKey(title, "Group Testauthor"), state: "dismissed" });
 

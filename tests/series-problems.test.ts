@@ -5,7 +5,7 @@ import { isRescued, keptApplies, rowProblem, unlistedProblem } from "../app/lib/
 
 const work = (o: Partial<LibraryWork> = {}): LibraryWork => ({
   workId: 1, title: "Book", author: "A", position: 3, status: "read", linkedBookId: "B1", isbnBookId: null,
-  inHardcoverList: false, collection: false, kind: null, ...o,
+  inHardcoverList: false, collection: null, kind: null, ...o,
 });
 const member = (o: Partial<GroupedMember> = {}): GroupedMember => ({
   externalId: "B1", title: "Book", authors: ["A"], position: 3, releaseDate: null, releaseYear: 2020,

@@ -308,9 +308,9 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     db.run(sql`INSERT OR IGNORE INTO collection_content (collection_work_id, hardcover_book_id, created_at)
       SELECT ${targetId}, hardcover_book_id, created_at FROM collection_content WHERE collection_work_id = ${sourceId}`);
     db.delete(collectionContent).where(eq(collectionContent.collectionWorkId, sourceId)).run();
-    if (db.select({ flagged: work.treatAsCollection }).from(work).where(eq(work.id, sourceId)).get()?.flagged) {
-      db.update(work).set({ treatAsCollection: true }).where(eq(work.id, targetId)).run();
-    }
+    // The target's own collection answer wins; an unset one takes the source's.
+    db.run(sql`UPDATE work SET is_collection = (SELECT is_collection FROM work WHERE id = ${sourceId})
+      WHERE id = ${targetId} AND is_collection IS NULL`);
     // Undoing a merge does not move typed stories back.
     db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
     mergeCovers(db, targetId, sourceId);

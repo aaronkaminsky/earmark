@@ -17,5 +17,5 @@ export function collectionContents(db: Db, workIds: readonly number[]): Collecti
 /** Every Hardcover book id ticked in a work currently flagged as a collection. */
 export function containedBookIds(db: Db): Set<string> {
   return new Set(db.select({ id: collectionContent.hardcoverBookId }).from(collectionContent)
-    .innerJoin(work, eq(work.id, collectionContent.collectionWorkId)).where(eq(work.treatAsCollection, true)).all().map((r) => r.id));
+    .innerJoin(work, eq(work.id, collectionContent.collectionWorkId)).where(eq(work.isCollection, true)).all().map((r) => r.id));
 }

@@ -100,6 +100,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **Grouped series page:** with no main group (Issues mode on an all-compilation comic) there is no "also" line — `{ main: null, also: null }` is the tested behaviour; rescued hidden rows don't form `duplicate` rows (slice 3's merge territory).
 - **Borrow/Buy links show only when you don't have the book yet** (no library entry, or `want_to_read`). Narrower than the series "N unread" badge on purpose; a Buy link for an owned book would be a deliberate change.
 - **"Unfinished" for the `/series` badge** (`UNFINISHED_COUNT` in `app/lib/series.server.ts`) is deliberately wider than `seriesProgress`'s `nextUnreadWorkId`, which ignores `in_progress`: one answers "how much is left", the other "what do I read next". `abandoned` and `excluded` count for neither.
+- Release alerts' contained-story check counts only books marked as collections by hand, not Hardcover-flagged ones.
 
 ### Watch for recurrence
 
@@ -111,6 +112,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-21 — **Collection override:** a "Collection of stories" checkbox in a book's Details overrides Hardcover's compilation flag either way; the series-row toggle works on Hardcover-flagged rows too. Spec `docs/superpowers/specs/2026-12-21-collection-override-design.md`.
 - 2026-12-21 — **Scan feedback and waiting scans:** a spinner while a photo is prepared and while it is scanned; photo scans not yet reviewed are listed on Scan and Tidy up ("Scans waiting for review"); "Done with this scan" sets the rest aside. Spec `docs/superpowers/specs/2026-12-21-scan-feedback-design.md`.
 - 2026-12-21 — **Series page problem panel:** the comparison list shows number, title and status only; a ▲ on rows that don't line up opens Hardcover vs. your library side by side with fixes (Use #, Keep #, Yes same book, Not this book, Pair with…, It's fine, Remove); books Hardcover doesn't list sit in the list at your number; Tidy badges are grey at 0. Spec `docs/superpowers/specs/2026-12-21-series-page-problem-panel-design.md`.
 - 2026-12-20 — **Missing number, Unpublished fixes:** Tidy's data gaps list followed series with a missing number (1, 2, _, 4; main books only), one row per series with an Ignore that holds until another number goes missing; without a Hardcover date an Unpublished book now waits until its year is over; re-marking a book Unpublished clears its Newly published notice; errors in the Unpublished step are logged. Spec `docs/superpowers/specs/2026-12-20-missing-number-and-unpublished-fixes-design.md`.

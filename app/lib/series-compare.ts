@@ -12,8 +12,8 @@ export type LibraryWork = {
   isbnBookId: string | null;
   /** The cached ISBN lookup lists this series among the book's series, even if not as a numbered entry. */
   inHardcoverList: boolean;
-  /** The user set "treat as a collection" on this work, whatever Hardcover flags. */
-  collection: boolean;
+  /** The user's answer on this work: true or false overrides Hardcover's flags, null follows them. */
+  collection: boolean | null;
   /** The kind the user gave this membership; null keeps Hardcover's placement. */
   kind: SeriesKind | null;
   /** Hardcover book ids the user said this work is not; never paired with. */

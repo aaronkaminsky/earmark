@@ -358,8 +358,8 @@ test("deleteWork removes the work's typed stories through the cascade", () => {
 
 test("mergeWorks flags the target when either work is flagged; deleteWork removes the flag with the work", () => {
   const db = createTestDb();
-  const flag = (id: number) => db.update(work).set({ treatAsCollection: true }).where(eq(work.id, id)).run();
-  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.treatAsCollection;
+  const flag = (id: number) => db.update(work).set({ isCollection: true }).where(eq(work.id, id)).run();
+  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.isCollection;
   const a = mkWork(db, "A");
   const b = mkWork(db, "B");
   flag(b);
@@ -373,7 +373,7 @@ test("mergeWorks flags the target when either work is flagged; deleteWork remove
   const e = mkWork(db, "E");
   const f = mkWork(db, "F");
   mergeWorks(db, e, f);
-  expect(read(e)).toBe(false);
+  expect(read(e)).toBeNull();
   const g = mkWork(db, "G");
   flag(g);
   deleteWork(db, g);
@@ -383,8 +383,8 @@ test("mergeWorks flags the target when either work is flagged; deleteWork remove
 
 test("mergeWorks flags the target when either work is flagged; deleteWork removes the flag with the work", () => {
   const db = createTestDb();
-  const flag = (id: number) => db.update(work).set({ treatAsCollection: true }).where(eq(work.id, id)).run();
-  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.treatAsCollection;
+  const flag = (id: number) => db.update(work).set({ isCollection: true }).where(eq(work.id, id)).run();
+  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.isCollection;
   const a = mkWork(db, "A");
   const b = mkWork(db, "B");
   flag(b);
@@ -398,7 +398,7 @@ test("mergeWorks flags the target when either work is flagged; deleteWork remove
   const e = mkWork(db, "E");
   const f = mkWork(db, "F");
   mergeWorks(db, e, f);
-  expect(read(e)).toBe(false);
+  expect(read(e)).toBeNull();
   const g = mkWork(db, "G");
   flag(g);
   deleteWork(db, g);
@@ -433,4 +433,22 @@ test("Google Books ids name an edition, so a different one still merges by title
   const first = ingestCandidate(db, { ...baltimore("GB-1", "9781616551827"), provider: "googlebooks" });
   const second = ingestCandidate(db, { ...baltimore("GB-2", "9780000000001"), provider: "googlebooks" });
   expect(second).toEqual({ workId: first.workId, created: false });
+});
+
+test("mergeWorks keeps the target's own collection answer and fills an unset one from the source", () => {
+  const db = createTestDb();
+  const set = (id: number, v: boolean | null) => db.update(work).set({ isCollection: v }).where(eq(work.id, id)).run();
+  const read = (id: number) => db.select().from(work).where(eq(work.id, id)).get()?.isCollection;
+  const [a, b] = [mkWork(db, "A"), mkWork(db, "B")];
+  set(a, false); set(b, true);
+  mergeWorks(db, a, b);
+  expect(read(a)).toBe(false);
+  const [c, d] = [mkWork(db, "C"), mkWork(db, "D")];
+  set(d, true);
+  mergeWorks(db, c, d);
+  expect(read(c)).toBe(true);
+  const [e, f] = [mkWork(db, "E"), mkWork(db, "F")];
+  set(f, false);
+  mergeWorks(db, e, f);
+  expect(read(e)).toBe(false);
 });

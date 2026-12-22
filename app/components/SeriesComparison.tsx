@@ -3,7 +3,7 @@ import { Form, Link, useFetcher, useLocation } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
 import { LIBRARY_STATUSES } from "../lib/library-status";
 import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
-import { contentsWork, holdingCollections } from "../lib/series-contents";
+import { contentsWork, holdingCollections, isCollection } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
 import { groupLabel, placeUnlisted, rowNumber, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import { isRescued, rowProblem, unlistedProblem, type Problem } from "../lib/series-problems";
@@ -353,12 +353,12 @@ function ContentsButton({ contents }: { contents: Contents }) {
   );
 }
 
-/** Lets the user mark an owned or assumed book outside the main group as a story collection, or undo that. */
+/** Lets the user mark an owned or assumed book outside the main group as a story collection, or say it is not one. */
 function CollectionToggle({ row }: { row: CompareRow }) {
   if ((row.kind !== "owned" && row.kind !== "assumed") || !isGrouped(row.member)) return null;
   const m = row.member;
-  if (m.group === "main" || m.compilation || m.anthology) return null;
-  const on = row.work.collection;
+  if (m.group === "main") return null;
+  const on = isCollection(row.work, m);
   return (
     <Form method="post" preventScrollReset>
       <input type="hidden" name="intent" value="compare_collection" />

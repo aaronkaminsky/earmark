@@ -19,6 +19,8 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
+import { hardcoverSaysCollection } from "../lib/collection-answer.server";
+import { getSeriesSource } from "../providers/index.server";
 import { isUnpublished, unpublishedOnSave } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
@@ -62,7 +64,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     : [];
   const mergeWith = Number(url.searchParams.get("mergeWith"));
   const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
+  let hardcoverCollection = false;
+  try {
+    hardcoverCollection = await hardcoverSaysCollection(db, getSeriesSource(db), id);
+  } catch (err) {
+    console.error("work page: could not read Hardcover's collection answer", err);
+  }
   return {
+    collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
     w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     added: addedFrom(db, id),
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
@@ -99,13 +108,22 @@ export async function action({ request, params }: Route.ActionArgs) {
       firstPublicationYear = n;
     }
     const unpublished = unpublishedOnSave(form.get("unpublished") === "on", firstPublicationYear);
+    const was = form.get("collectionWas");
+    const box = form.get("collection") === "on";
+    const collectionChange = was !== null && (was === "1") !== box ? { isCollection: box } : {};
     getDb().update(work).set({
       title,
+      ...collectionChange,
       mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
       firstPublicationYear,
       unpublished,
       ...(unpublished ? { publishedNoticeAt: null } : {}),
     }).where(eq(work.id, Number(params.id))).run();
+    return null;
+  }
+
+  if (intent === "reset_collection") {
+    getDb().update(work).set({ isCollection: null }).where(eq(work.id, Number(params.id))).run();
     return null;
   }
 
@@ -310,7 +328,8 @@ function YearLabel({ year, unpublished }: { year: number | null; unpublished: bo
 }
 
 export default function WorkPage() {
-  const { w, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
@@ -525,8 +544,22 @@ export default function WorkPage() {
             <input type="checkbox" name="unpublished" defaultChecked={unpublished} className="h-4 w-4 accent-orange-600" />
             Unpublished
           </label>
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <input type="checkbox" name="collection" defaultChecked={collectionIsOn} className="h-4 w-4 accent-orange-600" />
+            Collection of stories
+          </label>
+          <input type="hidden" name="collectionWas" value={collectionIsOn ? "1" : "0"} />
+          {collectionAnswer == null && hcCollection ? (
+            <span className="pb-2 text-sm text-gray-500 dark:text-gray-400">(Hardcover says so)</span>
+          ) : null}
           <Button type="submit">Save</Button>
         </Form>
+        {collectionAnswer != null && collectionAnswer !== hcCollection ? (
+          <Form method="post" className="mt-2">
+            <input type="hidden" name="intent" value="reset_collection" />
+            <Button type="submit" variant="secondary">Use Hardcover&apos;s answer</Button>
+          </Form>
+        ) : null}
       </EditSection>
 
       {editions.length || events.length ? (

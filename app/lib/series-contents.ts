@@ -18,9 +18,10 @@ const withTags = (row: CompareRow, titles: string[]): CompareRow => {
   const tagged: GroupedMember = { ...member, tags };
   return { ...row, member: tagged } as CompareRow;
 };
-const isCollection = (work: LibraryWork, member: GroupedMember) => work.collection || member.compilation || member.anthology;
+export const isCollection = (work: LibraryWork, member: GroupedMember): boolean =>
+  work.collection ?? (member.compilation || member.anthology);
 const tagCollection = (row: CompareRow): CompareRow => {
-  if ((row.kind !== "owned" && row.kind !== "assumed") || !row.work.collection) return row;
+  if ((row.kind !== "owned" && row.kind !== "assumed") || row.work.collection !== true) return row;
   const member = asGrouped(row);
   if (member.tags.includes("collection")) return row;
   const withCollection: GroupedMember = { ...member, tags: [...member.tags, "collection"] };

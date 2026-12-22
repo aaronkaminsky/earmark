@@ -87,7 +87,9 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
   }
 
   const isbn13 = isbns.find((i) => i.length === 13) ?? null;
-  const isbn10 = isbns.find((i) => i.length === 10) ?? null;
+  const isbn10 = isbn13
+    ? isbns.find((i) => i.length === 10 && i === otherIsbnForm(isbn13)) ?? null
+    : isbns.find((i) => i.length === 10) ?? null;
   if (isbn13 || isbn10) {
     db.insert(edition).values({ workId: w.id, isbn13, isbn10, coverUrl: c.coverUrl }).run();
   }

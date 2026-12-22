@@ -176,7 +176,8 @@ test("add_by_hand creates the book and redirects to it", async () => {
 test("add_by_hand refuses a missing title, an invalid ISBN, a bad year and an unknown series", async () => {
   for (const [fields, message] of [
     [{ title: "  " }, "Enter a title."],
-    [{ title: "T", isbn: "12345" }, "That isn't a valid ISBN."],
+    [{ title: "T", isbn: "12345" }, "That isn't a valid ISBN — check the digits."],
+    [{ title: "T", isbn: "9781250793792" }, "That isn't a valid ISBN — check the digits."],
     [{ title: "T", year: "19x" }, "Enter the year as a number."],
     [{ title: "T", year: "1e3" }, "Enter the year as a number."],
     [{ title: "T", year: "-5" }, "Enter the year as a number."],
@@ -188,4 +189,56 @@ test("add_by_hand refuses a missing title, an invalid ISBN, a bad year and an un
     expect(res.init?.status, message).toBe(400);
     expect(res.data, message).toEqual({ error: message });
   }
+});
+
+async function seedGerblins() {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate } = await import("../app/lib/catalog.server");
+  const { workId } = ingestCandidate(getDb(), { provider: "t", externalId: "gerb", title: "Here There Be Gerblins", authors: ["A"], isbns: ["1250793793"] });
+  return workId;
+}
+const typed = { title: "The Eleventh Hour", authors: "", year: "", isbn: "9781250793799", status: "want_to_read", seriesId: "", position: "" };
+
+test("add_by_hand with an ISBN already on a book says so and creates nothing", async () => {
+  const workId = await seedGerblins();
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const count = () => getDb().select().from(work).all().length;
+  const before = count();
+  const res = await postHand(typed);
+  expect(res.status).toBeUndefined();
+  expect(res.data).toEqual({ duplicate: { workId, title: "Here There Be Gerblins" } });
+  expect(count()).toBe(before);
+});
+
+test("add_by_hand with withoutIsbn adds a new book with no edition", async () => {
+  await seedGerblins();
+  const { getDb } = await import("../app/db/client.server");
+  const { work, edition, libraryEntry } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const res = await postHand({ ...typed, withoutIsbn: "1" });
+  expect(res.status).toBe(302);
+  const id = Number(res.headers.get("Location")!.split("/").pop());
+  expect(getDb().select().from(work).where(eq(work.id, id)).get()?.title).toBe("The Eleventh Hour");
+  expect(getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).get()?.status).toBe("want_to_read");
+  expect(getDb().select().from(edition).where(eq(edition.workId, id)).all()).toEqual([]);
+});
+
+test("the hand form shows the duplicate notice with a link and an add-anyway button", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createRoutesStub } = await import("react-router");
+  const route = await import("../app/routes/_app.add");
+  const request = await authedRequest("http://x/add");
+  const loaderData = await (route.loader as any)({ request, params: {} });
+  const actionData = { duplicate: { workId: 7, title: "Here There Be Gerblins" } };
+  const Stub = createRoutesStub([{ id: "add", path: "/add", Component: route.default as any, loader: () => loaderData }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/add"], hydrationData: { loaderData: { add: loaderData }, actionData: { add: actionData } } }));
+  expect(html).toContain("That ISBN is already on");
+  expect(html).toContain("Here There Be Gerblins");
+  expect(html).toMatch(/<a[^>]*href="\/works\/7"[^>]*>Open that book<\/a>/);
+  expect(html).toMatch(/<button[^>]*name="withoutIsbn"[^>]*value="1"[^>]*>Add anyway without the ISBN<\/button>|<button[^>]*value="1"[^>]*name="withoutIsbn"[^>]*>Add anyway without the ISBN<\/button>/);
+  expect(html).toMatch(/<details[^>]*open/);
+  expect(html.indexOf(">Add book</button>")).toBeGreaterThan(0);
+  expect(html.indexOf(">Add book</button>")).toBeLessThan(html.indexOf('name="withoutIsbn"'));
 });

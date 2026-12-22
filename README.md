@@ -76,7 +76,8 @@ The seed script replaces a file named `demo.db`.
 
 Everything is set through environment variables; `.env.example` lists them all. Under Docker,
 `docker-compose.yml` passes the ones below through from `.env`, except `DATABASE_PATH`,
-`SCANS_DIR` and the backup settings, which the image fixes to the `appdata` volume.
+`SCANS_DIR` and the backup settings, which the image fixes to the `appdata` volume, and the
+notification settings, which the image can't use yet.
 
 | Variable | Required | Meaning |
 |---|---|---|
@@ -90,6 +91,9 @@ Everything is set through environment variables; `.env.example` lists them all. 
 | `SCANS_DIR` | no | Where scanned photographs are kept. Defaults to `data/scans` (`/data/scans` under Docker). |
 | `BORROW_SEARCH_URL` | no | Your library's catalogue search for the "Borrow" links, with `{query}` where the search terms go, e.g. `https://yourlibrary.bibliocommons.com/v2/search?query={query}&searchType=keyword`. Defaults to WorldCat. |
 | `BACKUP_DIR`, `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | no | See [Backups](#backups). |
+| `NTFY_TOPIC` | no | Turns on phone notifications; works as a password. See [Notifications](#notifications). |
+| `NTFY_SERVER` | no | The ntfy server to send through. Defaults to `https://ntfy.sh`. |
+| `NTFY_TOKEN` | no | Access token, for an ntfy server that needs a login. |
 
 ### Series data from Hardcover
 
@@ -131,6 +135,30 @@ python3 scripts/parse_sjpl_export.py export_full.txt -o borrowing_history.jsonl
 ```
 
 For another library, a converter that writes the same JSONL shape is the place to start.
+
+## Notifications
+
+Once a day, `npm run notify` checks the series and authors you follow, and sends your phone:
+
+- **a weekly summary**, on Sunday, of new books found since the last one. Nothing new, no message;
+- **a release-day alert** when a want-to-read book marked Unpublished comes out. It needs a release
+  date, which comes from Hardcover or from the book's Details.
+
+Messages go through [ntfy](https://ntfy.sh), a free push service, so book titles pass through its
+server.
+
+1. Install the ntfy app on your phone.
+2. Make a topic name nobody can guess: `openssl rand -hex 16`. Anyone who knows it can read your
+   notifications.
+3. Put it in `.env` as `NTFY_TOPIC`, and subscribe to the same topic in the app.
+4. Send a test: `npm run notify -- --test`
+
+**On macOS**, `scripts/install-notify-agent.sh` schedules the run daily at 09:00 with launchd
+(`--uninstall` removes it). If the Mac is asleep then, it runs on wake. Like the backup agent it pins
+the current `node`, so re-run it after changing versions. The log is `data/notify.log`, and the Now
+page warns when a run fails or none has succeeded for 48 hours.
+
+The Docker image doesn't include this script yet.
 
 ## Backups
 

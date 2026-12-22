@@ -6,7 +6,7 @@ import { beforeAll, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../app/db/client.server";
 import {
-  creator, follow, followSuppression, gapIgnore, libraryEntry, release, series, seriesWork, work, workCreator,
+  creator, follow, followSuppression, gapIgnore, importBatch, importItem, libraryEntry, release, series, seriesWork, work, workCreator,
 } from "../app/db/schema";
 import { matchKey } from "../app/lib/normalize";
 import { findDuplicateWorkGroups } from "../app/lib/catalog.server";
@@ -468,4 +468,21 @@ test("a Tidy count badge is neutral at 0 and accent above 0", async () => {
   expect(badge(html, "Same number twice")).toContain("bg-gray-100");
   expect(badge(html, "Waiting to be published")).toContain("bg-gray-100");
   expect(badge(html, "Waiting to be published")).not.toContain("bg-orange-600");
+});
+
+test("the loader returns waiting scans and the page lists them under their section", async () => {
+  const db = getDb();
+  const [b] = db.insert(importBatch).values({ source: "photo" }).returning().all();
+  db.insert(importItem).values({ batchId: b.id, raw: JSON.stringify({ title: "Unreviewed Title", authors: [] }), status: "needs_review" }).run();
+  db.insert(importItem).values({ batchId: b.id, raw: JSON.stringify({ title: "Already Added", authors: [] }), status: "resolved" }).run();
+
+  const { loader } = await import("../app/routes/_app.tidy");
+  const data = await (loader as any)({ request: await authedRequest("http://x/tidy") });
+  expect(data.waiting).toMatchObject([{ batchId: b.id, open: 1, titles: ["Unreviewed Title"] }]);
+
+  const html = await render({});
+  const section = html.slice(html.indexOf("Scans waiting for review"));
+  expect(section).toContain(`href="/scan/${b.id}"`);
+  expect(section).toContain("Unreviewed Title");
+  expect(html).not.toContain("Already Added");
 });

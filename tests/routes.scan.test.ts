@@ -1,4 +1,7 @@
 import bcrypt from "bcryptjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Extraction } from "../app/providers/vision.server";
 
@@ -325,4 +328,51 @@ test("a staging failure after billing still records the spend", async () => {
 
   expect(caught).toBeInstanceOf(Error);
   expect(totalVisionSpend(getDb()).usd).toBeGreaterThan(before);
+});
+
+async function clearScans() {
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch, importItem } = await import("../app/db/schema");
+  getDb().delete(importItem).run();
+  getDb().delete(importBatch).run();
+}
+
+async function seedWaiting(titles: string[], statuses: string[]) {
+  const { getDb } = await import("../app/db/client.server");
+  const { importBatch, importItem } = await import("../app/db/schema");
+  const [batch] = getDb().insert(importBatch).values({ source: "photo" }).returning().all();
+  titles.forEach((title, i) => {
+    getDb().insert(importItem).values({
+      batchId: batch.id, raw: JSON.stringify({ title, authors: [] }), status: statuses[i] as never,
+    }).run();
+  });
+  return batch.id;
+}
+
+async function renderScan(): Promise<string> {
+  process.env.FIXTURE_VISION = "1";
+  const route = await import("../app/routes/_app.scan");
+  const data = await (route.loader as any)({ request: await authedRequest("http://x/scan"), params: {} });
+  const Stub = createRoutesStub([{ id: "scan", path: "/scan", Component: route.default as any, loader: () => data }]);
+  return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/scan"], hydrationData: { loaderData: { scan: data } } }));
+}
+
+test("the page shows no waiting section when no scan has open books", async () => {
+  await clearScans();
+  expect(await renderScan()).not.toContain("Scans waiting for review");
+});
+
+test("the loader returns waiting scans and the page links each to its review", async () => {
+  const id = await seedWaiting(["Left One", "Left Two", "Left Three", "Left Four", "Added"], ["pending", "needs_review", "unresolved", "pending", "resolved"]);
+  process.env.FIXTURE_VISION = "1";
+  const { loader } = await import("../app/routes/_app.scan");
+  const data: any = await (loader as any)({ request: await authedRequest("http://x/scan") });
+  expect(data.waiting).toMatchObject([{ batchId: id, open: 4, titles: ["Left One", "Left Two", "Left Three"] }]);
+
+  const html = await renderScan();
+  expect(html).toContain("Scans waiting for review");
+  expect(html).toContain(`href="/scan/${id}"`);
+  expect(html).toContain("Left One · Left Two · Left Three");
+  expect(html).toContain("+1 more");
+  expect(html).not.toContain("Added");
 });

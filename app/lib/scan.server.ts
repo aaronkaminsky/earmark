@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
 import type { ExtractedBook, VisionUsage } from "../providers/vision.server";
@@ -250,4 +250,45 @@ export function addScannedBooks(
     }
     return added;
   });
+}
+
+export type WaitingScan = { batchId: number; createdAt: string; open: number; titles: string[] };
+
+const OPEN_STATUSES = ["pending", "needs_review", "unresolved"] as const;
+
+/** Photo scans with at least one item still needing a decision, newest first. */
+export function waitingScans(db: Db): WaitingScan[] {
+  const batches = db.select().from(importBatch)
+    .where(eq(importBatch.source, "photo"))
+    .orderBy(sql`${importBatch.createdAt} desc`, sql`${importBatch.id} desc`).all();
+  const waiting: WaitingScan[] = [];
+  for (const batch of batches) {
+    const open = db.select().from(importItem)
+      .where(and(eq(importItem.batchId, batch.id), inArray(importItem.status, [...OPEN_STATUSES])))
+      .orderBy(importItem.id).all();
+    if (!open.length) continue;
+    waiting.push({
+      batchId: batch.id,
+      createdAt: batch.createdAt,
+      open: open.length,
+      titles: open.slice(0, 3).map((i) => {
+        try {
+          return (JSON.parse(i.raw) as ExtractedBook).title;
+        } catch {
+          return i.raw.slice(0, 80);
+        }
+      }),
+    });
+  }
+  return waiting;
+}
+
+/** Sets every open item of a photo batch aside; they stay addable from the review page. */
+export function finishScan(db: Db, batchId: number): number {
+  const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
+  if (!batch || batch.source !== "photo") throw new Error("not a photo batch");
+  return db.update(importItem)
+    .set({ status: "skipped", updatedAt: sql`(datetime('now'))` })
+    .where(and(eq(importItem.batchId, batchId), inArray(importItem.status, [...OPEN_STATUSES])))
+    .run().changes;
 }

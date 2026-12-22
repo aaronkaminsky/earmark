@@ -9,10 +9,10 @@ import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
-import { libraryEntry, series } from "../db/schema";
+import { libraryEntry, series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { addBookByHand, addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
-import { cleanIsbn, matchKey } from "../lib/normalize";
+import { cleanIsbn, isValidIsbn, matchKey } from "../lib/normalize";
 import { getProviders } from "../providers/index.server";
 import { UnavailableProviders } from "../providers/http.server";
 import { outageNotice, type UnavailableProvider } from "../providers/outage";
@@ -126,8 +126,9 @@ function addByHand(db: ReturnType<typeof getDb>, form: FormData) {
   if (yearText && !/^\d{1,4}$/.test(yearText)) return fail("Enter the year as a number.");
   const year = yearText ? Number(yearText) : null;
   const isbnText = text("isbn");
-  const isbn = isbnText ? cleanIsbn(isbnText) : null;
-  if (isbnText && !isbn) return fail("That isn't a valid ISBN.");
+  const cleanedIsbn = isbnText ? cleanIsbn(isbnText) : null;
+  if (isbnText && (!cleanedIsbn || !isValidIsbn(cleanedIsbn))) return fail("That isn't a valid ISBN — check the digits.");
+  const isbn = form.get("withoutIsbn") === "1" ? null : cleanedIsbn;
   const positionText = text("position");
   if (positionText && !/^\d+(\.\d+)?$/.test(positionText)) return fail("Enter the series number as a number.");
   const position = positionText ? Number(positionText) : null;
@@ -139,13 +140,17 @@ function addByHand(db: ReturnType<typeof getDb>, form: FormData) {
   const status = text("status");
   if (!STATUSES.includes(status as (typeof STATUSES)[number])) return fail("Choose a status.");
   const authors = text("authors").split(",").map((a) => a.trim()).filter(Boolean);
-  const { workId } = addBookByHand(db, { title, authors, year, isbn, status: status as (typeof STATUSES)[number], seriesId, position });
+  const { workId, created } = addBookByHand(db, { title, authors, year, isbn, status: status as (typeof STATUSES)[number], seriesId, position });
+  if (!created) {
+    const existing = db.select({ title: work.title }).from(work).where(eq(work.id, workId)).get();
+    return data({ duplicate: { workId, title: existing?.title ?? "another book" } });
+  }
   return redirect(`/works/${workId}`);
 }
 
 export default function AddPage() {
   const { candidates, unavailable, providerNames, bookSeries } = useLoaderData<typeof loader>();
-  const actionData = useActionData<{ error?: string }>();
+  const actionData = useActionData<{ error?: string; duplicate?: { workId: number; title: string } }>();
   const [sp] = useSearchParams();
   const notice = unavailable.length ? outageNotice(unavailable, providerNames) : null;
   return (
@@ -201,13 +206,22 @@ export default function AddPage() {
           className="mt-4"
         />
       ) : null}
-      <details className="mt-8" open={!!actionData?.error}>
+      <details className="mt-8" open={!!actionData?.error || !!actionData?.duplicate}>
         <summary className="cursor-pointer text-sm font-medium text-gray-700 hover:text-orange-700 dark:text-gray-300 dark:hover:text-orange-400">
           Can't find it? Add it by hand
         </summary>
         <Form method="post" aria-label="Add a book by hand" className="mt-3 grid max-w-xl gap-3 text-sm sm:grid-cols-2">
           <input type="hidden" name="intent" value="add_by_hand" />
           {actionData?.error ? <p role="alert" className="text-red-700 sm:col-span-2 dark:text-red-400">{actionData.error}</p> : null}
+          {actionData?.duplicate ? (
+            <div role="status" className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:col-span-2 dark:border-gray-700 dark:bg-gray-800">
+              <p>That ISBN is already on {actionData.duplicate.title}.</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link to={`/works/${actionData.duplicate.workId}`} className="underline hover:text-orange-600 dark:hover:text-orange-400">Open that book</Link>
+                <Button type="submit" variant="secondary" name="withoutIsbn" value="1">Add anyway without the ISBN</Button>
+              </div>
+            </div>
+          ) : null}
           <label className="space-y-1 sm:col-span-2"><span>Title</span><Input name="title" required className="w-full" /></label>
           <label className="space-y-1 sm:col-span-2"><span>Authors (comma-separated)</span><Input name="authors" className="w-full" /></label>
           <label className="space-y-1"><span>Year</span><Input name="year" inputMode="numeric" className="w-full" /></label>

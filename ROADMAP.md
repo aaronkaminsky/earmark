@@ -100,6 +100,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **Grouped series page:** with no main group (Issues mode on an all-compilation comic) there is no "also" line — `{ main: null, also: null }` is the tested behaviour; rescued hidden rows don't form `duplicate` rows (slice 3's merge territory).
 - **Borrow/Buy links show only when you don't have the book yet** (no library entry, or `want_to_read`). Narrower than the series "N unread" badge on purpose; a Buy link for an owned book would be a deliberate change.
 - **"Unfinished" for the `/series` badge** (`UNFINISHED_COUNT` in `app/lib/series.server.ts`) is deliberately wider than `seriesProgress`'s `nextUnreadWorkId`, which ignores `in_progress`: one answers "how much is left", the other "what do I read next". `abandoned` and `excluded` count for neither.
+- **A wrong future date on Hardcover comes back.** For a want-to-read book with this year's year or none, the routine check of its series re-applies Hardcover's date after you clear it. Books from earlier years are safe. Fixing it needs a stored "it's out" answer.
 - Release alerts' contained-story check counts only books marked as collections by hand, not Hardcover-flagged ones.
 
 ### Watch for recurrence

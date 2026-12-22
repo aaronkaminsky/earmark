@@ -672,7 +672,7 @@ test("adding a missing series book that is still to come keeps its date and mark
   const db = createTestDb();
   const id = seed(db);
   const releaseDate = soonDate();
-  const dated: SeriesSource = { ...source, async listMembers() { return [MEMBERS[0], { ...MEMBERS[1], releaseDate }]; } };
+  const dated: SeriesSource = { ...source, async listMembers() { return [MEMBERS[0], { ...MEMBERS[1], releaseDate, releaseYear: Number(releaseDate.slice(0, 4)) }]; } };
   const workId = await addSeriesMember(db, dated, id, "HB2", "want_to_read");
   expect(db.select().from(work).where(eq(work.id, workId)).get()).toMatchObject({ releaseDate, unpublished: true });
 });

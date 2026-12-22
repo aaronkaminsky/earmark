@@ -47,15 +47,19 @@ function newestReleaseId(db: Db): number {
 
 /** New finds after the last summary, up to `upTo`, plus the year's reminder of undated books. Null when there are neither. */
 export function weeklySummary(db: Db, mark: WeeklyMark | null, now: Date, upTo = newestReleaseId(db)): Push | null {
-  // Grouped by match_key: the same book found through a series and its author is one book.
+  const since = mark?.lastReleaseId ?? 0;
+  // Grouped by match_key: the same book found through a series and its author is one book. One follow can find it weeks
+  // after another, so a book an earlier summary covered, or the user dismissed, is not new again either.
   const finds = db.$client.prepare(
     `SELECT min(r.id) id, r.title title, r.publication_date date, COALESCE(s.name, c.name) source FROM release r
      JOIN follow f ON f.id = r.follow_id
      LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
      LEFT JOIN creator c ON f.target_type = 'creator' AND c.id = f.target_id
      WHERE r.state = 'new' AND r.origin = 'sweep' AND ${ENGLISH_OR_UNKNOWN} AND r.id > ? AND r.id <= ?
+       AND NOT EXISTS (SELECT 1 FROM release p WHERE p.match_key = r.match_key AND p.match_key <> '' AND p.id <> r.id
+         AND (p.state = 'dismissed' OR (p.id <= ? AND p.origin = 'sweep' AND (p.language IS NULL OR p.language = 'en'))))
      GROUP BY r.match_key ORDER BY id`,
-  ).all(mark?.lastReleaseId ?? 0, upTo) as { title: string; date: string | null; source: string | null }[];
+  ).all(since, upTo, since) as { title: string; date: string | null; source: string | null }[];
   const lines = finds.slice(0, MAX_LISTED).map((r) => {
     const full = parseReleaseDate(r.date);
     const date = full ? formatReleaseDate(full) : r.date;

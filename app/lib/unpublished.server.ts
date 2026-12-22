@@ -21,13 +21,16 @@ export function unpublishedOnSave(checked: boolean, year: number | null, now = n
 
 /**
  * Marks a want-to-read book Unpublished with its release date, when a provider's date is still to come. Covers a book
- * due later this year, which its year alone would not flag. True when it did.
+ * due later this year, which its year alone would not flag. A book already out in an earlier year is left alone: a later
+ * date there is a reissue or a mistake. True when it did.
  */
 export function noteFutureRelease(db: Db, workId: number, raw: string | null | undefined, now = new Date()): boolean {
   const date = providerReleaseDate(raw);
   if (!date || date <= now.toISOString().slice(0, 10)) return false;
   const entry = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
   if (entry?.status !== "want_to_read") return false;
+  const w = db.select().from(work).where(eq(work.id, workId)).get();
+  if (!w || (!w.unpublished && w.firstPublicationYear != null && w.firstPublicationYear < thisYear(now))) return false;
   db.update(work).set({
     releaseDate: date, firstPublicationYear: Number(date.slice(0, 4)), unpublished: true, publishedNoticeAt: null, releaseAlertedAt: null,
   }).where(eq(work.id, workId)).run();

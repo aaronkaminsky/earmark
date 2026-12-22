@@ -394,8 +394,9 @@ test("adding a release dated ahead as want to read keeps its date and marks it U
   const db = createTestDb();
   seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
   const releaseDate = soonDate();
+  const dueYear = Number(releaseDate.slice(0, 4));
   const { s } = source(
-    [member(1, "Canon One"), { ...member(2, "Canon Two"), releaseDate }, { ...member(3, "Canon Three"), releaseDate }],
+    [member(1, "Canon One"), { ...member(2, "Canon Two", dueYear), releaseDate }, { ...member(3, "Canon Three", dueYear), releaseDate }],
     { "9780000000011": "HB1" });
   await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
   const rel = (title: string) => db.select().from(release).where(eq(release.title, title)).get()!.id;

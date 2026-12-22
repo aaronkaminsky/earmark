@@ -202,7 +202,7 @@ test("flagging a future-year book clears an old release alert", async () => {
 });
 
 function shelved(db: Db, status: "want_to_read" | "read"): number {
-  const id = book(db, { year: 2020, unpublished: false });
+  const id = book(db, { year: 2026, unpublished: false });
   db.insert(libraryEntry).values({ workId: id, status }).run();
   db.update(work).set({ publishedNoticeAt: "2026-01-02T00:00:00Z", releaseAlertedAt: "2026-01-02T00:00:00Z" }).where(eq(work.id, id)).run();
   return id;
@@ -226,4 +226,17 @@ test("a read book, a past date and a January 1 placeholder are left alone", () =
   expect(noteFutureRelease(db, wanted, "2026-12-01", now)).toBe(false);
   expect(noteFutureRelease(db, wanted, "2027-01-01", now)).toBe(false);
   expect([row(db, read), row(db, wanted)]).toEqual(before);
+});
+
+test("a future date does not take back a book published in an earlier year, but still moves one that is waiting", () => {
+  const db = createTestDb();
+  const reissued = shelved(db, "want_to_read");
+  const waiting = shelved(db, "want_to_read");
+  db.update(work).set({ firstPublicationYear: 2019 }).where(eq(work.id, reissued)).run();
+  db.update(work).set({ firstPublicationYear: 2025, unpublished: true }).where(eq(work.id, waiting)).run();
+  const before = row(db, reissued);
+  expect(noteFutureRelease(db, reissued, "2027-03-02", now)).toBe(false);
+  expect(row(db, reissued)).toEqual(before);
+  expect(noteFutureRelease(db, waiting, "2027-03-02", now)).toBe(true);
+  expect(row(db, waiting)).toMatchObject({ releaseDate: "2027-03-02", firstPublicationYear: 2027 });
 });

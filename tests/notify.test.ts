@@ -67,6 +67,22 @@ test("a book found through two follows is one book", () => {
   expect(weeklySummary(db, mark(at(1)), SUNDAY)).toEqual({ title: "1 new book in what you follow", message: "Shared · First (2027)" });
 });
 
+test("a book already announced or dismissed is not new again when another follow finds it later", () => {
+  const db = createTestDb();
+  const [a, b] = [followed(db, "First"), followed(db, "Second")];
+  find(db, a, "Announced", { matchKey: "announced|x" });
+  find(db, a, "Only In French", { matchKey: "translated|x", language: "fr" });
+  const last = find(db, a, "Backlist Row", { matchKey: "backlist|x", origin: "backlist" });
+  find(db, a, "Turned Down", { matchKey: "down|x", state: "dismissed" });
+  for (const [title, matchKey] of [["Announced", "announced|x"], ["Turned Down", "down|x"], ["In English", "translated|x"], ["Backlist Row", "backlist|x"]]) {
+    find(db, b, title, { matchKey });
+  }
+  // The French and backlist rows were never announced, so their books still count.
+  expect(weeklySummary(db, mark(at(1), last), SUNDAY)).toEqual({
+    title: "2 new books in what you follow", message: "In English · Second (2027)\nBacklist Row · Second (2027)",
+  });
+});
+
 test("a long summary names ten books and counts the rest", () => {
   const db = createTestDb();
   const f = followed(db, "Saga");

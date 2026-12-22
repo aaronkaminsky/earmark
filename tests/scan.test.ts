@@ -7,7 +7,8 @@ import { createTestDb } from "../app/db/client.server";
 import { consumptionEvent, importBatch, importItem, jobRun, libraryEntry } from "../app/db/schema";
 import { processBatch } from "../app/lib/import.server";
 import {
-  addScannedBooks, createBatchFromPhoto, recordVisionUsage, scanBatch, scanCost, totalVisionSpend,
+  addScannedBooks, createBatchFromPhoto, finishScan, recordVisionUsage, scanBatch, scanCost, totalVisionSpend,
+  waitingScans,
 } from "../app/lib/scan.server";
 import type { MetadataProvider, WorkCandidate } from "../app/providers/types";
 import { PRICES } from "../app/lib/vision-pricing";
@@ -384,4 +385,71 @@ test("scanCost ignores a run whose served model has no price", async () => {
     batchId,
   );
   expect(scanCost(db, batchId)).toBeNull();
+});
+
+function waitingFixture(
+  db: ReturnType<typeof createTestDb>,
+  titles: string[],
+  statuses: string[],
+  source: "photo" | "sjpl" = "photo",
+) {
+  const [batch] = db.insert(importBatch).values({ source }).returning().all();
+  titles.forEach((title, i) => {
+    db.insert(importItem).values({
+      batchId: batch.id, raw: JSON.stringify({ title, authors: [] }), status: statuses[i] as never,
+    }).run();
+  });
+  return batch.id;
+}
+
+test("waitingScans omits a batch whose items are all added", () => {
+  const db = createTestDb();
+  waitingFixture(db, ["A", "B"], ["resolved", "auto"]);
+  expect(waitingScans(db)).toEqual([]);
+});
+
+test("waitingScans counts only open items and names only them", () => {
+  const db = createTestDb();
+  const id = waitingFixture(db, ["Added", "Left"], ["resolved", "unresolved"]);
+  const [w] = waitingScans(db);
+  expect(w).toMatchObject({ batchId: id, open: 1, titles: ["Left"] });
+  expect(typeof w.createdAt).toBe("string");
+});
+
+test("waitingScans names at most three titles but counts them all", () => {
+  const db = createTestDb();
+  waitingFixture(db, ["A", "B", "C", "D"], ["pending", "needs_review", "unresolved", "pending"]);
+  const [w] = waitingScans(db);
+  expect(w.open).toBe(4);
+  expect(w.titles).toEqual(["A", "B", "C"]);
+});
+
+test("waitingScans ignores sjpl batches and lists the newer photo batch first", () => {
+  const db = createTestDb();
+  const older = waitingFixture(db, ["Old"], ["needs_review"]);
+  waitingFixture(db, ["Library"], ["needs_review"], "sjpl");
+  const newer = waitingFixture(db, ["New"], ["needs_review"]);
+  expect(waitingScans(db).map((w) => w.batchId)).toEqual([newer, older]);
+});
+
+test("finishScan sets open items aside, keeps added ones, and the batch stops waiting", () => {
+  const db = createTestDb();
+  const id = waitingFixture(db, ["A", "B", "C"], ["resolved", "needs_review", "unresolved"]);
+  expect(finishScan(db, id)).toBe(2);
+  const statuses = db.select().from(importItem).where(eq(importItem.batchId, id)).all()
+    .map((i) => i.status);
+  expect(statuses).toEqual(["resolved", "skipped", "skipped"]);
+  expect(waitingScans(db)).toEqual([]);
+});
+
+test("finishScan on a batch with nothing open changes nothing", () => {
+  const db = createTestDb();
+  const id = waitingFixture(db, ["A", "S"], ["resolved", "skipped"]);
+  expect(finishScan(db, id)).toBe(0);
+});
+
+test("finishScan refuses a batch that is not a photo batch", () => {
+  const db = createTestDb();
+  const id = waitingFixture(db, ["A"], ["needs_review"], "sjpl");
+  expect(() => finishScan(db, id)).toThrow();
 });

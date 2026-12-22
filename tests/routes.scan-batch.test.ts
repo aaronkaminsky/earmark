@@ -448,3 +448,67 @@ test("the action 404s on an sjpl batch", async () => {
   expect(caught).toBeInstanceOf(Response);
   expect(caught.status).toBe(404);
 });
+
+function doneForm() {
+  const form = new FormData();
+  form.set("intent", "done");
+  return form;
+}
+
+async function finish(batchId: number) {
+  const { action } = await import("../app/routes/_app.scan_.$batchId");
+  return (action as any)({
+    request: await authedRequest(`http://x/scan/${batchId}`, { method: "POST", body: doneForm() }),
+    params: { batchId: String(batchId) },
+  });
+}
+
+test("done sets every open item aside and reports no open items", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { batchId } = await fixture();
+  const { loader } = await import("../app/routes/_app.scan_.$batchId");
+
+  const res: any = await finish(batchId);
+  expect(res).not.toHaveProperty("error");
+
+  const rows = getDb().select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(rows.map((r) => r.status)).toEqual(["skipped", "skipped", "skipped", "skipped"]);
+
+  const data: any = await (loader as any)({
+    request: await authedRequest(`http://x/scan/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+  expect(groupOf(data, "set_aside")).toHaveLength(4);
+  expect(data.groups.find((g: any) => g.key === "set_aside").label).toBe("Set aside");
+  expect(data.open).toBe(0);
+});
+
+test("the loader counts open items before done", async () => {
+  const { batchId } = await fixture();
+  const { loader } = await import("../app/routes/_app.scan_.$batchId");
+  const data: any = await (loader as any)({
+    request: await authedRequest(`http://x/scan/${batchId}`),
+    params: { batchId: String(batchId) },
+  });
+  expect(data.open).toBe(4);
+});
+
+test("a set-aside item with a candidate can still be added", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { batchId, items } = await fixture();
+  const { action } = await import("../app/routes/_app.scan_.$batchId");
+  await finish(batchId);
+
+  const res: any = await (action as any)({
+    request: await authedRequest(`http://x/scan/${batchId}`, {
+      method: "POST",
+      body: addForm([{ itemId: items[1].id, candidateIndex: 0, status: "read" }]),
+    }),
+    params: { batchId: String(batchId) },
+  });
+  expect(res).toMatchObject({ added: 1 });
+  const [row] = getDb().select().from(importItem).where(eq(importItem.id, items[1].id)).all();
+  expect(row.status).toBe("resolved");
+});

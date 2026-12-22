@@ -5,13 +5,16 @@ import type { Route } from "./+types/_app.scan";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
+import { ScanStatus } from "../components/ScanStatus";
+import { WaitingScans } from "../components/WaitingScans";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { anthropicApiKey, defaultVisionModel, fixtureVision } from "../lib/config.server";
 import { processBatch } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
-import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend } from "../lib/scan.server";
+import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend, waitingScans } from "../lib/scan.server";
+import { createLatest } from "../lib/latest";
 import { resizeToJpeg, type Resized } from "../lib/resize-image";
 import { PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel, type VisionModel } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
@@ -32,6 +35,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     defaultModel: defaultVisionModel(),
     models: VISION_MODELS.map((id) => ({ id, label: MODEL_LABELS[id], prices: PRICES[id] })),
     spend: totalVisionSpend(db),
+    waiting: waitingScans(db),
   };
 }
 
@@ -149,7 +153,7 @@ const MAX_EDGE = 2576;
 const JPEG_QUALITY = 0.85;
 
 export default function ScanPage() {
-  const { configured, defaultModel, models, spend } = useLoaderData<typeof loader>();
+  const { configured, defaultModel, models, spend, waiting } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
   const navigation = useNavigation();
   const submit = useSubmit();
@@ -157,9 +161,12 @@ export default function ScanPage() {
   const [model, setModel] = useState(defaultModel);
   const [preview, setPreview] = useState<{ url: string; width: number; height: number; bytes: number } | null>(null);
   const [prepError, setPrepError] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const resized = useRef<Resized | null>(null);
+  const picks = useRef(createLatest());
 
   const busy = navigation.state !== "idle";
+  const phase = preparing ? "preparing" : busy ? "scanning" : "idle";
 
   if (!configured) {
     return (
@@ -178,8 +185,11 @@ export default function ScanPage() {
     const file = e.currentTarget.files?.[0];
     if (!file) return;
     setPrepError(null);
+    setPreparing(true);
+    const id = picks.current.next();
     try {
       const out = await resizeToJpeg(file, MAX_EDGE, JPEG_QUALITY);
+      if (!picks.current.isLatest(id)) return;
       resized.current = out;
       setPreview((old) => {
         if (old) URL.revokeObjectURL(old.url);
@@ -191,9 +201,12 @@ export default function ScanPage() {
         };
       });
     } catch (err) {
+      if (!picks.current.isLatest(id)) return;
       resized.current = null;
       setPreview(null);
       setPrepError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (picks.current.isLatest(id)) setPreparing(false);
     }
   }
 
@@ -213,6 +226,15 @@ export default function ScanPage() {
     <div>
       <PageHeader title="Scan" />
 
+      {waiting.length > 0 ? (
+        <section className="mb-6 max-w-md">
+          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            Scans waiting for review
+          </h2>
+          <WaitingScans scans={waiting} />
+        </section>
+      ) : null}
+
       <Form method="post" encType="multipart/form-data" onSubmit={onSubmit} className="max-w-md space-y-4">
         {/*
           Two inputs, not one. `capture` makes Android Chrome go straight to the
@@ -221,8 +243,17 @@ export default function ScanPage() {
           offers both, so each route gets its own control.
         */}
         <div className="rounded-xl border-2 border-dashed border-gray-300 p-6 text-center dark:border-gray-700">
-          {preview ? (
-            <img src={preview.url} alt="" className="mx-auto max-h-56 rounded-lg" />
+          {preparing ? (
+            <div className="py-6"><ScanStatus phase="preparing" /></div>
+          ) : preview ? (
+            <div className={`relative mx-auto w-full max-w-xs ${busy ? "min-h-44" : ""}`}>
+              <img src={preview.url} alt="" className={`mx-auto max-h-56 rounded-lg ${busy ? "opacity-40" : ""}`} />
+              {busy ? (
+                <div className="absolute inset-0 flex items-center justify-center overflow-auto rounded-lg bg-white/70 p-3 dark:bg-gray-900/70">
+                  <ScanStatus phase="scanning" />
+                </div>
+              ) : null}
+            </div>
           ) : (
             <span className="flex flex-col items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <Camera className="h-8 w-8" aria-hidden="true" />
@@ -285,14 +316,9 @@ export default function ScanPage() {
           </Select>
         </label>
 
-        <Button type="submit" disabled={!preview || busy} className="w-full">
+        <Button type="submit" disabled={!preview || busy || preparing} className="w-full">
           {busy ? "Scanning…" : "Scan"}
         </Button>
-        {busy ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Reading the shelf — this takes a few seconds. Don't leave the page.
-          </p>
-        ) : null}
 
         <noscript>
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">

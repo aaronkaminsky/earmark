@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "vitest";
 import { createTestDb, getDb } from "../app/db/client.server";
-import { creator, follow, libraryEntry, release, series, seriesWork, work, workCreator } from "../app/db/schema";
+import { creator, follow, importBatch, importItem, libraryEntry, release, series, seriesWork, work, workCreator } from "../app/db/schema";
 import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { dismissDuplicate, findDuplicateWorkGroups } from "../app/lib/catalog.server";
 import { ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, tidyCount } from "../app/lib/tidy.server";
@@ -342,4 +342,19 @@ test("tidyCount counts one per series with missing numbers", () => {
   const before = tidyCount(db);
   numbered(db, "S", [1, 4]);
   expect(tidyCount(db)).toBe(before + 1);
+});
+
+test("tidyCount rises by one per scan waiting for review, and ignores a fully added scan", () => {
+  const db = createTestDb();
+  const baseline = tidyCount(db);
+  const scan = (statuses: string[]) => {
+    const [b] = db.insert(importBatch).values({ source: "photo" }).returning().all();
+    statuses.forEach((status, i) => {
+      db.insert(importItem).values({ batchId: b.id, raw: JSON.stringify({ title: `T${i}`, authors: [] }), status: status as never }).run();
+    });
+  };
+  scan(["resolved", "auto"]);
+  expect(tidyCount(db)).toBe(baseline);
+  scan(["resolved", "needs_review", "unresolved"]);
+  expect(tidyCount(db)).toBe(baseline + 1);
 });

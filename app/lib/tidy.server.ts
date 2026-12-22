@@ -5,6 +5,7 @@ import { CREATOR_MEDIA_TYPES } from "./media";
 import { findDuplicateWorkGroups } from "./catalog.server";
 import { suggestedFollows } from "./follows.server";
 import { newReleaseCount } from "./releases.server";
+import { waitingScans } from "./scan.server";
 import { thisYear } from "./unpublished.server";
 
 export const GAP_KINDS = ["series_position", "no_creators", "no_year"] as const;
@@ -162,6 +163,7 @@ export function tidyCount(db: Db): number {
   const gaps = listDataGaps(db);
   return findDuplicateWorkGroups(db).length
     + newReleaseCount(db)
+    + waitingScans(db).length
     + suggestedFollows(db, -1).length
     + gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
     + gaps.sameNumber.length + gaps.missingNumber.length;

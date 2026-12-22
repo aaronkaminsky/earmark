@@ -11,12 +11,12 @@ import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, retryItem } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
-import { addScannedBooks, scanBatch, scanCost, totalVisionSpend, type ScanItem } from "../lib/scan.server";
+import { addScannedBooks, finishScan, scanBatch, scanCost, totalVisionSpend, type ScanItem } from "../lib/scan.server";
 import { formatUsd } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
 import { providerLabels } from "../providers/outage";
 
-export type GroupKey = "pick" | "ready" | "owned" | "no_match" | "added";
+export type GroupKey = "pick" | "ready" | "owned" | "no_match" | "added" | "set_aside";
 
 export const GROUP_LABELS: Record<GroupKey, string> = {
   pick: "Pick a match",
@@ -24,16 +24,20 @@ export const GROUP_LABELS: Record<GroupKey, string> = {
   owned: "Already in your library",
   no_match: "No match",
   added: "Added",
+  set_aside: "Set aside",
 };
 
+const OPEN = ["pending", "needs_review", "unresolved"];
+
 /** The order the work needs doing: decisions first, settled rows last. */
-const GROUP_ORDER: GroupKey[] = ["pick", "ready", "owned", "no_match", "added"];
+const GROUP_ORDER: GroupKey[] = ["pick", "ready", "owned", "no_match", "added", "set_aside"];
 
 /**
  * Candidate count decides before ownership does: a row with two candidates needs a
  * choice whether or not one of them is already on the shelf.
  */
 function groupOf(item: ScanItem): GroupKey {
+  if (item.status === "skipped") return "set_aside";
   if (item.status === "resolved" || item.status === "auto" || item.status === "duplicate") {
     return "added";
   }
@@ -59,13 +63,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const groups = GROUP_ORDER.map((key) => ({
     key,
+    label: GROUP_LABELS[key],
     items: found.items.filter((i) => groupOf(i) === key),
   }));
+
+  const open = found.items.filter((i) => OPEN.includes(i.status)).length;
 
   return {
     batchId,
     status,
     groups,
+    open,
     cost: scanCost(db, batchId),
     spend: totalVisionSpend(db),
   };
@@ -127,17 +135,23 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
   }
 
+  if (intent === "done") {
+    finishScan(db, batchId);
+    return { done: true };
+  }
+
   throw new Response("bad intent", { status: 400 });
 }
 
 export default function ScanBatchPage() {
-  const { batchId, status, groups, cost, spend } = useLoaderData<typeof loader>();
+  const { batchId, status, groups, open, cost, spend } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
   const busy = useNavigation().state !== "idle";
 
   const selectable = groups
-    .filter((g) => g.key === "pick" || g.key === "ready" || g.key === "owned")
-    .flatMap((g) => g.items);
+    .filter((g) => g.key === "pick" || g.key === "ready" || g.key === "owned" || g.key === "set_aside")
+    .flatMap((g) => g.items)
+    .filter((i) => i.candidates.length > 0);
 
   return (
     <div>
@@ -171,7 +185,9 @@ export default function ScanBatchPage() {
               </h2>
               <ul className="space-y-2">
                 {group.items.map((item) => {
-                  const addable = group.key === "pick" || group.key === "ready" || group.key === "owned";
+                  // A set-aside row can still be added if it has something to add.
+                  const addable = group.key === "pick" || group.key === "ready" || group.key === "owned"
+                    || (group.key === "set_aside" && item.candidates.length > 0);
                   const top = item.candidates[0];
                   return (
                     <li
@@ -183,7 +199,7 @@ export default function ScanBatchPage() {
                           <input
                             type="checkbox"
                             name={`include.${item.id}`}
-                            defaultChecked={group.key !== "owned"}
+                            defaultChecked={group.key !== "owned" && group.key !== "set_aside"}
                             aria-label={`Add ${top?.title ?? item.book.title}`}
                           />
                         ) : null}
@@ -252,7 +268,7 @@ export default function ScanBatchPage() {
                               ) : null}
                             </div>
                           ) : null}
-                          {group.key === "pick" ? (
+                          {group.key === "pick" || (group.key === "set_aside" && item.candidates.length > 1) ? (
                             <div className="mt-2 space-y-1">
                               {item.candidates.map((c, idx) => (
                                 <label key={idx} className="flex items-center gap-2 text-xs">
@@ -295,6 +311,15 @@ export default function ScanBatchPage() {
             </span>
             <Button type="submit" name="intent" value="add" disabled={busy}>
               {busy ? "Adding…" : "Add books"}
+            </Button>
+          </div>
+        ) : null}
+
+        {/* After Add in the tree, so implicit submission (Enter) never lands on Done. */}
+        {open > 0 ? (
+          <div className="mt-4">
+            <Button type="submit" name="intent" value="done" variant="secondary" disabled={busy}>
+              Done with this scan
             </Button>
           </div>
         ) : null}

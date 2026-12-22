@@ -255,7 +255,7 @@ test("Editions & history shows when the book has an edition", async () => {
   expect(await render(workId)).toContain("Editions &amp; history");
 });
 
-async function collectionBox(answer: boolean | null, hardcoverSays: boolean) {
+async function collectionHtml(answer: boolean | null, hardcoverSays: boolean) {
   const { getDb } = await import("../app/db/client.server");
   const { work } = await import("../app/db/schema");
   const { eq } = await import("drizzle-orm");
@@ -264,31 +264,58 @@ async function collectionBox(answer: boolean | null, hardcoverSays: boolean) {
   hc.says = hardcoverSays;
   const html = await render(id);
   hc.says = false;
+  return html;
+}
+
+async function collectionBox(answer: boolean | null, hardcoverSays: boolean) {
+  const html = await collectionHtml(answer, hardcoverSays);
   return {
     checked: /<input[^>]*name="collection"[^>]*checked/.test(html),
-    note: html.includes("(Hardcover says so)"),
-    reset: html.includes("Use Hardcover&#x27;s answer") || html.includes("Use Hardcover's answer"),
+    note: html.match(/Hardcover says so\.|You set this\. Hardcover says it (?:is|isn&#x27;t) one/)?.[0] ?? null,
+    reset: /Use Hardcover(?:&#x27;|')s answer/.test(html),
+    old: html.includes("(Hardcover says so)"),
     was: html.match(/name="collectionWas"[^>]*value="(\d)"|value="(\d)"[^>]*name="collectionWas"/)?.slice(1).find(Boolean),
   };
 }
 
 test("collection box: Hardcover yes with no answer is checked with a note", async () => {
-  expect(await collectionBox(null, true)).toEqual({ checked: true, note: true, reset: false, was: "1" });
+  expect(await collectionBox(null, true)).toEqual({ checked: true, note: "Hardcover says so.", reset: false, old: false, was: "1" });
 });
 
 test("collection box: a no answer over Hardcover's yes is unchecked with a reset", async () => {
-  expect(await collectionBox(false, true)).toEqual({ checked: false, note: false, reset: true, was: "0" });
+  expect(await collectionBox(false, true)).toEqual({ checked: false, note: "You set this. Hardcover says it is one", reset: true, old: false, was: "0" });
 });
 
 test("collection box: a yes answer over Hardcover's no is checked with a reset", async () => {
-  expect(await collectionBox(true, false)).toEqual({ checked: true, note: false, reset: true, was: "1" });
+  expect(await collectionBox(true, false)).toEqual({ checked: true, note: "You set this. Hardcover says it isn&#x27;t one", reset: true, old: false, was: "1" });
 });
 
 test("collection box: no answer and Hardcover no is unchecked, bare", async () => {
-  expect(await collectionBox(null, false)).toEqual({ checked: false, note: false, reset: false, was: "0" });
+  expect(await collectionBox(null, false)).toEqual({ checked: false, note: null, reset: false, old: false, was: "0" });
 });
 
-test("collection box: an answer equal to Hardcover's shows no reset", async () => {
-  expect(await collectionBox(true, true)).toEqual({ checked: true, note: false, reset: false, was: "1" });
-  expect(await collectionBox(false, false)).toEqual({ checked: false, note: false, reset: false, was: "0" });
+test("collection box: an answer equal to Hardcover's shows no note and no reset", async () => {
+  expect(await collectionBox(true, true)).toEqual({ checked: true, note: null, reset: false, old: false, was: "1" });
+  expect(await collectionBox(false, false)).toEqual({ checked: false, note: null, reset: false, old: false, was: "0" });
+});
+
+test("collection reset is a button tied to its own form by id, with no nested forms", async () => {
+  const html = await collectionHtml(false, true);
+  const id = html.match(/<button[^>]*form="([^"]+)"[^>]*>[^<]*Use Hardcover/)?.[1];
+  expect(id).toBeTruthy();
+  const own = html.match(new RegExp(`<form[^>]*id="${id}"[^>]*>[\\s\\S]*?</form>`))?.[0] ?? "";
+  expect(own).toContain('name="intent"');
+  expect(own).toContain('value="reset_collection"');
+  expect([...own.matchAll(/name="([^"]+)"/g)].map((m) => m[1])).toEqual(["intent"]);
+  for (const f of html.matchAll(/<form[\s\S]*?<\/form>/g)) expect(f[0].slice(5)).not.toContain("<form");
+});
+
+test("collection note sits after the checkbox label and before Save", async () => {
+  const html = await collectionHtml(false, true);
+  const label = html.indexOf("Collection of stories");
+  const note = html.indexOf("You set this.");
+  const save = html.indexOf(">Save</button>", label);
+  expect(label).toBeGreaterThan(-1);
+  expect(note).toBeGreaterThan(label);
+  expect(save).toBeGreaterThan(note);
 });

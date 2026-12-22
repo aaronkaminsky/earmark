@@ -321,7 +321,7 @@ test("an Unpublished book with no year waits, and is not a No year gap", async (
   db.update(work).set({ unpublished: true }).where(eq(work.id, w)).run();
   const gaps = listDataGaps(db);
   expect(gaps.noYear.map((g) => g.workId)).not.toContain(w);
-  expect(gaps.waiting).toContainEqual({ workId: w, title: "Not Out Yet", year: null });
+  expect(gaps.waiting).toContainEqual({ workId: w, title: "Not Out Yet", year: null, releaseDate: null });
 });
 
 test("a newly published book counts toward the badge; a waiting one does not", async () => {
@@ -364,7 +364,7 @@ test("the page shows Newly published with a Seen button and Waiting to be publis
 
 test("a book with a future year but no flag still shows as waiting", async () => {
   const w = addWork("Announced Book", { year: 2999 });
-  expect(listDataGaps(getDb()).waiting).toContainEqual({ workId: w, title: "Announced Book", year: 2999 });
+  expect(listDataGaps(getDb()).waiting).toContainEqual({ workId: w, title: "Announced Book", year: 2999, releaseDate: null });
 });
 
 test("Waiting to be published still shows when there are no data gaps at all", async () => {

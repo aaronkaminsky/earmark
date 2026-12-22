@@ -3,6 +3,7 @@ import { data, Link, redirect, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/_app._index";
 import { Badge } from "../components/Badge";
 import { BackupNotice } from "../components/BackupNotice";
+import { NotifyNotice } from "../components/NotifyNotice";
 import { PageHeader } from "../components/PageHeader";
 import { ReadingList } from "../components/ReadingList";
 import { ReleaseCheckNotice } from "../components/ReleaseCheck";
@@ -10,11 +11,13 @@ import { UpNextList } from "../components/UpNextList";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { backupHealth } from "../lib/backup.server";
-import { borrowSearchUrl } from "../lib/config.server";
+import { NOTIFY_STALE_HOURS } from "../lib/backup-health";
+import { borrowSearchUrl, ntfyConfig } from "../lib/config.server";
 import { nextUpWidget, readingNow, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
 import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
 import { STATUS_LABEL } from "../lib/merge-entries";
+import { jobHealth } from "../lib/job-health.server";
 import { describeChange } from "../lib/now";
 import { formatWhen } from "../lib/when";
 import { addSeriesMember, CompareError } from "../lib/series-compare.server";
@@ -35,6 +38,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return {
     upNext: { rows: all.map((r) => ({ ...r, newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length },
     backup: backupHealth(db),
+    notify: ntfyConfig() ? jobHealth(db, "notify", NOTIFY_STALE_HOURS) : null,
     releaseCheck: releaseCheckState(db),
     reading: readingNow(db),
     recent: recentlyChanged(db),
@@ -92,12 +96,13 @@ function Section({ id, title, action, children }: { id?: string; title: string; 
 }
 
 export default function Now() {
-  const { backup, releaseCheck, reading, upNext, recent, borrowUrl } = useLoaderData<typeof loader>();
+  const { backup, notify, releaseCheck, reading, upNext, recent, borrowUrl } = useLoaderData<typeof loader>();
   const location = useLocation();
   return (
     <div className="max-w-3xl">
       <PageHeader title="Now" />
       <BackupNotice health={backup} />
+      <NotifyNotice health={notify} />
       <ReleaseCheckNotice state={releaseCheck} />
 
       <Section title="Reading">

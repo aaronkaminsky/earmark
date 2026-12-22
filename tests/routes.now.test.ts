@@ -145,3 +145,16 @@ test("upNext returns every row (Show all reveals past 5 in place) and counts the
   expect(upNext.total).toBe(before + 7);
   expect(upNext.rows).toHaveLength(upNext.total);
 });
+
+test("Now reports notification health only when a topic is set", async () => {
+  const { loader } = await import("../app/routes/_app._index");
+  const load = async () => (await (loader as any)({ request: await authedRequest("http://x/") })).notify;
+  delete process.env.NTFY_TOPIC;
+  expect(await load()).toBeNull();
+  process.env.NTFY_TOPIC = "t";
+  try {
+    expect(await load()).toEqual({ kind: "stale", lastOkAt: null });
+  } finally {
+    delete process.env.NTFY_TOPIC;
+  }
+});

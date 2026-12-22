@@ -21,6 +21,7 @@ import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
 import { getSeriesSource } from "../providers/index.server";
+import { formatReleaseDate, parseReleaseDate } from "../lib/release-date";
 import { isUnpublished, unpublishedOnSave } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
@@ -107,7 +108,13 @@ export async function action({ request, params }: Route.ActionArgs) {
       if (!Number.isInteger(n)) throw new Response("bad publication year", { status: 400 });
       firstPublicationYear = n;
     }
-    const unpublished = unpublishedOnSave(form.get("unpublished") === "on", firstPublicationYear);
+    // Absent leaves the stored date alone; empty clears it. A date decides the year.
+    const rawDate = form.get("releaseDate");
+    const releaseDate = parseReleaseDate(rawDate === null ? null : String(rawDate));
+    if (rawDate && !releaseDate) throw new Response("bad release date", { status: 400 });
+    if (releaseDate) firstPublicationYear = Number(releaseDate.slice(0, 4));
+    const dueLater = releaseDate != null && releaseDate > new Date().toISOString().slice(0, 10);
+    const unpublished = unpublishedOnSave(form.get("unpublished") === "on" || dueLater, firstPublicationYear);
     const was = form.get("collectionWas");
     const box = form.get("collection") === "on";
     const collectionChange = was !== null && (was === "1") !== box ? { isCollection: box } : {};
@@ -117,7 +124,8 @@ export async function action({ request, params }: Route.ActionArgs) {
       mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
       firstPublicationYear,
       unpublished,
-      ...(unpublished ? { publishedNoticeAt: null } : {}),
+      ...(rawDate === null ? {} : { releaseDate }),
+      ...(unpublished ? { publishedNoticeAt: null, releaseAlertedAt: null } : {}),
     }).where(eq(work.id, Number(params.id))).run();
     return null;
   }
@@ -321,8 +329,9 @@ export async function clientAction({ request, serverAction }: Route.ClientAction
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
-/** The year, "Unpublished" (with its expected year, if any), or the No year gap marker. */
-function YearLabel({ year, unpublished }: { year: number | null; unpublished: boolean }) {
+/** The year, "Unpublished" (with its expected date or year, if any), or the No year gap marker. */
+function YearLabel({ year, unpublished, releaseDate }: { year: number | null; unpublished: boolean; releaseDate: string | null }) {
+  if (unpublished && releaseDate) return <>Unpublished · expected {formatReleaseDate(releaseDate)}</>;
   if (unpublished) return <>{year != null ? `Unpublished · expected ${year}` : "Unpublished"}</>;
   return <>{year ?? <span className={GAP}>No year</span>}</>;
 }
@@ -402,7 +411,7 @@ export default function WorkPage() {
           </p>
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
             {seriesLinks.length ? <>{seriesLinks.map((l, i) => <span key={i}>{i > 0 ? ", " : ""}{l}</span>)} · </> : null}
-            {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} />
+            {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} />
           </p>
           <YourCopy key={w.id} entry={entry} />
           <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
@@ -519,9 +528,9 @@ export default function WorkPage() {
 
       <EditSection
         key={`details-`} id="details" heading="Details" defaultOpen={false}
-        summary={<span>{w.title} · {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} /></span>}
+        summary={<span>{w.title} · {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /></span>}
       >
-        <Form method="post" className="flex flex-wrap items-end gap-3">
+        <Form method="post" className="group/details flex flex-wrap items-end gap-3">
           <input type="hidden" name="intent" value="edit_work" />
           <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
             Title
@@ -539,6 +548,12 @@ export default function WorkPage() {
               name="firstPublicationYear" type="number" defaultValue={w.firstPublicationYear ?? ""}
               placeholder="year" className="w-24"
             />
+          </label>
+          <label
+            className={`${w.releaseDate ? "flex" : "hidden group-has-[input[name=unpublished]:checked]/details:flex"} flex-col gap-1 text-sm`}
+          >
+            Release date
+            <Input name="releaseDate" type="date" defaultValue={w.releaseDate ?? ""} />
           </label>
           <div className="flex w-full flex-col gap-2">
             <label className="flex items-center gap-2 text-sm">

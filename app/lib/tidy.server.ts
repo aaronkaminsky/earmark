@@ -18,7 +18,7 @@ export type DataGaps = {
   /** Unpublished books the app has since seen come out, until the user marks them seen. */
   newlyPublished: { workId: number; title: string; year: number | null }[];
   /** Every Unpublished book: where an undated one stays findable. Not a gap, so it never counts toward the badge. */
-  waiting: { workId: number; title: string; year: number | null }[];
+  waiting: { workId: number; title: string; year: number | null; releaseDate: string | null }[];
   /** Two or more books at one number in a series, in the same kind group (no kind counts as main). */
   sameNumber: { seriesId: number; seriesName: string; position: number; books: { workId: number; title: string }[] }[];
   /** Followed series with a whole number missing from 1 up to its highest whole main number; all of them, ascending. */
@@ -57,7 +57,7 @@ export function listDataGaps(db: Db): DataGaps {
      ORDER BY w.published_notice_at DESC, w.title COLLATE NOCASE`,
   ).all() as DataGaps["newlyPublished"];
   const waiting = db.$client.prepare(
-    `SELECT w.id workId, w.title title, w.first_publication_year year FROM work w
+    `SELECT w.id workId, w.title title, w.first_publication_year year, w.release_date releaseDate FROM work w
      WHERE w.unpublished = 1 OR w.first_publication_year > ?
      ORDER BY w.title COLLATE NOCASE`,
   ).all(thisYear()) as DataGaps["waiting"];

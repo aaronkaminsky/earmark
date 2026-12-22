@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  cleanIsbn, looseDuplicateKey, matchKey, normalizeCreatorName, normalizeSeriesName,
+  cleanIsbn, isValidIsbn, looseDuplicateKey, matchKey, normalizeCreatorName, normalizeSeriesName,
   parseSjplSeries, parseSjplTitle,
 } from "../app/lib/normalize";
 
@@ -71,4 +71,15 @@ test("normalizeSeriesName collapses casing, articles, punctuation", () => {
     normalizeSeriesName("Series of unfortunate events ;"),
   );
   expect(normalizeSeriesName("Who was-- ?")).toBe(normalizeSeriesName("Who was?"));
+});
+
+test("isValidIsbn checks the ISBN-10 and ISBN-13 check digits", () => {
+  expect(isValidIsbn("9781250793799")).toBe(true);
+  expect(isValidIsbn("1250793793")).toBe(true);
+  expect(isValidIsbn("080442957X")).toBe(true);
+  expect(isValidIsbn("9780765334220")).toBe(true);
+  expect(isValidIsbn("9781250793792")).toBe(false);
+  expect(isValidIsbn("1250793794")).toBe(false);
+  expect(isValidIsbn("X804429570")).toBe(false);
+  expect(isValidIsbn("12345")).toBe(false);
 });

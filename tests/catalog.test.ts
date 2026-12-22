@@ -452,3 +452,25 @@ test("mergeWorks keeps the target's own collection answer and fills an unset one
   mergeWorks(db, e, f);
   expect(read(e)).toBe(false);
 });
+
+function storedEditions(db: ReturnType<typeof createTestDb>) {
+  return db.select({ isbn13: edition.isbn13, isbn10: edition.isbn10 }).from(edition).all();
+}
+
+test("ingestCandidate keeps the ISBN-10 only when it pairs with the stored ISBN-13", () => {
+  const unpaired = createTestDb();
+  ingestCandidate(unpaired, { ...candidate, isbns: ["9781250153708", "1250793793"] });
+  expect(storedEditions(unpaired)).toEqual([{ isbn13: "9781250153708", isbn10: null }]);
+
+  const paired = createTestDb();
+  ingestCandidate(paired, { ...candidate, isbns: ["9781250793799", "1250793793"] });
+  expect(storedEditions(paired)).toEqual([{ isbn13: "9781250793799", isbn10: "1250793793" }]);
+
+  const tenOnly = createTestDb();
+  ingestCandidate(tenOnly, { ...candidate, isbns: ["1250793793"] });
+  expect(storedEditions(tenOnly)).toEqual([{ isbn13: null, isbn10: "1250793793" }]);
+
+  const picksMatch = createTestDb();
+  ingestCandidate(picksMatch, { ...candidate, isbns: ["9781250153708", "1250793793", "1250153700"] });
+  expect(storedEditions(picksMatch)).toEqual([{ isbn13: "9781250153708", isbn10: "1250153700" }]);
+});

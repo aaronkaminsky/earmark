@@ -36,6 +36,19 @@ export function cleanIsbn(raw: string): string | null {
   return null;
 }
 
+/** Check digit of a cleanIsbn result: ISBN-10 weights 10..1 mod 11 (X = 10), ISBN-13 weights 1,3 mod 10. */
+export function isValidIsbn(isbn: string): boolean {
+  if (/^\d{9}[\dX]$/.test(isbn)) {
+    const sum = [...isbn].reduce((acc, ch, i) => acc + (ch === "X" ? 10 : Number(ch)) * (10 - i), 0);
+    return sum % 11 === 0;
+  }
+  if (/^\d{13}$/.test(isbn)) {
+    const sum = [...isbn].reduce((acc, d, i) => acc + Number(d) * (i % 2 ? 3 : 1), 0);
+    return sum % 10 === 0;
+  }
+  return false;
+}
+
 const seriesPositionRe = /(?:bk|book|v|vol|volume|no)\.?\s*(\d+(?:\.\d+)?)/i;
 
 export function parseSjplSeries(raw: string): { name: string; position: number | null } | null {

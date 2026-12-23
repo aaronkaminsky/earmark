@@ -208,6 +208,9 @@ function ref(e: GroupEntry): { title: string; workId: number | null } {
   return { title: row.member.title, workId };
 }
 
+/** The groups to show: not one whose books are all dismissed, which are listed apart. */
+export const shownGroups = (gc: GroupedComparison): GroupedRows[] => gc.groups.filter((g) => g.total > 0);
+
 /** A group's heading on the series page. */
 export function groupLabel(g: Pick<GroupedRows, "kind" | "name">): string {
   if (g.kind === "main") return "Main series";

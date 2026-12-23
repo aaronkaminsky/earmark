@@ -29,7 +29,7 @@ import {
   loadComparison, markReadUpToHere, markWorkUnlistedOk, rejectWorkPairing, saveCollectionContents, setSeriesWorkStatus, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
 import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
-import { groupLabel, seriesStanding, type GroupedComparison } from "../lib/series-standing";
+import { groupLabel, seriesStanding, shownGroups, type GroupedComparison } from "../lib/series-standing";
 import type { TrackMode } from "../lib/series-groups";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
@@ -379,10 +379,11 @@ const TRACK_MODES = ["volumes", "issues"] as const satisfies readonly TrackMode[
 
 function ComparisonSummary({ compare }: { compare: GroupedComparison }) {
   const { main, also } = seriesStanding(compare);
+  const groups = shownGroups(compare);
   return (
     <div className="mb-3 space-y-1 text-sm">
-      {compare.groups.length ? (
-        <p>Progress: {compare.groups.map((g) => `${groupLabel(g)} ${g.read}/${g.total}`).join(" · ")}</p>
+      {groups.length ? (
+        <p>Progress: {groups.map((g) => `${groupLabel(g)} ${g.read}/${g.total}`).join(" · ")}</p>
       ) : null}
       {main ? <p>Next up: {main.title}</p>
         : also ? <p>Main series done; also unread: {also.title} ({also.groupName})</p>

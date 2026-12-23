@@ -5,7 +5,7 @@ import { LIBRARY_STATUSES } from "../lib/library-status";
 import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections, isCollection } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
-import { groupLabel, placeUnlisted, rowNumber, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
+import { groupLabel, placeUnlisted, rowNumber, shownGroups, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import { isRescued, rowProblem, unlistedProblem, type Problem } from "../lib/series-problems";
 import { KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import type { SeriesMember } from "../providers/types";
@@ -805,7 +805,7 @@ export function SeriesComparison({ compare, followed, initialOpenKey = null }: {
   const panel: Panel = { openKey, onToggle: (key) => setOpenKey((cur) => (cur === key ? null : key)), pairable };
   return (
     <section className="mb-6" aria-label="Compared with Hardcover">
-      {compare.groups.map((g) => <GroupTable key={groupKey(g)} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} panel={panel} />)}
+      {shownGroups(compare).map((g) => <GroupTable key={groupKey(g)} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} panel={panel} />)}
       {dismissed.length ? (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">Show {dismissed.length} dismissed</summary>

@@ -235,6 +235,24 @@ test("dismissed rows are listed under Show N dismissed, not in the group", () =>
   expect(table).not.toContain("Gone Away");
 });
 
+test("a group whose books are all dismissed has no heading, but they can still be put back", () => {
+  const html = render({
+    ...base,
+    groups: [
+      { kind: "main", name: null, read: 0, total: 1, unlisted: [], rows: [
+        { kind: "missing", release: null, member: member("M1", "Kept Missing", { group: "main", position: 1, groupPosition: 1 }) },
+      ] },
+      { kind: "stories", name: null, read: 0, total: 0, unlisted: [], rows: [
+        { kind: "dismissed", release: { id: 1, matchKey: "k", state: "dismissed" }, member: member("D1", "Gone Away", { group: "stories", groupPosition: 7.5 }) },
+      ] },
+    ],
+  });
+  expect(html.match(/<h3/g)).toHaveLength(1);
+  expect(html).toContain("Main series");
+  expect(html).not.toContain("0/0");
+  expect(html).toContain('aria-label="Put back Gone Away"');
+});
+
 test("a hidden entry has Put back", () => {
   const html = render({ ...base, groups: [], hidden: [{ bookId: "9", title: "Translated One", reason: "other edition" }] });
   expect(html).toContain("Show 1 hidden");

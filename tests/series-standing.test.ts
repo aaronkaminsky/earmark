@@ -5,7 +5,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
 import { applyContents } from "../app/lib/series-contents";
-import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, rowNumber, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, rowNumber, seriesStanding, shownGroups, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
 async function grouping(): Promise<SeriesGrouping> {
@@ -421,4 +421,16 @@ test("the main series reads in the user's number order, books Hardcover doesn't 
 
 test("next up follows that order: after the last read (Vol. 8, not listed by Hardcover) comes Vol. 9", () => {
   expect(seriesStanding(blackScience()).main?.title).toBe("Vol. 9");
+});
+
+test("shownGroups leaves out a group whose books are all dismissed, and keeps one with only an unlisted book", () => {
+  const g = built(["One"]);
+  const story = { ...g.groups[0].members[0], externalId: "B-Tale", title: "Tale", position: null, group: "stories" as const, groupPosition: 1.5 };
+  g.groups.push({ kind: "stories", name: null, members: [story] });
+  const kinds = (gc: GroupedComparison) => shownGroups(gc).map((x) => x.kind);
+  expect(kinds(compare(g, []))).toEqual(["main", "stories"]);
+  const gone = compare(g, [], [dismissed("Tale", 1)]);
+  expect(gone.groups.map((x) => x.kind)).toEqual(["main", "stories"]);
+  expect(kinds(gone)).toEqual(["main"]);
+  expect(kinds(applyKinds(compare(g, [w("Stray", "read", { kind: "stories", linkedBookId: null })], [dismissed("Tale", 1)])))).toEqual(["main", "stories"]);
 });

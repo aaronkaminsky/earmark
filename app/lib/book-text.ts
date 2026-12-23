@@ -10,6 +10,16 @@ const decode = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, 
   return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
 });
 
+/** Repeats until nothing is left to remove: taking out one tag can join the pieces of another. */
+function stripTags(s: string): string {
+  let before: string;
+  do {
+    before = s;
+    s = s.replace(/<\/?[a-z][^>]*>/gi, "");
+  } while (s !== before);
+  return s;
+}
+
 /** Common in any English blurb and rare elsewhere; "a", "in" and "on" are left out because other languages use them. */
 const ENGLISH = new Set(["the", "of", "and", "to", "is", "with", "for", "that", "from", "his", "her", "their", "an", "by", "who", "are", "was", "when", "this", "it"]);
 function isEnglish(text: string): boolean {
@@ -23,10 +33,10 @@ const CATALOGUE_NOTE = /^\s*(\d+\s*)?(p|pages|v|vol|volumes?)\b\.?\s*(\(|:|;|,|$
 /** Readable plain text with its paragraphs, or null when it isn't a plot worth showing. */
 export function cleanPlot(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const text = decode(
+  const text = decode(stripTags(
     raw.replace(/\r\n?/g, "\n")
-      .replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n\n").replace(/<\/?[a-z][^>]*>/gi, ""),
-  )
+      .replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n\n"),
+  ))
     // Open Library: everything after a rule, a link list or "Also contained in" is about the record, not the book.
     .replace(/\n\s*-{4,}[\s\S]*$/, "").replace(/\n\W*(also )?contained in\b[\s\S]*$/i, "").replace(/\n\s*\[\d+\]:[\s\S]*$/, "")
     .replace(/\(\[source\]\[\d+\]\)/gi, "")

@@ -35,3 +35,7 @@ test("tags lose their shelving words, vague ones and repeats, and stop at six", 
   expect(cleanTags(["One", "Two", "Three", "Four", "Five", "Six", "Seven"])).toHaveLength(6);
   expect(cleanTags(["", "  ", "LitRPG"])).toEqual(["LitRPG"]);
 });
+
+test("removing one tag never leaves another behind", () => {
+  expect(cleanPlot(`<<b>script>alert(1)<<i>/script>${PLOT}`)).toBe(`alert(1)${PLOT}`);
+});

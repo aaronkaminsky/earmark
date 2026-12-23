@@ -39,3 +39,38 @@ test("tags lose their shelving words, vague ones and repeats, and stop at six", 
 test("removing one tag never leaves another behind", () => {
   expect(cleanPlot(`<<b>script>alert(1)<<i>/script>${PLOT}`)).toBe(`alert(1)${PLOT}`);
 });
+
+// Real text from the first dry run over the library, 2026-12-22.
+test("notes about the edition are not plots, but a plot that ends with one is", () => {
+  for (const raw of [
+    "Statements of responsibility vary on individual volumes.", "Collects The Autumnlands: Tooth & Claw #1-6.",
+    '"Collects materials originally published in Jim Butcher\'s The Dresden files: War cry #1-5."',
+    '"Originally published in single magazine form as Transmetropolitan 31-36"--T.p. verso.',
+    "Originally issued in single magazine form as: Hellblazer #230-237.",
+    '"Contains material originally published in magazine form as Runaways #1-6"--Indicia.',
+  ]) expect(cleanPlot(raw), raw).toBeNull();
+  const ends = `${PLOT} Collects PAPER GIRLS #11-15.`;
+  expect(cleanPlot(ends)).toBe(ends);
+  const starts = `Collects the stories of a city that never quite existed. ${PLOT}`;
+  expect(cleanPlot(starts)).toBe(starts);
+});
+
+test("a short English plot counts even with few common words; other languages don't", () => {
+  for (const raw of [
+    "Graphic novel based on the author's time spent working on a garbage truck.",
+    "Visionary near-future techno thriller about climate change.",
+    "Show how noise produces errors in many fields, including in medicine, law, public health, economic forecasting, forensic science.",
+  ]) expect(cleanPlot(raw), raw).toBe(raw);
+  for (const raw of [
+    "Das Ende naht ... Lukas letzte Worte gehen in den Jubelrufen der Modifizierten unter. Nur einer von ihnen hört genau hin.",
+    "LUKA KANE HA PASSATO 736 GIORNI INGIUSTAMENTE IMPRIGIONATO NEL LOOP ASPETTANDO LA SUA ESECUZIONE. Il Loop è una prigione perfetta.",
+    "Yarvi, el hijo menor del rey, nació con una malformación en una mano que ha llevado a todo el mundo a considerarlo.",
+    "L'agent secret Jack London travaille sur l'affaire la plus passionnante de sa carrière. En parallèle, il forme son neveu Gary.",
+    "Comprender la imagen hoy / Alain Renaud / - Videosferas y sujeto fractal / Jean Baudrillard / - El último vehículo",
+  ]) expect(cleanPlot(raw), raw).toBeNull();
+});
+
+test("tags keep acronyms, and drop reading pace and bookshop shelves", () => {
+  expect(cleanTags(["LGBTQ", "Medium-paced", "fast-paced", "Literature & Fiction", "Science Fiction & Fantasy", "HORROR", "Sci-Fi", "Science Fiction"]))
+    .toEqual(["LGBTQ", "Horror", "Science Fiction"]);
+});

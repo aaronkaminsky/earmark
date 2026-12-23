@@ -5,6 +5,7 @@ import {
   collectionContent, consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
   series, seriesWork, work, workCoverImage, workCreator,
 } from "../db/schema";
+import { mergeDetails } from "./book-details.server";
 import { mergeCovers } from "./covers.server";
 import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
@@ -319,6 +320,7 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     // Undoing a merge does not move typed stories back.
     db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
     mergeCovers(db, targetId, sourceId);
+    mergeDetails(db, targetId, sourceId);
 
     db.delete(work).where(eq(work.id, sourceId)).run();
   });

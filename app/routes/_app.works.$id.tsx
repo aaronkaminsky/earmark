@@ -3,7 +3,12 @@ import { ExternalLink } from "lucide-react";
 import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
+import { Textarea } from "../components/Textarea";
 import { Button } from "../components/Button";
+import { seriesNeighbours } from "../lib/series-neighbours.server";
+import { isDetailsFillRunning, maybeStartDetailsFill } from "../lib/book-details.server";
+import { SeriesNeighbours } from "../components/SeriesNeighbours";
+import { BookPlot } from "../components/BookPlot";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
@@ -20,7 +25,7 @@ import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, w
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
-import { getSeriesSource } from "../providers/index.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 import { formatReleaseDate, parseReleaseDate } from "../lib/release-date";
 import { isUnpublished, unpublishedOnSave } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
@@ -38,6 +43,9 @@ import { addWorkToSeries, seriesNotContainingWork, setSeriesKind, setWorkPositio
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 
 const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
+
+/** Hardcover averages resting on fewer ratings than this say little. */
+const MIN_RATINGS = 10;
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -71,7 +79,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   } catch (err) {
     console.error("work page: could not read Hardcover's collection answer", err);
   }
+  // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
+  maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
   return {
+    tags: JSON.parse(w.subjects) as string[],
+    lookingUp: w.mediaType === "book" && w.detailsCheckedAt === null && isDetailsFillRunning(),
+    neighbours: seriesNeighbours(db, id),
     collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
     w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     added: addedFrom(db, id),
@@ -115,18 +128,28 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (releaseDate) firstPublicationYear = Number(releaseDate.slice(0, 4));
     const dueLater = releaseDate != null && releaseDate > new Date().toISOString().slice(0, 10);
     const unpublished = unpublishedOnSave(form.get("unpublished") === "on" || dueLater, firstPublicationYear);
+    const id = Number(params.id);
+    const db = getDb();
+    // Only a changed plot becomes the user's. An emptied one goes back to the sources, which are asked again.
+    const rawPlot = form.get("description");
+    const plot = rawPlot === null ? null : String(rawPlot).replace(/\r\n?/g, "\n").trim();
+    const stored = db.select({ plot: work.description }).from(work).where(eq(work.id, id)).get()?.plot ?? "";
+    const plotChange = plot === null || plot === stored ? {}
+      : plot ? { description: plot, descriptionSource: "user" as const }
+        : { description: null, descriptionSource: null, detailsCheckedAt: null };
     const was = form.get("collectionWas");
     const box = form.get("collection") === "on";
     const collectionChange = was !== null && (was === "1") !== box ? { isCollection: box } : {};
-    getDb().update(work).set({
+    db.update(work).set({
       title,
+      ...plotChange,
       ...collectionChange,
       mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
       firstPublicationYear,
       unpublished,
       ...(rawDate === null ? {} : { releaseDate }),
       ...(unpublished ? { publishedNoticeAt: null, releaseAlertedAt: null } : {}),
-    }).where(eq(work.id, Number(params.id))).run();
+    }).where(eq(work.id, id)).run();
     return null;
   }
 
@@ -337,7 +360,7 @@ function YearLabel({ year, unpublished, releaseDate }: { year: number | null; un
 }
 
 export default function WorkPage() {
-  const { w, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, tags, lookingUp, neighbours, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
@@ -412,6 +435,10 @@ export default function WorkPage() {
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
             {seriesLinks.length ? <>{seriesLinks.map((l, i) => <span key={i}>{i > 0 ? ", " : ""}{l}</span>)} · </> : null}
             {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} />
+            {w.pageCount ? <> · {w.pageCount} pages</> : null}
+            {w.averageRating && (w.ratingsCount ?? 0) >= MIN_RATINGS ? (
+              <> · <span title={`${w.ratingsCount} ratings`}>Hardcover {w.averageRating.toFixed(1)}</span></>
+            ) : null}
           </p>
           <YourCopy key={w.id} entry={entry} />
           <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
@@ -423,6 +450,11 @@ export default function WorkPage() {
           </p>
         </div>
       </div>
+
+      {w.mediaType === "book" || w.description ? (
+        <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} />
+      ) : null}
+      <SeriesNeighbours lists={neighbours} />
 
       <EditSection
         key={`creators-`} id="creators" heading="Creators" defaultOpen={creatorQ !== ""}
@@ -581,6 +613,21 @@ export default function WorkPage() {
                 </p>
               ) : null}
             </div>
+          </div>
+          <div className="flex w-full flex-col gap-1">
+            <label className="flex flex-col gap-1 text-sm">
+              Plot
+              <Textarea
+                key={w.description ?? ""} name="description" rows={5} defaultValue={w.description ?? ""}
+                aria-describedby={w.descriptionSource ? "plot-source" : undefined}
+              />
+            </label>
+            {w.descriptionSource ? (
+              <p id="plot-source" className="text-xs text-gray-500 dark:text-gray-400">
+                {w.descriptionSource === "user" ? "Your own text. Empty the box to look the plot up again."
+                  : `From ${w.descriptionSource === "hardcover" ? "Hardcover" : "Open Library"}. If you change it, your version stays.`}
+              </p>
+            ) : null}
           </div>
           <input type="hidden" name="collectionWas" value={collectionIsOn ? "1" : "0"} />
           <Button type="submit">Save</Button>

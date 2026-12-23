@@ -160,6 +160,17 @@ page warns when a run fails or none has succeeded for 48 hours.
 
 The Docker image doesn't include this script yet.
 
+## Plots and book details
+
+Book pages show a plot, tags, page count and rating, looked up on Hardcover (with a token) and then Open
+Library. New books are looked up as you add them, and the daily `npm run notify` retries gaps. A library with
+more than 100 books that were never looked up needs one run first:
+
+```bash
+npm run fill-details -- --dry-run   # looks everything up, reports, changes no book
+npm run fill-details
+```
+
 ## Backups
 
 The library is one SQLite file running in WAL mode, so recent writes can sit in a sibling

@@ -18,6 +18,8 @@ export interface MetadataProvider {
   name: string;
   searchWorks(q: { title?: string; author?: string; backlist?: boolean }): Promise<WorkCandidate[]>;
   lookupByIsbn(isbn: string): Promise<WorkCandidate | null>;
+  /** The raw plot and subjects of one of its own works; null when it has no such work. */
+  detailsById?(externalId: string): Promise<{ description: string | null; subjects: string[] } | null>;
 }
 
 /** A book in a series as a series source lists it, already reduced to one book per position. */
@@ -51,6 +53,9 @@ export interface SeriesSource {
   /** Like booksByIsbn, but asks about many ISBNs at once and says where the book sits in each series.
    *  Optional, like listGrouping. */
   seriesByIsbn?(isbns: string[]): Promise<Map<string, IsbnMembership>>;
+  /** Plot, tags and figures for books, by the source's own ids or by ISBN; unknown ones are absent. Optional. */
+  detailsById?(ids: string[]): Promise<Map<string, SourceDetails>>;
+  detailsByIsbn?(isbns: string[]): Promise<Map<string, SourceDetails>>;
   /** The visible members of the series' grouping (every group, nothing hidden) — see groupSeries.
    *  null: the series does not exist. undefined: only with cacheOnly, when the list is not cached. */
   listMembers(seriesId: string, opts?: ListOpts): Promise<SeriesMember[] | null | undefined>;
@@ -60,6 +65,12 @@ export interface SeriesSource {
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
   /** Release dates for books by the source's own ids; ids it does not know are absent. Optional, like listGrouping. */
   booksById?(ids: string[], opts?: CacheOpts): Promise<Map<string, BookRelease>>;
+}
+
+/** What a series source says about a book, as it says it: the text is not cleaned yet. */
+export interface SourceDetails {
+  bookId: string; description: string | null; headline: string | null; pages: number | null;
+  tags: string[]; rating: number | null; ratingsCount: number;
 }
 
 export type BookRelease = { releaseDate: string | null; releaseYear: number | null };

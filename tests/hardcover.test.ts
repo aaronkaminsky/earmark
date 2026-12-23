@@ -86,6 +86,43 @@ test("seriesByIsbn sends nothing for no ISBNs and splits a long list", async () 
   expect(fetchMock).toHaveBeenCalledTimes(2);
 }, 15_000);
 
+const details = (over: object = {}) => ({ id: 5, description: "D", headline: "H", pages: 300, rating: 4.13, ratings_count: 20, cached_tags: {}, ...over });
+const blank = { description: null, headline: null, pages: null, tags: [], rating: null, ratingsCount: 0 };
+
+test("detailsById reads a book's details, with tags from genres then moods and never content warnings", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(ok({ books: [
+    details({ cached_tags: { "Content Warning": [{ tag: "Death of a parent" }], Mood: [{ tag: "dark" }], Genre: [{ tag: "Fantasy" }, { tag: "War" }] } }),
+    details({ id: 6, description: "", headline: null, pages: 0, rating: null, ratings_count: null, cached_tags: ["odd"] }),
+    details({ id: 7, description: null, headline: "", pages: null, rating: 0, ratings_count: 0, cached_tags: { Genre: "odd", Mood: [null, { tag: 3 }] } }),
+    details({ id: 8, cached_tags: null }),
+  ] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const out = await hardcoverSeriesSource(createTestDb()).detailsById!(["5", "6", "7", "8", "not-a-number"]);
+  expect(out.get("5")).toEqual({ bookId: "5", description: "D", headline: "H", pages: 300, tags: ["Fantasy", "War", "dark"], rating: 4.13, ratingsCount: 20 });
+  expect(out.get("6")).toEqual({ bookId: "6", ...blank });
+  expect(out.get("7")).toEqual({ bookId: "7", ...blank });
+  expect(out.get("8")!.tags).toEqual([]);
+  expect(body(fetchMock.mock.calls[0]).variables).toEqual({ ids: [5, 6, 7, 8] });
+}, 15_000);
+
+test("detailsByIsbn maps both ISBN lengths back, prefers the entry with a plot, and asks for 50 at a time", async () => {
+  const fetchMock = vi.fn().mockImplementation(async () => ok({ editions: [
+    { isbn_13: "9781984880970", isbn_10: null, book: details({ id: 1, description: null }) },
+    { isbn_13: "9781984880970", isbn_10: null, book: details({ id: 2 }) },
+    { isbn_13: "9780765334220", isbn_10: "0765334224", book: details({ id: 3 }) },
+    { isbn_13: "9780000000001", isbn_10: null, book: null },
+  ] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const src = hardcoverSeriesSource(createTestDb());
+  const out = await src.detailsByIsbn!(["9781984880970", "0765334224", "9780000000001"]);
+  expect([...out].map(([k, v]) => [k, v.bookId]).sort()).toEqual([["0765334224", "3"], ["9781984880970", "2"]]);
+  await src.detailsByIsbn!(Array.from({ length: 51 }, (_, i) => String(9780000000100 + i)));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await src.detailsByIsbn!([]);
+  expect(await src.detailsById!([])).toEqual(new Map());
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+}, 15_000);
+
 test("a GraphQL error body throws instead of returning partial data", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: [{ message: "field not found" }] }))));
   await expect(hardcoverSeriesSource(createTestDb()).listMembers("99")).rejects.toThrow("field not found");

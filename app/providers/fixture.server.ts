@@ -1,6 +1,6 @@
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
-import type { CacheOpts, IsbnMembership, ListOpts, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
+import type { CacheOpts, IsbnMembership, ListOpts, SourceDetails, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -220,6 +220,16 @@ const suggestFound = new Map<string, IsbnMembership>([
   ["9780000000402", { bookId: "HC-SG-3", series: [] }],
 ]);
 
+// Reserved for e2e/book-details.spec.ts: the one book the fixture source has a plot for.
+const PLOT_ISBN = "9780000000417";
+const plotBook: WorkCandidate = {
+  provider: "fixture", externalId: "F-PL1", title: "Plot Keeper", authors: ["Plot Testauthor"], isbns: [PLOT_ISBN],
+};
+const plotDetails: SourceDetails = {
+  bookId: "HC-PL-1", headline: "Every book has one.", pages: 212, tags: ["Mystery", "Fiction"], rating: 4.24, ratingsCount: 31,
+  description: "<p>A librarian finds that the plots of the books in her care are going missing, one by one.</p>",
+};
+
 const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries], [BULK_SERIES_ID, bulkEntries]]);
 const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch, flagMatch, bulkMatch];
 
@@ -258,6 +268,7 @@ export function fixtureProvider(): MetadataProvider {
       const maintHit = maintBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (maintHit) return [maintHit];
       if (author === "Maint Testauthor") return maintBooks;
+      if (title?.toLowerCase() === plotBook.title.toLowerCase()) return [plotBook];
       const suggestHit = suggestBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (suggestHit) return [suggestHit];
       if (author === SUGGEST_AUTHOR) return suggestBooks;
@@ -311,6 +322,8 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(BULK_ISBN)) found.set(BULK_ISBN, { bookId: "HC-BLK-3", series: [bulkMatch] });
       return found;
     },
+    async detailsById() { return new Map(); },
+    async detailsByIsbn(isbns) { return new Map(isbns.includes(PLOT_ISBN) ? [[PLOT_ISBN, plotDetails]] : []); },
     async seriesByIsbn(isbns) {
       return new Map([...suggestFound].filter(([isbn]) => isbns.includes(isbn)));
     },

@@ -56,18 +56,22 @@ Earmark is a single-user app: one password, one library.
 
    ```bash
    npm install
-   npm run dev
+   npm run app
    ```
 
-The app serves on `http://localhost:3000`, both ways. `npm run dev` also listens on your local network, so a phone on the same Wi-Fi can open the "Network" address it prints. On Wi-Fi you don't trust, use `npm run dev:local`, which serves only this machine. If port 3000 is already taken (often an old dev server still running), `npm run dev` stops with an error rather than moving to another port.
+   It builds the app, then serves it. After updating the code, stop it and run it again.
+
+The app serves on `http://localhost:3000`, both ways. `npm run app` also listens on your local network, so a phone on the same Wi-Fi can open the second address it prints. On Wi-Fi you don't trust, use `HOST=localhost npm run app`, which serves only this machine. If port 3000 is already taken (often an old server still running), it stops with an error rather than moving to another port.
 Log in with the password you hashed in step 2.
+
+To work on the code, use `npm run dev` instead (`npm run dev:local` for this machine only). It picks up edits as you make them, but it reloads the page whenever a browser loses its connection to it. A phone can lose it by opening the camera, which discards the photo you were about to scan.
 
 ### Try it with demo data
 
 ```bash
 npx playwright install chromium          # once; the seed script draws the covers with it
 DATABASE_PATH=data/demo.db npx tsx scripts/seed-demo.ts
-DATABASE_PATH=data/demo.db npm run dev
+DATABASE_PATH=data/demo.db npm run app
 ```
 
 The seed script replaces a file named `demo.db`.

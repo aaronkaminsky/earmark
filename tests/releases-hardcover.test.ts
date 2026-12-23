@@ -383,3 +383,39 @@ test("a release check run logs an error from the Unpublished check and still fin
     spy.mockRestore();
   }
 });
+
+/** A date about a month ahead of the real clock, never January 1 (a placeholder). */
+function soonDate(): string {
+  const d = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  return d.endsWith("-01-01") ? new Date(Date.now() + 31 * 86_400_000).toISOString().slice(0, 10) : d;
+}
+
+test("adding a release dated ahead as want to read keeps its date and marks it Unpublished; as read it does not", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }]);
+  const releaseDate = soonDate();
+  const dueYear = Number(releaseDate.slice(0, 4));
+  const { s } = source(
+    [member(1, "Canon One"), { ...member(2, "Canon Two", dueYear), releaseDate }, { ...member(3, "Canon Three", dueYear), releaseDate }],
+    { "9780000000011": "HB1" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  const rel = (title: string) => db.select().from(release).where(eq(release.title, title)).get()!.id;
+  const wanted = addReleaseToLibrary(db, rel("Canon Two"), { status: "want_to_read", linkSeries: true });
+  const read = addReleaseToLibrary(db, rel("Canon Three"), { status: "read", linkSeries: true });
+  const get = (id: number) => db.select().from(work).where(eq(work.id, id)).get()!;
+  expect(get(wanted)).toMatchObject({ releaseDate, unpublished: true });
+  expect(get(read)).toMatchObject({ releaseDate: null, unpublished: false });
+});
+
+test("a routine check copies a date still to come onto a want-to-read book it owns, not onto a read one", async () => {
+  const db = createTestDb();
+  seed(db, [{ title: "Canon One", isbn: "9780000000011", pos: 1 }, { title: "Canon Two", isbn: "9780000000028", pos: 2 }]);
+  const get = (title: string) => db.select().from(work).where(eq(work.title, title)).get()!;
+  upsertLibraryEntry(db, get("Canon Two").id, { status: "want_to_read" });
+  const releaseDate = soonDate();
+  const { s } = source([{ ...member(1, "Canon One"), releaseDate }, { ...member(2, "Canon Two"), releaseDate }],
+    { "9780000000011": "HB1", "9780000000028": "HB2" });
+  await runReleaseCheck(db, [authorSearch([])], { seriesSource: s });
+  expect(get("Canon Two")).toMatchObject({ releaseDate, unpublished: true });
+  expect(get("Canon One")).toMatchObject({ releaseDate: null, unpublished: false });
+});

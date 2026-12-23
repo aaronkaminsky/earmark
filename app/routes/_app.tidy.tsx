@@ -17,6 +17,7 @@ import { handleReleaseAction } from "../lib/release-actions.server";
 import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
+import { formatReleaseDate } from "../lib/release-date";
 import { waitingScans } from "../lib/scan.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
@@ -244,7 +245,9 @@ export default function Tidy() {
                 {gaps.waiting.map((g) => (
                   <li key={g.workId} className="flex flex-wrap items-center gap-2 py-2">
                     <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
-                    {g.year != null ? <span className="text-gray-500 dark:text-gray-400">expected {g.year}</span> : null}
+                    {g.releaseDate || g.year != null ? (
+                      <span className="text-gray-500 dark:text-gray-400">expected {g.releaseDate ? formatReleaseDate(g.releaseDate) : g.year}</span>
+                    ) : null}
                   </li>
                 ))}
               </ul>

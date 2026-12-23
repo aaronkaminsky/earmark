@@ -190,3 +190,29 @@ test("a pasted cover link shows, and Remove my cover brings back the found cover
     }
   }
 });
+
+test("ticking Unpublished reveals the release date, which shows once saved", async ({ page }) => {
+  await openDuneMessiah(page);
+  await copy(page).getByLabel("Edit Details").click();
+  const year = copy(page).getByLabel("First published");
+  const before = await year.inputValue();
+  const date = copy(page).getByLabel("Release date");
+  await expect(date).toBeHidden();
+  await copy(page).getByLabel("Unpublished").check();
+  await expect(date).toBeVisible();
+  const next = new Date().getFullYear() + 1;
+  await date.fill(`${next}-05-04`);
+  const save = copy(page).locator("form", { has: page.locator('input[value="edit_work"]') }).getByRole("button", { name: /^Save/ });
+  try {
+    await Promise.all([saveOf(page, "intent=edit_work"), save.click()]);
+    await expect(copy(page).getByText(`Unpublished · expected May 4, ${next}`).first()).toBeVisible();
+  } finally {
+    // Later specs share this database.
+    await page.reload();
+    await copy(page).getByLabel("Edit Details").click();
+    await date.fill("");
+    await copy(page).getByLabel("Unpublished").uncheck();
+    await year.fill(before);
+    await Promise.all([saveOf(page, "intent=edit_work"), save.click()]);
+  }
+});

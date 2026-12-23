@@ -169,6 +169,13 @@
       "when": 1797965360699,
       "tag": "0023_collection_answer",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798051760699,
+      "tag": "0024_release_date",
+      "breakpoints": true
     }
   ]
 }

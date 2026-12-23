@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, work } from "../app/db/schema";
-import { checkUnpublished, isUnpublished, unpublishedOnSave } from "../app/lib/unpublished.server";
+import { externalId, libraryEntry, work } from "../app/db/schema";
+import { checkUnpublished, isUnpublished, noteFutureRelease, unpublishedOnSave } from "../app/lib/unpublished.server";
 import type { SeriesSource } from "../app/providers/types";
 
 const now = new Date("2026-12-17T12:00:00Z");
@@ -146,4 +146,97 @@ test("flagging a future-year book clears an old Newly published notice", async (
     .returning().all();
   await checkUnpublished(db, stub({}), now);
   expect(state(db, w.id)).toEqual({ year: 2027, unpublished: true, noticed: false });
+});
+
+const dated = (db: Db, id: number, releaseDate: string) => db.update(work).set({ releaseDate }).where(eq(work.id, id)).run();
+const row = (db: Db, id: number) => db.select().from(work).where(eq(work.id, id)).get()!;
+
+test("a future Hardcover date is stored", async () => {
+  const db = createTestDb();
+  const id = book(db, { hardcover: "1" });
+  await checkUnpublished(db, stub({ "1": { releaseDate: "2027-03-02", releaseYear: 2027 } }), now);
+  expect(row(db, id)).toMatchObject({ releaseDate: "2027-03-02", unpublished: true });
+});
+
+test("Hardcover's January 1 does not publish the book or become its date", async () => {
+  const db = createTestDb();
+  const id = book(db, { hardcover: "1", year: 2026 });
+  await checkUnpublished(db, stub({ "1": { releaseDate: "2026-01-01", releaseYear: 2026 } }), now);
+  expect(row(db, id)).toMatchObject({ releaseDate: null, unpublished: true, firstPublicationYear: 2026 });
+});
+
+test("a stored date publishes an unlinked book on the day, not before", async () => {
+  const db = createTestDb();
+  const today = book(db);
+  const tomorrow = book(db);
+  dated(db, today, "2026-12-17");
+  dated(db, tomorrow, "2026-12-18");
+  await checkUnpublished(db, stub({}), now);
+  expect(state(db, today)).toEqual({ year: 2026, unpublished: false, noticed: true });
+  expect(row(db, today).releaseDate).toBe("2026-12-17");
+  expect(row(db, tomorrow).unpublished).toBe(true);
+});
+
+test("a Hardcover year alone does not override a stored date", async () => {
+  const db = createTestDb();
+  const id = book(db, { hardcover: "1", year: 2027 });
+  dated(db, id, "2027-06-01");
+  await checkUnpublished(db, stub({ "1": { releaseDate: null, releaseYear: 2028 } }), now);
+  expect(row(db, id)).toMatchObject({ releaseDate: "2027-06-01", firstPublicationYear: 2027, unpublished: true });
+});
+
+test("a full Hardcover date replaces a stored one that has passed", async () => {
+  const db = createTestDb();
+  const id = book(db, { hardcover: "1", year: 2026 });
+  dated(db, id, "2026-12-10");
+  await checkUnpublished(db, stub({ "1": { releaseDate: "2027-02-02", releaseYear: 2027 } }), now);
+  expect(row(db, id)).toMatchObject({ releaseDate: "2027-02-02", firstPublicationYear: 2027, unpublished: true });
+});
+
+test("flagging a future-year book clears an old release alert", async () => {
+  const db = createTestDb();
+  const id = book(db, { year: 2027, unpublished: false });
+  db.update(work).set({ releaseAlertedAt: "2026-01-02T00:00:00Z" }).where(eq(work.id, id)).run();
+  await checkUnpublished(db, stub({}), now);
+  expect(row(db, id)).toMatchObject({ unpublished: true, releaseAlertedAt: null });
+});
+
+function shelved(db: Db, status: "want_to_read" | "read"): number {
+  const id = book(db, { year: 2026, unpublished: false });
+  db.insert(libraryEntry).values({ workId: id, status }).run();
+  db.update(work).set({ publishedNoticeAt: "2026-01-02T00:00:00Z", releaseAlertedAt: "2026-01-02T00:00:00Z" }).where(eq(work.id, id)).run();
+  return id;
+}
+
+test("a future release date marks a want-to-read book Unpublished, even one due this year", () => {
+  const db = createTestDb();
+  const id = shelved(db, "want_to_read");
+  expect(noteFutureRelease(db, id, "2026-12-29", now)).toBe(true);
+  expect(row(db, id)).toMatchObject({
+    releaseDate: "2026-12-29", firstPublicationYear: 2026, unpublished: true, publishedNoticeAt: null, releaseAlertedAt: null,
+  });
+});
+
+test("a read book, a past date and a January 1 placeholder are left alone", () => {
+  const db = createTestDb();
+  const read = shelved(db, "read");
+  const wanted = shelved(db, "want_to_read");
+  const before = [row(db, read), row(db, wanted)];
+  expect(noteFutureRelease(db, read, "2026-12-29", now)).toBe(false);
+  expect(noteFutureRelease(db, wanted, "2026-12-01", now)).toBe(false);
+  expect(noteFutureRelease(db, wanted, "2027-01-01", now)).toBe(false);
+  expect([row(db, read), row(db, wanted)]).toEqual(before);
+});
+
+test("a future date does not take back a book published in an earlier year, but still moves one that is waiting", () => {
+  const db = createTestDb();
+  const reissued = shelved(db, "want_to_read");
+  const waiting = shelved(db, "want_to_read");
+  db.update(work).set({ firstPublicationYear: 2019 }).where(eq(work.id, reissued)).run();
+  db.update(work).set({ firstPublicationYear: 2025, unpublished: true }).where(eq(work.id, waiting)).run();
+  const before = row(db, reissued);
+  expect(noteFutureRelease(db, reissued, "2027-03-02", now)).toBe(false);
+  expect(row(db, reissued)).toEqual(before);
+  expect(noteFutureRelease(db, waiting, "2027-03-02", now)).toBe(true);
+  expect(row(db, waiting)).toMatchObject({ releaseDate: "2027-03-02", firstPublicationYear: 2027 });
 });

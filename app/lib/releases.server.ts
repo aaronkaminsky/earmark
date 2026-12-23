@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { creator, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
-import { checkUnpublished } from "./unpublished.server";
+import { creator, externalId, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
@@ -39,7 +39,7 @@ const excerptRe = /\b(sneak peek|excerpt|preview)\b/i;
  * no resolved language still surfaces. Kept as one fragment so the dashboard count and
  * the dashboard list cannot drift apart.
  */
-const ENGLISH_OR_UNKNOWN = `(r.language IS NULL OR r.language = 'en')`;
+export const ENGLISH_OR_UNKNOWN = `(r.language IS NULL OR r.language = 'en')`;
 
 function seriesWorkTitles(db: Db, seriesId: number): string[] {
   return (db.$client.prepare(
@@ -130,7 +130,12 @@ async function checkViaSeriesSource(
     if (containedBooks.has(m.externalId)) continue;
     // Owned, in order: identity, title, position (unlinked works only); an existing release row
     // for this follow (including a dismissed one) is the onConflictDoNothing below.
-    if (linkedBooks.has(m.externalId)) continue;
+    if (linkedBooks.has(m.externalId)) {
+      const owned = db.select({ id: externalId.entityId }).from(externalId).where(and(
+        eq(externalId.entityType, "work"), eq(externalId.provider, "hardcover"), eq(externalId.value, m.externalId))).get();
+      if (owned) noteFutureRelease(db, owned.id, m.releaseDate);
+      continue;
+    }
     const author = m.authors[0];
     if (findWorkByMatchKey(db, matchKey(m.title, author))) continue;
     const stripped = stripParentheticals(m.title);
@@ -278,7 +283,7 @@ function followLabel(db: Db, f: { id: number; targetType: string; targetId: numb
 export async function runReleaseCheck(
   db: Db,
   providers: MetadataProvider[],
-  opts: { onlyStale?: boolean; seriesSource?: SeriesSource | null } = {},
+  opts: { onlyStale?: boolean; staleAfterMs?: number; seriesSource?: SeriesSource | null } = {},
 ): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
   const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0, degraded: 0 };
@@ -286,7 +291,7 @@ export async function runReleaseCheck(
   const done = new Set<number>();
   // Re-read after every follow, so one followed while this run is going still gets checked by
   // it -- otherwise a Check click refused because this run was busy would silently skip it.
-  const pending = () => (opts.onlyStale ? staleActiveFollows(db) : activeFollows(db)).filter((f) => !done.has(f.id));
+  const pending = () => (opts.onlyStale ? staleActiveFollows(db, opts.staleAfterMs) : activeFollows(db)).filter((f) => !done.has(f.id));
   // The heartbeat is what isReleaseCheckRunning trusts, so a long run stays "running" and a
   // crashed one stops looking active ten minutes after its last progress.
   const progress = (remaining: number) => db.update(jobRun).set({
@@ -390,14 +395,18 @@ function activeFollows(db: Db) {
   return db.select().from(follow).where(eq(follow.status, "active")).all();
 }
 
-function staleActiveFollows(db: Db) {
-  const cutoff = new Date(Date.now() - CHECK_INTERVAL_MS).toISOString();
+function staleActiveFollows(db: Db, staleAfterMs = CHECK_INTERVAL_MS) {
+  const cutoff = new Date(Date.now() - staleAfterMs).toISOString();
   return activeFollows(db)
     .filter((f) => !f.lastCheckedAt || f.lastCheckedAt < cutoff);
 }
 
+export function hasStaleFollows(db: Db, staleAfterMs?: number): boolean {
+  return staleActiveFollows(db, staleAfterMs).length > 0;
+}
+
 export function isReleaseCheckStale(db: Db): boolean {
-  return staleActiveFollows(db).length > 0;
+  return hasStaleFollows(db);
 }
 
 /**
@@ -415,7 +424,7 @@ function runningCheck(db: Db): { summary: string | null; started_at: string } | 
   return row ?? null;
 }
 
-function isReleaseCheckRunning(db: Db): boolean {
+export function isReleaseCheckRunning(db: Db): boolean {
   return runningCheck(db) !== null;
 }
 
@@ -481,6 +490,7 @@ export function addReleaseToLibrary(
       upsertLibraryEntry(db, workId, { status: opts.status });
       recordManualRead(db, workId, opts.status);
     }
+    noteFutureRelease(db, workId, r.publicationDate);
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(eq(release.id, releaseId)).run();
     return workId;

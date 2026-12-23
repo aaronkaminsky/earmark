@@ -661,3 +661,18 @@ test("adding from Hardcover never replaces an existing cover", async () => {
   const w = db.select().from(work).where(eq(work.id, existing)).get()!;
   expect([w.coverUrl, w.coverSource, w.hardcoverCoverUrl]).toEqual(["https://mine.jpg", "link", "https://hc/earlier.jpg"]);
 });
+
+/** A date about a month ahead of the real clock, never January 1 (a placeholder). */
+function soonDate(): string {
+  const d = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  return d.endsWith("-01-01") ? new Date(Date.now() + 31 * 86_400_000).toISOString().slice(0, 10) : d;
+}
+
+test("adding a missing series book that is still to come keeps its date and marks it Unpublished", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const releaseDate = soonDate();
+  const dated: SeriesSource = { ...source, async listMembers() { return [MEMBERS[0], { ...MEMBERS[1], releaseDate, releaseYear: Number(releaseDate.slice(0, 4)) }]; } };
+  const workId = await addSeriesMember(db, dated, id, "HB2", "want_to_read");
+  expect(db.select().from(work).where(eq(work.id, workId)).get()).toMatchObject({ releaseDate, unpublished: true });
+});

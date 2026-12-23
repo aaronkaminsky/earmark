@@ -931,3 +931,44 @@ test("reset_collection puts the answer back to unset", async () => {
   await post(id, { intent: "reset_collection" });
   expect(await collectionOf(id)).toBeNull();
 });
+
+async function workRow(workId: number) {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  return getDb().select().from(work).where(eq(work.id, workId)).get()!;
+}
+const details = { intent: "edit_work", title: "Due Book", mediaType: "book", firstPublicationYear: "" };
+const nextYear = new Date().getUTCFullYear() + 1;
+
+test("edit_work with a future release date sets the year and Unpublished, and clears old notices", async () => {
+  const workId = await freshWork();
+  const { getDb } = await import("../app/db/client.server");
+  getDb().$client.prepare("UPDATE work SET published_notice_at = 'x', release_alerted_at = 'x' WHERE id = ?").run(workId);
+  await post(workId, { ...details, releaseDate: `${nextYear}-05-04` });
+  expect(await workRow(workId)).toMatchObject({
+    releaseDate: `${nextYear}-05-04`, firstPublicationYear: nextYear, unpublished: true, publishedNoticeAt: null, releaseAlertedAt: null,
+  });
+});
+
+test("edit_work keeps a typed January 1", async () => {
+  const workId = await freshWork();
+  await post(workId, { ...details, releaseDate: `${nextYear}-01-01` });
+  expect((await workRow(workId)).releaseDate).toBe(`${nextYear}-01-01`);
+});
+
+test("edit_work refuses an impossible release date and stores nothing", async () => {
+  const workId = await freshWork();
+  const caught = await post(workId, { ...details, releaseDate: "2027-02-31" }).catch((e) => e);
+  expect(caught.status).toBe(400);
+  expect(await workRow(workId)).toMatchObject({ releaseDate: null, title: expect.stringContaining("Fresh Book") });
+});
+
+test("edit_work clears the release date when the field is emptied, and leaves it when the form has none", async () => {
+  const workId = await freshWork();
+  await post(workId, { ...details, releaseDate: `${nextYear}-05-04` });
+  await post(workId, details);
+  expect((await workRow(workId)).releaseDate).toBe(`${nextYear}-05-04`);
+  await post(workId, { ...details, releaseDate: "" });
+  expect((await workRow(workId)).releaseDate).toBeNull();
+});

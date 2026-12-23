@@ -25,6 +25,10 @@ export const work = sqliteTable("work", {
   unpublished: integer("unpublished", { mode: "boolean" }).notNull().default(false),
   /** When the app saw an Unpublished book come out; Tidy lists it as newly published until the user marks it seen. */
   publishedNoticeAt: text("published_notice_at"),
+  /** The day it comes out or came out (YYYY-MM-DD), from Hardcover or typed. Null when only a year is known. */
+  releaseDate: text("release_date"),
+  /** When the release-day notification was sent. See notify.server.ts. */
+  releaseAlertedAt: text("release_alerted_at"),
   ...timestamps,
 });
 

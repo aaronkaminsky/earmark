@@ -1,3 +1,4 @@
+import type { NtfyConfig } from "./ntfy.server";
 import { isVisionModel, type VisionModel } from "./vision-pricing";
 
 export function databasePath(): string {
@@ -65,4 +66,15 @@ export function backupRetention(): { daily: number; monthly: number } {
 
 export function hardcoverApiToken(): string | undefined {
   return process.env.HARDCOVER_API_TOKEN?.trim() || undefined;
+}
+
+/** Phone notifications, or null when no topic is set. The topic works as a password: never log it. */
+export function ntfyConfig(): NtfyConfig | null {
+  const topic = process.env.NTFY_TOPIC?.trim();
+  if (!topic) return null;
+  return {
+    server: (process.env.NTFY_SERVER?.trim() || "https://ntfy.sh").replace(/\/+$/, ""),
+    topic,
+    token: process.env.NTFY_TOKEN?.trim() || undefined,
+  };
 }

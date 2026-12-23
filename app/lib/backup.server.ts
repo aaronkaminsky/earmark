@@ -1,10 +1,9 @@
 import Database from "better-sqlite3";
-import { and, desc, eq } from "drizzle-orm";
 import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Db } from "../db/client.server";
-import { jobRun } from "../db/schema";
 import { BACKUP_STALE_HOURS, type BackupHealth } from "./backup-health";
+import { jobHealth } from "./job-health.server";
 
 export { BACKUP_STALE_HOURS };
 
@@ -177,23 +176,5 @@ export async function runNightlyBackup(opts: {
 }
 
 export function backupHealth(db: Db, now: Date = new Date()): BackupHealth {
-  const isBackup = eq(jobRun.type, "backup");
-  const [latest] = db.select().from(jobRun).where(isBackup).orderBy(desc(jobRun.startedAt)).limit(1).all();
-  const [lastOk] = db.select().from(jobRun).where(and(isBackup, eq(jobRun.status, "done")))
-    .orderBy(desc(jobRun.startedAt)).limit(1).all();
-  const lastOkAt = lastOk?.startedAt ?? null;
-  if (latest?.status === "failed") {
-    let error = latest.summary ?? "unknown error";
-    try {
-      const parsed = JSON.parse(error) as { error?: unknown };
-      if (typeof parsed.error === "string") error = parsed.error;
-    } catch {
-      // Not JSON: show the stored text as it is.
-    }
-    return { kind: "failed", at: latest.startedAt, error, lastOkAt };
-  }
-  if (!lastOkAt || now.getTime() - new Date(lastOkAt).getTime() > BACKUP_STALE_HOURS * 3_600_000) {
-    return { kind: "stale", lastOkAt };
-  }
-  return { kind: "ok", lastOkAt };
+  return jobHealth(db, "backup", BACKUP_STALE_HOURS, now);
 }

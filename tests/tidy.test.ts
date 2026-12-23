@@ -358,3 +358,9 @@ test("tidyCount rises by one per scan waiting for review, and ignores a fully ad
   scan(["resolved", "needs_review", "unresolved"]);
   expect(tidyCount(db)).toBe(baseline + 1);
 });
+
+test("a book waiting to be published carries its release date", () => {
+  const db = createTestDb();
+  db.insert(work).values({ title: "Due", unpublished: true, firstPublicationYear: 2099, releaseDate: "2099-05-04" }).run();
+  expect(listDataGaps(db).waiting).toEqual([expect.objectContaining({ title: "Due", year: 2099, releaseDate: "2099-05-04" })]);
+});

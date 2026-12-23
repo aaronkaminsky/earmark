@@ -122,7 +122,8 @@ which are not flagged today.
 
 - A Hardcover date of January 1 is a placeholder: use the year, never store the date. A January 1 the
   user types is kept.
-- A full Hardcover date replaces the stored one; otherwise the stored date stays *(my call)*.
+- A full Hardcover date replaces the stored one. With no full date, a Hardcover year later than the stored
+  date's year drops it, typed or not, and the year is used; otherwise the stored date stays (user, after merge).
 - `checkUnpublished` publishes a book when its effective date arrives. With only a year it still waits
   until that year is over; that never sends an alert.
 - When two works merge and the kept one is Unpublished with no date, it takes the other's.

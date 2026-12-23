@@ -8,6 +8,7 @@ import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { RenameNotice, type RenameProblem } from "../components/RenameNotice";
 import { Select } from "../components/Select";
+import { SeriesSuggestions } from "../components/SeriesSuggestions";
 import { getDb } from "../db/client.server";
 import { creator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
@@ -17,7 +18,28 @@ import { isLibraryStatus } from "../lib/library-status";
 import {
   addReleaseToLibrary, checkCreatorNow, creatorCandidates, dismissReleases, releaseIdsForCreator,
 } from "../lib/releases.server";
-import { getProviders } from "../providers/index.server";
+import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
+import { linkSuggestedSeries, suggestSeries, worksWithoutSeries } from "../lib/series-suggestions.server";
+import type { SeriesSuggestion } from "../lib/series-suggestions";
+import { getProviders, getSeriesSource } from "../providers/index.server";
+
+/** What the "Not in a series" box shows; null without a series source. Looks up only when the URL asks. */
+async function loadSuggestions(db: ReturnType<typeof getDb>, creatorId: number, asked: boolean) {
+  const source = getSeriesSource(db);
+  if (!source?.seriesByIsbn) return null;
+  const unplaced = worksWithoutSeries(db, creatorId).length;
+  let rows: SeriesSuggestion[] = [];
+  let error: string | null = null;
+  if (asked) {
+    try {
+      rows = await suggestSeries(db, source, creatorId);
+    } catch (e) {
+      console.error("series suggestions failed:", e);
+      error = hardcoverErrorMessage(e);
+    }
+  }
+  return { unplaced, asked, error, rows };
+}
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -37,6 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     creator: detail, mergeCandidates: creatorsOtherThan(db, id, mergeQ), mergeQ,
     follow: getCreatorFollow(db, id),
     candidates, backlistQ,
+    suggest: await loadSuggestions(db, id, url.searchParams.get("suggest") === "1"),
   };
 }
 
@@ -103,6 +126,20 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(`/creators/${id}`);
   }
 
+  if (intent === "link_suggested") {
+    const source = getSeriesSource(db);
+    if (!source) throw new Response("no series source", { status: 400 });
+    const picks = new Map(form.getAll("workId").map((w) => [Number(w), String(form.get(`series-${w}`))]));
+    try {
+      await linkSuggestedSeries(db, source, id, picks);
+    } catch (e) {
+      if (e instanceof Error && e.message === "series was not offered") throw new Response(e.message, { status: 400 });
+      console.error("linking suggested series failed:", e);
+      return data({ suggestError: hardcoverErrorMessage(e) }, { status: 502 });
+    }
+    return redirect(`/creators/${id}?suggest=1`);
+  }
+
   if (intent === "dismiss_candidates" || intent === "add_backlist" || intent === "add_selected") {
     const ids = form.getAll("releaseId").map((v) => Number(v));
     if (!ids.length) return redirect(`/creators/${id}`);
@@ -126,22 +163,24 @@ export async function action({ request, params }: Route.ActionArgs) {
           addReleaseToLibrary(db, releaseId, { status: "want_to_read", linkSeries: false, preserveExistingStatus: true });
         }
       });
-      return redirect(`/creators/${id}`);
+      return redirect(`/creators/${id}?suggest=1`);
     }
     const status = String(form.get("status"));
     if (!isLibraryStatus(status)) throw new Response("bad status", { status: 400 });
     for (const releaseId of ids) {
       addReleaseToLibrary(db, releaseId, { status, linkSeries: false });
     }
-    return redirect(`/creators/${id}`);
+    return redirect(`/creators/${id}?suggest=1`);
   }
 
   throw new Response("bad intent", { status: 400 });
 }
 
 export default function CreatorPage() {
-  const { creator, mergeCandidates, mergeQ, follow, candidates, backlistQ } = useLoaderData<typeof loader>();
-  const rename = useActionData<typeof action>()?.rename;
+  const { creator, mergeCandidates, mergeQ, follow, candidates, backlistQ, suggest } = useLoaderData<typeof loader>();
+  const result = useActionData<typeof action>();
+  const rename = result && "rename" in result ? result.rename : undefined;
+  const suggestError = result && "suggestError" in result ? result.suggestError : null;
   return (
     <div>
       <PageHeader title={creator.name} />
@@ -197,6 +236,8 @@ export default function CreatorPage() {
           </RenameNotice>
         ) : null}
       </div>
+
+      {suggest ? <SeriesSuggestions key={`suggest-${creator.id}`} {...suggest} error={suggestError ?? suggest.error} /> : null}
 
       <Backlist key={creator.id} candidates={candidates} backlistQ={backlistQ} creatorName={creator.name} />
 

@@ -37,6 +37,9 @@ export interface SeriesMatch { externalId: string; name: string; slug: string }
 /** What a series source knows about one ISBN: the book it belongs to and that book's series. */
 export interface IsbnBook { bookId: string; series: SeriesMatch[] }
 
+/** One ISBN's book and every series it is in, with its number in each. */
+export interface IsbnMembership { bookId: string; series: (SeriesMatch & { position: number | null })[] }
+
 export type CacheOpts = { cacheOnly?: boolean };
 export type ListOpts = CacheOpts & { mode?: TrackMode; shown?: ReadonlySet<string> };
 
@@ -45,6 +48,9 @@ export interface SeriesSource {
   name: string;
   /** Keyed by the ISBN passed in; ISBNs the source does not know (or, with cacheOnly, has not cached) are absent. */
   booksByIsbn(isbns: string[], opts?: CacheOpts): Promise<Map<string, IsbnBook>>;
+  /** Like booksByIsbn, but asks about many ISBNs at once and says where the book sits in each series.
+   *  Optional, like listGrouping. */
+  seriesByIsbn?(isbns: string[]): Promise<Map<string, IsbnMembership>>;
   /** The visible members of the series' grouping (every group, nothing hidden) — see groupSeries.
    *  null: the series does not exist. undefined: only with cacheOnly, when the list is not cached. */
   listMembers(seriesId: string, opts?: ListOpts): Promise<SeriesMember[] | null | undefined>;

@@ -55,6 +55,37 @@ test("findSeries by slug and by id; unknown is null", async () => {
   expect(await src.findSeries({ slug: "nope" })).toBeNull();
 }, 15_000);
 
+test("seriesByIsbn asks about many ISBNs at once and keeps each book's number", async () => {
+  const s = (id: number, name: string, position: number | null) => ({ position, series: { id, name, slug: name.toLowerCase() } });
+  const fetchMock = vi.fn().mockResolvedValue(ok({ editions: [
+    { isbn_13: "9781984880970", isbn_10: null, book: { id: 5, book_series: [] } },
+    { isbn_13: "9781984880970", isbn_10: "1984880977", book: { id: 6, book_series: [s(1, "S", 2), s(2, "T", null), { position: 1, series: null }] } },
+    { isbn_13: "9780765334220", isbn_10: "0765334224", book: { id: 7, book_series: null } },
+    { isbn_13: "9780000000001", isbn_10: null, book: null },
+  ] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const out = await hardcoverSeriesSource(createTestDb()).seriesByIsbn!(["9781984880970", "0765334224", "9780000000001"]);
+  // Two entries for one ISBN: the one that knows a series wins.
+  expect([...out]).toEqual([
+    ["9781984880970", { bookId: "6", series: [
+      { externalId: "1", name: "S", slug: "s", position: 2 }, { externalId: "2", name: "T", slug: "t", position: null }] }],
+    ["0765334224", { bookId: "7", series: [] }],
+  ]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(body(fetchMock.mock.calls[0]).variables).toEqual({ w: { _or: [
+    { isbn_13: { _in: ["9780000000001", "9781984880970"] } }, { isbn_10: { _in: ["0765334224"] } }] } });
+}, 15_000);
+
+test("seriesByIsbn sends nothing for no ISBNs and splits a long list", async () => {
+  const fetchMock = vi.fn().mockImplementation(async () => ok({ editions: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const src = hardcoverSeriesSource(createTestDb());
+  await src.seriesByIsbn!([]);
+  expect(fetchMock).not.toHaveBeenCalled();
+  await src.seriesByIsbn!(Array.from({ length: 51 }, (_, i) => String(9780000000000 + i)));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+}, 15_000);
+
 test("a GraphQL error body throws instead of returning partial data", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ errors: [{ message: "field not found" }] }))));
   await expect(hardcoverSeriesSource(createTestDb()).listMembers("99")).rejects.toThrow("field not found");

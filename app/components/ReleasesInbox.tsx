@@ -3,9 +3,12 @@ import { useEffect, useState } from "react";
 import { Form, Link, useSubmit } from "react-router";
 import { isNonEnglish } from "../lib/language";
 import type { InboxGroup } from "../lib/releases.server";
+import { useRefreshWhile } from "../lib/use-refresh-while";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
+import { LookUpLink } from "./LookUpLink";
+import { RowPlot } from "./RowPlot";
 import { Select } from "./Select";
 
 const OPEN_KEY = "releases:open-groups";
@@ -33,8 +36,8 @@ function writeOpen(ids: number[]) {
   }
 }
 
-function GroupBlock({ group, open, onOpenChange }: {
-  group: InboxGroup; open: boolean; onOpenChange: (open: boolean) => void;
+function GroupBlock({ group, looking, open, onOpenChange }: {
+  group: InboxGroup; looking: boolean; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const submit = useSubmit();
   const ids = group.rows.map((r) => r.id);
@@ -98,31 +101,29 @@ function GroupBlock({ group, open, onOpenChange }: {
               key={r.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
             >
-              <label className="flex flex-1 items-center gap-2">
-                <input
-                  type="checkbox" name="releaseId" value={r.id} form={bulkId}
-                  className="h-4 w-4 accent-orange-600"
-                  checked={selected.has(r.id)}
-                  onChange={() => toggle(r.id)}
-                  aria-label={`Select ${r.title}`}
-                />
-                <span>
-                  <strong className="font-medium">{r.title}</strong>
-                  {r.publicationDate ? ` (${r.publicationDate})` : ""}
-                  {r.author ? ` · ${r.author}` : ""}
-                  {" · "}{r.provider}
-                  {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
-                  {" "}
-                  <a
-                    href={`https://www.google.com/search?q=${encodeURIComponent(`${r.title} ${r.author ?? ""}`.trim())}`}
-                    target="_blank" rel="noreferrer"
-                    className="text-xs text-gray-600 underline hover:text-orange-700 dark:text-gray-300 dark:hover:text-orange-400"
-                    aria-label={`Look up ${r.title} on the web (opens in a new tab)`}
-                  >
-                    Look up ↗
-                  </a>
-                </span>
-              </label>
+              <div className="min-w-0 flex-1 basis-72">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox" name="releaseId" value={r.id} form={bulkId}
+                    className="h-4 w-4 accent-orange-600"
+                    checked={selected.has(r.id)}
+                    onChange={() => toggle(r.id)}
+                    aria-label={`Select ${r.title}`}
+                  />
+                  <span>
+                    <strong className="font-medium">{r.title}</strong>
+                    {r.publicationDate ? ` (${r.publicationDate})` : ""}
+                    {r.author ? ` · ${r.author}` : ""}
+                    {" · "}{r.provider}
+                    {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
+                    {" "}
+                    <LookUpLink title={r.title} author={r.author} />
+                  </span>
+                </label>
+                <div className="pl-6">
+                  <RowPlot title={r.title} plot={r.plot} plotTags={r.plotTags} plotChecked={r.plotChecked} looking={looking} />
+                </div>
+              </div>
 
               <Form
                 method="post"
@@ -161,7 +162,9 @@ function GroupBlock({ group, open, onOpenChange }: {
   );
 }
 
-export function ReleasesInbox({ groups }: { groups: InboxGroup[] }) {
+/** `looking` means plots are being looked up, so the page checks back while a row still waits for one. */
+export function ReleasesInbox({ groups, looking }: { groups: InboxGroup[]; looking: boolean }) {
+  useRefreshWhile(looking && groups.some((g) => g.rows.some((r) => !r.plotChecked)));
   const groupIds = groups.map((g) => g.followId);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => (hydrated ? readOpen() : new Set()));
   const [scripted, setScripted] = useState(hydrated);
@@ -207,7 +210,7 @@ export function ReleasesInbox({ groups }: { groups: InboxGroup[] }) {
       ) : null}
       {groups.map((g) => (
         <GroupBlock
-          key={g.followId} group={g}
+          key={g.followId} group={g} looking={looking}
           open={open.has(g.followId)} onOpenChange={(isOpen) => setGroupOpen(g.followId, isOpen)}
         />
       ))}

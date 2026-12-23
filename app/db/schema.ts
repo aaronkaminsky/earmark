@@ -16,7 +16,7 @@ export const work = sqliteTable("work", {
   /** The plot, as plain text. See book-details.server.ts for how this and the fields below are filled. */
   description: text("description"),
   /** Where the plot came from. A user's own is never overwritten. */
-  descriptionSource: text("description_source", { enum: ["user", "hardcover", "openlibrary"] }),
+  descriptionSource: text("description_source", { enum: ["user", "hardcover", "openlibrary", "googlebooks"] }),
   /** A JSON array of up to six tags. */
   subjects: text("subjects").notNull().default("[]"),
   headline: text("headline"),
@@ -223,6 +223,11 @@ export const release = sqliteTable("release", {
   language: text("language"),
   state: text("state", { enum: ["new", "seen", "added", "dismissed"] }).notNull().default("new"),
   rawData: text("raw_data"),
+  /** The plot as plain text, where it came from, up to six tags as JSON, and when the sources last answered. See release-plots.server.ts. */
+  plot: text("plot"),
+  plotSource: text("plot_source", { enum: ["hardcover", "openlibrary", "googlebooks"] }),
+  plotTags: text("plot_tags").notNull().default("[]"),
+  plotCheckedAt: text("plot_checked_at"),
   ...timestamps,
 }, (t) => [uniqueIndex("release_match").on(t.followId, t.matchKey)]);
 

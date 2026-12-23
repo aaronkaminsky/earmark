@@ -171,6 +171,8 @@ npm run fill-details -- --dry-run   # looks everything up, reports, changes no b
 npm run fill-details
 ```
 
+Books waiting on Releases and on a creator's backlist get a plot too, looked up when you open the page.
+
 ## Backups
 
 The library is one SQLite file running in WAL mode, so recent writes can sit in a sibling

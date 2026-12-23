@@ -6,13 +6,16 @@ import { ReleasesInbox } from "../components/ReleasesInbox";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
+import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
+  maybeStartReleasePlots(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
   const showAll = new URL(request.url).searchParams.get("lang") === "all";
-  return { ...inboxGroups(db, { showAll }), showAll, checkState: releaseCheckState(db) };
+  return { ...inboxGroups(db, { showAll }), showAll, checkState: releaseCheckState(db), looking: isReleasePlotsRunning() };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -27,7 +30,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Releases() {
-  const { groups, hiddenCount, showAll, checkState } = useLoaderData<typeof loader>();
+  const { groups, hiddenCount, showAll, checkState, looking } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
@@ -49,7 +52,7 @@ export default function Releases() {
           )}
         </p>
       ) : null}
-      <ReleasesInbox groups={groups} />
+      <ReleasesInbox groups={groups} looking={looking} />
     </div>
   );
 }

@@ -1,16 +1,23 @@
 import { useState } from "react";
 import { Form } from "react-router";
 import { otherAuthors, splitBacklist, type BacklistRow } from "../lib/backlist";
+import { cn } from "../lib/cn";
 import { LIBRARY_STATUSES } from "../lib/library-status";
+import { useRefreshWhile } from "../lib/use-refresh-while";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Input } from "./Input";
+import { LookUpLink } from "./LookUpLink";
+import { RowPlot } from "./RowPlot";
 import { Select } from "./Select";
 
 const BULK_ID = "backlist-bulk";
 
 /** A creator's books that aren't in the library yet, to add or dismiss one at a time or together. */
-export function Backlist({ candidates, backlistQ, creatorName }: { candidates: BacklistRow[]; backlistQ: string; creatorName: string }) {
+export function Backlist({ candidates, backlistQ, creatorName, looking }: {
+  candidates: BacklistRow[]; backlistQ: string; creatorName: string; looking: boolean;
+}) {
+  useRefreshWhile(looking && candidates.some((c) => !c.plotChecked));
   // Only rows on screen count: one added, dismissed or filtered away drops out of the selection.
   const ids = candidates.map((c) => c.id);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
@@ -44,16 +51,18 @@ export function Backlist({ candidates, backlistQ, creatorName }: { candidates: B
               <li key={r.id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
                 <input
                   type="checkbox" name="releaseId" value={r.id} form={BULK_ID} aria-label={`Select ${r.title}`}
-                  className="h-4 w-4 accent-orange-600"
+                  className={cn("h-4 w-4 accent-orange-600", r.plot && "mt-0.5 self-start")}
                   checked={selected.has(r.id)} onChange={(e) => setMany([r], e.target.checked)}
                 />
-                <span className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-60">
                   {r.title}
                   {r.publicationDate ? <span className="ml-2 text-gray-500 dark:text-gray-400">{r.publicationDate}</span> : null}
+                  {" "}<LookUpLink title={r.title} author={creatorName} />
                   {others ? (
                     <span className="block text-xs text-gray-500 dark:text-gray-400" title={r.authors.join(", ")}>{others}</span>
                   ) : null}
-                </span>
+                  <RowPlot title={r.title} plot={r.plot} plotTags={r.plotTags} plotChecked={r.plotChecked} looking={looking} />
+                </div>
                 <Form method="post" className="flex items-center gap-1">
                   <input type="hidden" name="intent" value="add_backlist" />
                   <input type="hidden" name="releaseId" value={r.id} />

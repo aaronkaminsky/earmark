@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "react-router build",
+    "app": "npm run build && PORT=${PORT:-3000} node --env-file-if-exists=.env node_modules/.bin/react-router-serve ./build/server/index.js",
     "dev": "node --env-file-if-exists=.env node_modules/.bin/react-router dev",
     "dev:local": "npm run dev -- --host localhost",
     "start": "react-router-serve ./build/server/index.js",

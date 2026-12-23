@@ -365,3 +365,12 @@ test("a book set to a collection is one without Hardcover's flag", () => {
   const yes = plain({ collection: true });
   expect(contentsWork(rowOf(compare([yes], {}, [], withPlainBook()), "K"))?.workId).toBe(yes.workId);
 });
+
+test("a book set to not a collection loses Hardcover's 'collection' tag and keeps its other tags", () => {
+  const g = grouping();
+  g.groups[1].members.push(gm("K", "stories", 3.0, { tags: ["collection", "in the anthology X"], compilation: true }));
+  const tags = (collection: boolean | null) => tagsOf(rowOf(compare([plain({ collection })], {}, [], g), "K"));
+  expect(tags(false)).toEqual(["in the anthology X"]);
+  expect(tags(null)).toEqual(["collection", "in the anthology X"]);
+  expect(tags(true)).toEqual(["collection", "in the anthology X"]);
+});

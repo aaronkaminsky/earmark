@@ -20,12 +20,14 @@ const withTags = (row: CompareRow, titles: string[]): CompareRow => {
 };
 export const isCollection = (work: LibraryWork, member: GroupedMember): boolean =>
   work.collection ?? (member.compilation || member.anthology);
+/** The user's answer decides the "collection" tag; without one, Hardcover's stands. */
 const tagCollection = (row: CompareRow): CompareRow => {
-  if ((row.kind !== "owned" && row.kind !== "assumed") || row.work.collection !== true) return row;
+  if ((row.kind !== "owned" && row.kind !== "assumed") || row.work.collection == null) return row;
   const member = asGrouped(row);
-  if (member.tags.includes("collection")) return row;
-  const withCollection: GroupedMember = { ...member, tags: [...member.tags, "collection"] };
-  return { ...row, member: withCollection } as CompareRow;
+  const on = row.work.collection;
+  if (member.tags.includes("collection") === on) return row;
+  const retagged: GroupedMember = { ...member, tags: on ? [...member.tags, "collection"] : member.tags.filter((t) => t !== "collection") };
+  return { ...row, member: retagged } as CompareRow;
 };
 const byGroupPosition = (a: CompareRow, b: CompareRow) =>
   (asGrouped(a).groupPosition ?? Infinity) - (asGrouped(b).groupPosition ?? Infinity)

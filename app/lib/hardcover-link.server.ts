@@ -26,6 +26,15 @@ function seriesWorkIsbns(db: Db, seriesId: number, onlyUnlinked: boolean): WorkI
     .filter((r): r is WorkIsbn => !!r.isbn);
 }
 
+/** Links a work to its Hardcover book, unless the user said it isn't that book. */
+export function linkWorkToBook(db: Db, workId: number, bookId: string): void {
+  const rejected = db.select().from(pairingRejection)
+    .where(and(eq(pairingRejection.workId, workId), eq(pairingRejection.hardcoverBookId, bookId))).get();
+  if (rejected) return;
+  db.insert(externalId).values({ entityType: "work", entityId: workId, provider: PROVIDER, value: bookId })
+    .onConflictDoNothing().run();
+}
+
 /**
  * Looks the works up, links each to its Hardcover book, and returns every series those books
  * belong to as votes. The unique index on (provider, value, entity_type) lets one Hardcover book
@@ -39,12 +48,7 @@ async function lookUpAndLink(db: Db, source: SeriesSource, rows: WorkIsbn[]): Pr
   for (const r of rows) {
     const hit = found.get(r.isbn);
     if (!hit) continue;
-    const rejected = db.select().from(pairingRejection)
-      .where(and(eq(pairingRejection.workId, r.workId), eq(pairingRejection.hardcoverBookId, hit.bookId))).get();
-    if (!rejected) {
-      db.insert(externalId).values({ entityType: "work", entityId: r.workId, provider: PROVIDER, value: hit.bookId })
-        .onConflictDoNothing().run();
-    }
+    linkWorkToBook(db, r.workId, hit.bookId);
     for (const s of hit.series) {
       const v = votes.get(s.externalId) ?? { ...s, votes: 0 };
       v.votes++;

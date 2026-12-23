@@ -1,6 +1,6 @@
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
-import type { CacheOpts, ListOpts, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
+import type { CacheOpts, IsbnMembership, ListOpts, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -206,6 +206,20 @@ const bulkEntries: RawSeriesEntry[] = [
 ].map((x, i) => rawEntry({ authors: [BULK_AUTHOR], releaseYear: 2015 + i, ...x }));
 const bulkMatch = { externalId: BULK_SERIES_ID, name: "Bulk Saga", slug: BULK_SLUG };
 
+// Reserved for e2e/series-suggest.spec.ts: an author whose books say nothing about their series. The
+// first is imported, the others arrive on the backlist; Suggest Two is in two series.
+export const SUGGEST_AUTHOR = "Suggest Testauthor";
+const suggestBooks: WorkCandidate[] = ["One", "Two", "Alone"].map((n, i) => ({
+  provider: "fixture", externalId: `F-SG${i + 1}`, title: `Suggest ${n}`, authors: [SUGGEST_AUTHOR], isbns: [`978000000040${i}`],
+}));
+const suggestSeries = (position: number) => ({ externalId: "9009", name: "Suggest Saga", slug: "suggest-saga", position });
+const suggestFound = new Map<string, IsbnMembership>([
+  ["9780000000400", { bookId: "HC-SG-1", series: [suggestSeries(1)] }],
+  ["9780000000401", { bookId: "HC-SG-2", series: [
+    { externalId: "9010", name: "Suggest Universe", slug: "suggest-universe", position: 7 }, suggestSeries(2)] }],
+  ["9780000000402", { bookId: "HC-SG-3", series: [] }],
+]);
+
 const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries], [BULK_SERIES_ID, bulkEntries]]);
 const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch, flagMatch, bulkMatch];
 
@@ -244,6 +258,9 @@ export function fixtureProvider(): MetadataProvider {
       const maintHit = maintBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (maintHit) return [maintHit];
       if (author === "Maint Testauthor") return maintBooks;
+      const suggestHit = suggestBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (suggestHit) return [suggestHit];
+      if (author === SUGGEST_AUTHOR) return suggestBooks;
       if (author === "Canon Testauthor" || title?.toLowerCase() === "canon dawn") return [canonBookOne];
       if (author === "Compare Testauthor") return [compareBookOne, compareExtra];
       const compareHit = [compareBookOne, compareExtra].find((b) => b.title.toLowerCase() === title?.toLowerCase());
@@ -293,6 +310,9 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(FLAG_ISBN)) found.set(FLAG_ISBN, { bookId: "HC-FLG-V", series: [flagMatch] });
       if (isbns.includes(BULK_ISBN)) found.set(BULK_ISBN, { bookId: "HC-BLK-3", series: [bulkMatch] });
       return found;
+    },
+    async seriesByIsbn(isbns) {
+      return new Map([...suggestFound].filter(([isbn]) => isbns.includes(isbn)));
     },
     listGrouping,
     async listMembers(seriesId, opts = {}) {

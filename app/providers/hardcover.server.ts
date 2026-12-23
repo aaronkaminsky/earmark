@@ -3,7 +3,7 @@ import { hardcoverApiToken } from "../lib/config.server";
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
 import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
-import type { BookRelease, CacheOpts, IsbnBook, ListOpts, SeriesMatch, SeriesSource } from "./types";
+import type { BookRelease, CacheOpts, IsbnBook, IsbnMembership, ListOpts, SeriesMatch, SeriesSource } from "./types";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
 const PROVIDER = "hardcover";
@@ -20,6 +20,11 @@ export function hardcoverAuthRejected(): boolean {
 
 const BOOK_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w, limit: 1) {
   book { id book_series { series { id name slug } } } } }`;
+// Apart from BOOK_BY_ISBN because the query text is part of the cache key: adding fields there would drop
+// the lookups that duplicate checks read from the cache.
+const SERIES_BY_ISBNS = `query ($w: editions_bool_exp!) { editions(where: $w) {
+  isbn_13 isbn_10 book { id book_series { position series { id name slug } } } } }`;
+const ISBNS_PER_REQUEST = 50;
 const BOOKS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { id release_date release_year } }`;
 const SERIES_MEMBERS = `query ($id: Int!) { series_by_pk(id: $id) { id book_series {
   position book { id title release_year release_date compilation users_count image { url }
@@ -117,6 +122,28 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
         if (data === undefined) continue;
         const book = data.editions[0]?.book;
         if (book) out.set(isbn, { bookId: String(book.id), series: (book.book_series ?? []).map((b) => toMatch(b.series)) });
+      }
+      return out;
+    },
+
+    async seriesByIsbn(isbns) {
+      type Edition = { isbn_13: string | null; isbn_10: string | null;
+        book: { id: number; book_series: { position: number | null; series: GqlSeries | null }[] | null } | null };
+      const out = new Map<string, IsbnMembership>();
+      const wanted = [...new Set(isbns)].sort();
+      for (let i = 0; i < wanted.length; i += ISBNS_PER_REQUEST) {
+        const batch = wanted.slice(i, i + ISBNS_PER_REQUEST);
+        const w = { _or: [
+          { isbn_13: { _in: batch.filter((x) => x.length === 13) } }, { isbn_10: { _in: batch.filter((x) => x.length === 10) } }] };
+        const data = await gql<{ editions: Edition[] }>(db, SERIES_BY_ISBNS, { w }, DAY_S);
+        for (const { isbn_13, isbn_10, book } of data.editions) {
+          if (!book) continue;
+          const series = (book.book_series ?? []).flatMap((b) => b.series ? [{ ...toMatch(b.series), position: b.position }] : []);
+          for (const isbn of [isbn_13, isbn_10]) {
+            // Two books can share an ISBN there; keep the one that knows a series.
+            if (isbn && batch.includes(isbn) && !out.get(isbn)?.series.length) out.set(isbn, { bookId: String(book.id), series });
+          }
+        }
       }
       return out;
     },

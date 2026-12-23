@@ -259,9 +259,17 @@ test("pull an author's backlist, filter it, and dismiss a row", async ({ page })
   await page.click("button:has-text('Filter backlist')");
   const target = page.locator("li", { hasText: "God Emperor of Dune" });
   await expect(target).toBeVisible();
+  await expect(target.locator("select")).toHaveValue("want_to_read");
+
+  // Select all counts what is on screen, and unticking a row counts it back out.
+  const all = page.getByLabel(/^Select all \d+ by Frank Herbert$/);
+  await all.check();
+  await expect(page.getByRole("button", { name: "Add 1 selected as want to read" })).toBeVisible();
+  await all.uncheck();
+  await expect(page.getByRole("button", { name: "Add selected as want to read" })).toBeVisible();
 
   await target.locator('input[type="checkbox"]').check();
-  await page.click("button:has-text('Dismiss selected')");
+  await page.click("button:has-text('Dismiss 1 selected')");
   await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toHaveCount(0);
 
   // Still "Resume watching", not "Archive": pulling a backlist deliberately does NOT reactivate

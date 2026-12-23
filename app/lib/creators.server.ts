@@ -71,6 +71,14 @@ export function creatorDetail(
   return { id: row.id, name: row.name, works };
 }
 
+/** The name belongs to another creator. Carries which, so the page can link to them. */
+export class CreatorNameTakenError extends Error {
+  constructor(readonly taken: { id: number; name: string }) {
+    super(`another creator already uses the name "${taken.name}" (id ${taken.id}); renaming will not combine them`);
+    this.name = "CreatorNameTakenError";
+  }
+}
+
 export function renameCreator(db: Db, id: number, name: string): void {
   const next = name.trim().replace(/\s+/g, " ");
   if (!next) throw new Error("a creator needs a name");
@@ -79,9 +87,7 @@ export function renameCreator(db: Db, id: number, name: string): void {
   const collision = db.select().from(creator).where(ne(creator.id, id)).all()
     .find((c) => sameName(c.name, next));
   if (collision) {
-    throw new Error(
-      `another creator already uses the name "${collision.name}" (id ${collision.id}); renaming will not combine them`,
-    );
+    throw new CreatorNameTakenError({ id: collision.id, name: collision.name });
   }
   db.update(creator).set({ name: next, updatedAt: new Date().toISOString() })
     .where(eq(creator.id, id)).run();

@@ -28,6 +28,15 @@ test("series list, rename, merge, and undo", async ({ page }) => {
 
   await page.click("table >> text=Solo Series");
   await seriesAction(page, "Rename…");
+  // A taken name says so in place, keeps what was typed, and links to the other series.
+  await page.fill('input[name="name"]', "Dune Chronicles");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  const taken = page.getByRole("alert").filter({ hasText: 'Another series is already called "Dune Chronicles".' });
+  await expect(taken).toBeVisible();
+  await expect(taken.getByRole("button", { name: "Merge this series into it" })).toBeVisible();
+  await expect(page.locator("h1")).toContainText("Solo Series");
+  await expect(page.locator('input[name="name"]')).toHaveValue("Dune Chronicles");
+
   await page.fill('input[name="name"]', "Solo Series Renamed");
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(page.locator("h1")).toContainText("Solo Series Renamed");

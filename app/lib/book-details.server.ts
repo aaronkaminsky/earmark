@@ -70,7 +70,7 @@ export async function fillDetails(
   db: Db, sources: DetailSources, books: DueBook[], o: { now: Date; dryRun?: boolean },
 ): Promise<FillResult> {
   const result: FillResult = { looked: 0, plots: { hardcover: 0, openlibrary: 0 }, tags: 0, pages: 0, ratings: 0, failed: [], samples: [] };
-  const openLibrary = sources.providers.find((p) => p.name === "openlibrary" || p.name === "fixture");
+  const openLibrary = sources.providers.find((p) => p.name === "openlibrary");
   for (let i = 0; i < books.length && !result.failed.length; i += SAVE_EVERY) {
     const batch = books.slice(i, i + SAVE_EVERY);
     let found: Map<number, SourceDetails>;

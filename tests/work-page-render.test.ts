@@ -319,3 +319,58 @@ test("collection note sits after the checkbox label and before Save", async () =
   expect(note).toBeGreaterThan(label);
   expect(save).toBeGreaterThan(note);
 });
+
+async function patch(id: number, v: object) {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  getDb().update(work).set(v).where(eq(work.id, id)).run();
+  return () => getDb().select().from(work).where(eq(work.id, id)).get()!;
+}
+
+test("the page shows the plot, tagline, tags, pages and a well-supported rating", async () => {
+  const id = await makeWork();
+  await patch(id, { description: "First part.\n\nSecond part.", headline: "A tagline.", subjects: '["Time travel","War"]', pageCount: 128, averageRating: 4.13, ratingsCount: 10, detailsCheckedAt: "2026-12-22" });
+  const html = (await render(id)).replaceAll("<!-- -->", "");
+  for (const text of ["First part.", "Second part.", "A tagline.", "Time travel · War", "128 pages", "Hardcover 4.1"]) expect(html).toContain(text);
+  expect(html).not.toContain("No plot yet");
+  await patch(id, { ratingsCount: 9 });
+  expect(await render(id)).not.toContain("Hardcover 4.1");
+});
+
+test("a book with no plot says so, and a film doesn't", async () => {
+  const id = await makeWork();
+  await patch(id, { detailsCheckedAt: "2026-12-22" });
+  expect(await render(id)).toContain("No plot yet");
+  expect(await render(await makeWork({ mediaType: "movie" }))).not.toContain("No plot yet");
+});
+
+test("neighbours in the series link to their pages and show status, and this book is marked", async () => {
+  const one = await makeWork({ seriesName: "Neighbour Saga", seriesPosition: 1 });
+  const two = await makeWork({ seriesName: "Neighbour Saga", seriesPosition: 2 });
+  const { getDb } = await import("../app/db/client.server");
+  const { consumptionEvent, libraryEntry } = await import("../app/db/schema");
+  getDb().insert(libraryEntry).values({ workId: one, status: "read" }).run();
+  getDb().insert(consumptionEvent).values({ workId: one, source: "manual", occurredAt: "2024-03-09" }).run();
+  const html = (await render(two)).replaceAll("<!-- -->", "");
+  const box = html.match(/<h2[^>]*>In <a[^>]*>Neighbour Saga.*?<\/section>/s)![0];
+  expect(box).toContain(`href="/works/${one}"`);
+  expect(box).toContain("Read, March 2024");
+  expect(box).toContain("This book");
+  expect(box).not.toContain(`href="/works/${two}"`);
+});
+
+test("saving Details keeps an untouched plot automatic, marks a changed one as yours, and an emptied one is looked up again", async () => {
+  const id = await makeWork();
+  const read = await patch(id, { description: "Line one.\nLine two.", descriptionSource: "hardcover", detailsCheckedAt: "2026-12-22" });
+  const save = (description: string) => act(id, { intent: "edit_work", title: "T", mediaType: "book", firstPublicationYear: "", description });
+  // Browsers send a textarea's line breaks as CRLF.
+  await save("Line one.\r\nLine two.");
+  expect(read()).toMatchObject({ title: "T", description: "Line one.\nLine two.", descriptionSource: "hardcover" });
+  await save("  My own words.  ");
+  expect(read()).toMatchObject({ description: "My own words.", descriptionSource: "user", detailsCheckedAt: "2026-12-22" });
+  await act(id, { intent: "edit_work", title: "T2", mediaType: "book", firstPublicationYear: "" });
+  expect(read()).toMatchObject({ title: "T2", description: "My own words." });
+  await save(" ");
+  expect(read()).toMatchObject({ description: null, descriptionSource: null, detailsCheckedAt: null });
+});

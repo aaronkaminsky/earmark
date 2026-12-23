@@ -13,8 +13,19 @@ export const work = sqliteTable("work", {
   title: text("title").notNull(),
   mediaType: text("media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull().default("book"),
   firstPublicationYear: integer("first_publication_year"),
+  /** The plot, as plain text. See book-details.server.ts for how this and the fields below are filled. */
   description: text("description"),
+  /** Where the plot came from. A user's own is never overwritten. */
+  descriptionSource: text("description_source", { enum: ["user", "hardcover", "openlibrary"] }),
+  /** A JSON array of up to six tags. */
   subjects: text("subjects").notNull().default("[]"),
+  headline: text("headline"),
+  pageCount: integer("page_count"),
+  /** Hardcover's average, 0 to 5, and how many ratings it rests on. */
+  averageRating: real("average_rating"),
+  ratingsCount: integer("ratings_count"),
+  /** When the sources last answered for this book; null means it still needs a lookup. */
+  detailsCheckedAt: text("details_checked_at"),
   isCollection: integer("is_collection", { mode: "boolean" }),
   /** The user's own cover (upload or link). See app/lib/covers.server.ts. */
   coverUrl: text("cover_url"),

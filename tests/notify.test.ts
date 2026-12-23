@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { creator, follow, jobRun, libraryEntry, release, series, work, workCreator } from "../app/db/schema";
+import { creator, externalId, follow, jobRun, libraryEntry, release, series, work, workCreator } from "../app/db/schema";
 import { dueAlerts, lastWeeklyMark, runNotify, weeklyDue, weeklySummary } from "../app/lib/notify.server";
 import type { Push } from "../app/lib/ntfy.server";
 import { checkUnpublished } from "../app/lib/unpublished.server";
@@ -322,4 +322,19 @@ test("the real sender's failure leaves the topic out of the log line and the rec
   } finally {
     spy.mockRestore();
   }
+});
+
+test("the daily run looks up book details last, and a failure there is not a failed run", async () => {
+  const db = createTestDb();
+  const w = db.insert(work).values({ title: "Plain" }).returning().get();
+  db.insert(externalId).values({ entityType: "work", entityId: w.id, provider: "hardcover", value: "11" }).run();
+  const source: SeriesSource = {
+    name: "hardcover", async booksByIsbn() { return new Map(); }, async listMembers() { return []; }, async findSeries() { return null; },
+    async detailsById() { throw new Error("details down"); }, async detailsByIsbn() { return new Map(); },
+  };
+  const r = await harness(db, { source }).run();
+  expect(r.ok).toBe(true);
+  expect(r.line).toContain("details=failed (details down)");
+  const good = await harness(db, { source: { ...source, async detailsById() { return new Map(); } } }).run();
+  expect(good.line).toContain("details=1");
 });

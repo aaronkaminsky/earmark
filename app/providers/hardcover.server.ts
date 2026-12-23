@@ -3,7 +3,7 @@ import { hardcoverApiToken } from "../lib/config.server";
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
 import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
-import type { BookRelease, CacheOpts, IsbnBook, IsbnMembership, ListOpts, SeriesMatch, SeriesSource } from "./types";
+import type { BookRelease, CacheOpts, IsbnBook, IsbnMembership, ListOpts, SeriesMatch, SeriesSource, SourceDetails } from "./types";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
 const PROVIDER = "hardcover";
@@ -24,7 +24,10 @@ const BOOK_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w, limit
 // the lookups that duplicate checks read from the cache.
 const SERIES_BY_ISBNS = `query ($w: editions_bool_exp!) { editions(where: $w) {
   isbn_13 isbn_10 book { id book_series { position series { id name slug } } } } }`;
-const ISBNS_PER_REQUEST = 50;
+const PER_REQUEST = 50;
+const DETAIL_FIELDS = "id description headline pages rating ratings_count cached_tags";
+const DETAILS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { ${DETAIL_FIELDS} } }`;
+const DETAILS_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w) { isbn_13 isbn_10 book { ${DETAIL_FIELDS} } } }`;
 const BOOKS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { id release_date release_year } }`;
 const SERIES_MEMBERS = `query ($id: Int!) { series_by_pk(id: $id) { id book_series {
   position book { id title release_year release_date compilation users_count image { url }
@@ -68,6 +71,27 @@ async function gql<T>(db: Db, query: string, variables: Record<string, unknown>,
   // A request that is not cache-only never returns undefined.
   return (await request<T>(db, query, variables, ttlSeconds, false))!;
 }
+
+type GqlDetails = {
+  id: number; description: string | null; headline: string | null; pages: number | null;
+  rating: number | null; ratings_count: number | null; cached_tags: unknown;
+};
+
+/** Genres, then moods. The format is undocumented, so anything unexpected is no tag. Content warnings give plots away. */
+function tagsOf(cached: unknown): string[] {
+  const groups = (cached ?? {}) as Record<string, unknown>;
+  return ["Genre", "Mood"].flatMap((k) => Array.isArray(groups[k]) ? groups[k] as unknown[] : [])
+    .map((t) => (t as { tag?: unknown } | null)?.tag).filter((t): t is string => typeof t === "string");
+}
+
+const toDetails = (b: GqlDetails): SourceDetails => ({
+  bookId: String(b.id), description: b.description || null, headline: b.headline || null, pages: b.pages || null,
+  tags: tagsOf(b.cached_tags), rating: b.rating ? Number(b.rating) : null, ratingsCount: b.ratings_count ?? 0,
+});
+
+const batches = <T>(all: T[]) => Array.from({ length: Math.ceil(all.length / PER_REQUEST) }, (_, i) => all.slice(i * PER_REQUEST, (i + 1) * PER_REQUEST));
+const isbnFilter = (batch: string[]) => ({ _or: [
+  { isbn_13: { _in: batch.filter((x) => x.length === 13) } }, { isbn_10: { _in: batch.filter((x) => x.length === 10) } }] });
 
 type GqlSeriesBook = {
   id: number; title: string; release_year: number | null; release_date: string | null;
@@ -130,18 +154,39 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
       type Edition = { isbn_13: string | null; isbn_10: string | null;
         book: { id: number; book_series: { position: number | null; series: GqlSeries | null }[] | null } | null };
       const out = new Map<string, IsbnMembership>();
-      const wanted = [...new Set(isbns)].sort();
-      for (let i = 0; i < wanted.length; i += ISBNS_PER_REQUEST) {
-        const batch = wanted.slice(i, i + ISBNS_PER_REQUEST);
-        const w = { _or: [
-          { isbn_13: { _in: batch.filter((x) => x.length === 13) } }, { isbn_10: { _in: batch.filter((x) => x.length === 10) } }] };
-        const data = await gql<{ editions: Edition[] }>(db, SERIES_BY_ISBNS, { w }, DAY_S);
+      for (const batch of batches([...new Set(isbns)].sort())) {
+        const data = await gql<{ editions: Edition[] }>(db, SERIES_BY_ISBNS, { w: isbnFilter(batch) }, DAY_S);
         for (const { isbn_13, isbn_10, book } of data.editions) {
           if (!book) continue;
           const series = (book.book_series ?? []).flatMap((b) => b.series ? [{ ...toMatch(b.series), position: b.position }] : []);
           for (const isbn of [isbn_13, isbn_10]) {
             // Two books can share an ISBN there; keep the one that knows a series.
             if (isbn && batch.includes(isbn) && !out.get(isbn)?.series.length) out.set(isbn, { bookId: String(book.id), series });
+          }
+        }
+      }
+      return out;
+    },
+
+    async detailsById(ids) {
+      const out = new Map<string, SourceDetails>();
+      const numeric = [...new Set(ids.map(Number))].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+      for (const batch of batches(numeric)) {
+        const data = await gql<{ books: GqlDetails[] }>(db, DETAILS_BY_ID, { ids: batch }, DAY_S);
+        for (const b of data.books) out.set(String(b.id), toDetails(b));
+      }
+      return out;
+    },
+
+    async detailsByIsbn(isbns) {
+      const out = new Map<string, SourceDetails>();
+      for (const batch of batches([...new Set(isbns)].sort())) {
+        const data = await gql<{ editions: { isbn_13: string | null; isbn_10: string | null; book: GqlDetails | null }[] }>(
+          db, DETAILS_BY_ISBN, { w: isbnFilter(batch) }, DAY_S);
+        for (const { isbn_13, isbn_10, book } of data.editions) {
+          if (!book) continue;
+          for (const isbn of [isbn_13, isbn_10]) {
+            if (isbn && batch.includes(isbn) && !out.get(isbn)?.description) out.set(isbn, toDetails(book));
           }
         }
       }

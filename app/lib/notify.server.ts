@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { jobRun, work } from "../db/schema";
 import type { MetadataProvider, SeriesSource } from "../providers/types";
+import { fillDailyDetails } from "./book-details.server";
 import { sendPush, waitForServer, type NtfyConfig, type Push } from "./ntfy.server";
 import { formatReleaseDate, parseReleaseDate } from "./release-date";
 import { ENGLISH_OR_UNKNOWN, hasStaleFollows, isReleaseCheckRunning, runReleaseCheck } from "./releases.server";
@@ -119,6 +120,7 @@ export async function runNotify(o: {
   const errors: string[] = [];
   const stats = { checked: 0, found: 0, alerts: 0, weekly: null as WeeklyMark | null };
   let weekly: "sent" | "empty" | "no" = "no";
+  let details = "0";
   const attempt = async (step: () => void | Promise<void>) => {
     try { await step(); } catch (e) { errors.push(messageOf(e)); }
   };
@@ -156,12 +158,14 @@ export async function runNotify(o: {
       weekly = push ? "sent" : "empty";
       stats.weekly = { at: now.toISOString(), lastReleaseId };
     });
+    // Last, and never a failure of the run: Now would warn that notifications are broken.
+    details = await fillDailyDetails(db, { providers: o.providers, seriesSource: o.seriesSource }, now);
   }
 
   const at = now.toISOString();
   const outcome = () => errors.length
     ? `${at} notify FAILED ${errors.join("; ")}`
-    : `${at} notify ok checked=${stats.checked} found=${stats.found} alerts=${stats.alerts} weekly=${weekly}`;
+    : `${at} notify ok checked=${stats.checked} found=${stats.found} alerts=${stats.alerts} weekly=${weekly} details=${details}`;
   await attempt(() => {
     db.insert(jobRun).values({
       type: "notify", status: errors.length ? "failed" : "done", startedAt: at, finishedAt: new Date().toISOString(),

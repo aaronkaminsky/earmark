@@ -1,6 +1,6 @@
 import type { Db } from "../db/client.server";
 import { pickLanguage } from "../lib/language";
-import { cachedFetchJson } from "./http.server";
+import { cachedFetchJson, ProviderUnavailableError } from "./http.server";
 import type { MetadataProvider, WorkCandidate } from "./types";
 
 type OlDoc = {
@@ -62,6 +62,22 @@ async function queryAllPages(db: Db, q: string, perPage: number): Promise<WorkCa
   return all;
 }
 
+type OlWork = { type?: { key?: string }; location?: string; description?: unknown; subjects?: unknown };
+
+/** A work's own record. Merged works answer with a redirect, followed once. */
+async function workRecord(db: Db, key: string, hops = 1): Promise<OlWork | null> {
+  if (!/^\/works\/OL\d+W$/.test(key)) return null;
+  let json: OlWork;
+  try {
+    json = (await cachedFetchJson(db, "openlibrary", `https://openlibrary.org${key}.json`)) as OlWork;
+  } catch (e) {
+    if (e instanceof ProviderUnavailableError) throw e;
+    return null; // it answered, but not with a work (404)
+  }
+  if (json.type?.key !== "/type/redirect") return json;
+  return hops > 0 && json.location ? workRecord(db, json.location, hops - 1) : null;
+}
+
 export function openLibraryProvider(db: Db): MetadataProvider {
   return {
     name: "openlibrary",
@@ -83,6 +99,16 @@ export function openLibraryProvider(db: Db): MetadataProvider {
     async lookupByIsbn(isbn) {
       const results = await query(db, `isbn:${isbn}`);
       return results[0] ?? null;
+    },
+    async detailsById(externalId) {
+      const w = await workRecord(db, externalId);
+      if (!w) return null;
+      const d = w.description;
+      const text = typeof d === "string" ? d : (d as { value?: unknown } | null | undefined)?.value;
+      return {
+        description: typeof text === "string" ? text : null,
+        subjects: Array.isArray(w.subjects) ? w.subjects.filter((s): s is string => typeof s === "string") : [],
+      };
     },
   };
 }

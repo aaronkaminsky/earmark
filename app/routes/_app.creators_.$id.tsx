@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { data, Form, Link, redirect, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.creators_.$id";
+import { Backlist } from "../components/Backlist";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Input } from "../components/Input";
@@ -12,7 +13,7 @@ import { creator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { creatorDetail, CreatorNameTakenError, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
 import { FOLLOW_STATUSES, getCreatorFollow, setCreatorFollowStatus, type FollowStatus } from "../lib/follows.server";
-import { isLibraryStatus, LIBRARY_STATUSES } from "../lib/library-status";
+import { isLibraryStatus } from "../lib/library-status";
 import {
   addReleaseToLibrary, checkCreatorNow, creatorCandidates, dismissReleases, releaseIdsForCreator,
 } from "../lib/releases.server";
@@ -102,7 +103,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(`/creators/${id}`);
   }
 
-  if (intent === "dismiss_candidates" || intent === "add_backlist") {
+  if (intent === "dismiss_candidates" || intent === "add_backlist" || intent === "add_selected") {
     const ids = form.getAll("releaseId").map((v) => Number(v));
     if (!ids.length) return redirect(`/creators/${id}`);
     if (ids.some((n) => !Number.isInteger(n) || n <= 0)) {
@@ -116,6 +117,15 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     if (intent === "dismiss_candidates") {
       dismissReleases(db, ids);
+      return redirect(`/creators/${id}`);
+    }
+    if (intent === "add_selected") {
+      // No status control of its own, so a status the book already has is kept (as in addReleasesToSeries).
+      db.transaction(() => {
+        for (const releaseId of ids) {
+          addReleaseToLibrary(db, releaseId, { status: "want_to_read", linkSeries: false, preserveExistingStatus: true });
+        }
+      });
       return redirect(`/creators/${id}`);
     }
     const status = String(form.get("status"));
@@ -188,7 +198,7 @@ export default function CreatorPage() {
         ) : null}
       </div>
 
-      <Backlist candidates={candidates} backlistQ={backlistQ} creatorId={creator.id} />
+      <Backlist key={creator.id} candidates={candidates} backlistQ={backlistQ} creatorName={creator.name} />
 
       <Card>
         <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
@@ -248,67 +258,5 @@ export default function CreatorPage() {
         ) : null}
       </Card>
     </div>
-  );
-}
-
-function Backlist({
-  candidates, backlistQ, creatorId,
-}: {
-  candidates: { id: number; title: string; publicationDate: string | null; state: string }[];
-  backlistQ: string;
-  creatorId: number;
-}) {
-  const bulkId = `backlist-bulk-${creatorId}`;
-  return (
-    <Card className="mb-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          Backlist <span className="font-normal text-gray-500 dark:text-gray-400">({candidates.length})</span>
-        </h2>
-        <Form method="post">
-          <input type="hidden" name="intent" value="find_backlist" />
-          <Button type="submit" variant="secondary">Find their backlist</Button>
-        </Form>
-      </div>
-
-      <Form method="get" className="mb-3 flex items-center gap-2">
-        <Input name="backlistQ" defaultValue={backlistQ} placeholder="Filter by title" aria-label="Filter backlist" />
-        <Button type="submit" variant="secondary" size="sm">Filter backlist</Button>
-      </Form>
-
-      {candidates.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          {backlistQ ? "No backlist candidates match that filter." : "No backlist candidates. Use “Find their backlist” to look."}
-        </p>
-      ) : (
-        <>
-          <Form method="post" id={bulkId} className="mb-2 flex flex-wrap items-center gap-2">
-            <input type="hidden" name="intent" value="dismiss_candidates" />
-            <Button type="submit" variant="secondary" size="sm">Dismiss selected</Button>
-          </Form>
-          <ul className="space-y-1">
-            {candidates.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
-                <input type="checkbox" name="releaseId" value={r.id} form={bulkId} aria-label={`Select ${r.title}`} />
-                <span className="flex-1">
-                  {r.title}
-                  {r.publicationDate ? (
-                    <span className="ml-2 text-gray-500 dark:text-gray-400">{r.publicationDate}</span>
-                  ) : null}
-                </span>
-                <Form method="post" className="flex items-center gap-1">
-                  <input type="hidden" name="intent" value="add_backlist" />
-                  <input type="hidden" name="releaseId" value={r.id} />
-                  <Select name="status" defaultValue="read" aria-label={`Status for ${r.title}`}>
-                    {LIBRARY_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </Select>
-                  <Button type="submit" size="sm">Add</Button>
-                </Form>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Card>
   );
 }

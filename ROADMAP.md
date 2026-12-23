@@ -33,10 +33,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
-- **Creator backlist: faster triage.** Raised 2026-12-22 while going through Adrian Tchaikovsky's 49 titles by hand (26 his alone, 23 with other authors). The first three belong together:
-  - **Add selected as want to read.** Only Dismiss works on several rows at once.
-  - **Default the status to `want_to_read`,** not `read`, which records a book as already read if you miss the menu.
-  - **Show each row's authors, and group multi-author books apart** (mostly anthologies). `release.raw_data` already holds the authors.
+- **Creator backlist: faster triage.** Raised 2026-12-22 while going through Adrian Tchaikovsky's 49 titles by hand (26 his alone, 23 with other authors). Bulk add, the want-to-read default and author grouping are done; these remain:
   - **A "Look up" link per row,** as on Releases.
   - **Suggest the series when adding.** Backlist adds join no series (`linkSeries: false`), so four Tyrant Philosophers and three Echoes of the Fall books need linking by hand.
   - **Say when a book is inside a collection you own** (the *Terrible Worlds* omnibus holds three of the novellas listed).
@@ -119,6 +116,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-22 — **Creator backlist triage:** tick several books and add them as want to read (a status already set is kept); each row starts on `want_to_read`; books with other authors, often anthologies, sit in their own group and name those authors.
 - 2026-12-22 — **Renaming to a taken name:** a creator or series rename that is refused (taken or empty name) stays on the page, keeps what was typed, links to the one that has the name and offers to merge into it.
 - 2026-12-22 — **Dialog update:** cmdk's Radix packages moved to the 2026-12-07 releases (dialog 1.3.4), which fix overlay taps not closing a dialog on iOS Safari.
 - 2026-12-22 — **Phase 3, background checks and phone notifications:** a daily script checks follows and sends, through ntfy, a Sunday summary of new books and an alert the day a want-to-read Unpublished book comes out; books store a full release date (from Hardcover, or typed in Details); Now warns when the runs stop. macOS only until the app is hosted. Spec `docs/superpowers/specs/2026-12-22-release-notifications-design.md`.

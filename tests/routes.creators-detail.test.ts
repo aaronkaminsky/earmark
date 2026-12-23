@@ -2,7 +2,8 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { creator, follow, release, work, workCreator } from "../app/db/schema";
+import { creator, follow, libraryEntry, release, work, workCreator } from "../app/db/schema";
+import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { creatorDetail } from "../app/lib/creators.server";
 import { getCreatorFollow } from "../app/lib/follows.server";
 import { matchKey } from "../app/lib/normalize";
@@ -298,4 +299,41 @@ test("add_backlist adds with a retrospective status and rejects one that is not 
   try { await post(c.id, { intent: "add_backlist", releaseId: String(r2.id), status: "nonsense" }); } catch (e) { caught = e; }
   expect(caught.status).toBe(400);
   expect(db.select().from(release).all().find((x) => x.id === r2.id)?.state).toBe("seen");
+});
+
+test("add_selected adds every picked row as want to read, keeps a status already set, and takes only this creator's rows", async () => {
+  const db = getDb();
+  const [mine, other] = ["Bulk Author", "Other Bulk Author"].map((name) => {
+    const [c] = db.insert(creator).values({ name }).returning().all();
+    const [f] = db.insert(follow).values({ targetType: "creator", targetId: c.id, status: "active" }).returning().all();
+    return { id: c.id, name, followId: f.id };
+  });
+  const pending = (who: typeof mine, title: string) => db.insert(release).values({
+    followId: who.followId, title, provider: "stub", providerRef: title, matchKey: matchKey(title, who.name), state: "seen", origin: "backlist",
+    rawData: JSON.stringify({ provider: "stub", externalId: title, title, authors: [who.name], isbns: [] }),
+  }).returning().all()[0].id;
+  const [one, two, unpicked, theirs] = [pending(mine, "Bulk One"), pending(mine, "Bulk Two"), pending(mine, "Bulk Unpicked"), pending(other, "Bulk Theirs")];
+  const owned = ingestCandidate(db, { provider: "stub", externalId: "Bulk Two", title: "Bulk Two", authors: [mine.name], isbns: [] }).workId;
+  upsertLibraryEntry(db, owned, { status: "read" });
+  const state = (id: number) => db.select().from(release).where(eq(release.id, id)).get()!.state;
+  const send = async (ids: number[]) => {
+    const { action } = await import("../app/routes/_app.creators_.$id");
+    const form = new FormData();
+    form.set("intent", "add_selected");
+    for (const id of ids) form.append("releaseId", String(id));
+    return (action as any)({
+      request: await authedRequest(`http://x/creators/${mine.id}`, { method: "POST", body: form }), params: { id: String(mine.id) },
+    });
+  };
+
+  // One foreign row refuses the whole batch.
+  expect((await send([one, theirs]).catch((e) => e)).status).toBe(400);
+  expect([one, theirs].map(state)).toEqual(["seen", "seen"]);
+
+  expect((await send([one, two])).status).toBe(302);
+  expect([one, two, unpicked].map(state)).toEqual(["added", "added", "seen"]);
+  const statusOf = (title: string) => db.select({ s: libraryEntry.status }).from(libraryEntry)
+    .innerJoin(work, eq(work.id, libraryEntry.workId)).where(eq(work.title, title)).all();
+  expect(statusOf("Bulk One")).toEqual([{ s: "want_to_read" }]);
+  expect(statusOf("Bulk Two")).toEqual([{ s: "read" }]);
 });

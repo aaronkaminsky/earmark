@@ -562,16 +562,17 @@ export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
  * whether a sweep or a backlist pass found it. The origin filter exists on the inbox side.
  */
 export function creatorCandidates(db: Db, creatorId: number) {
-  return db.$client.prepare(
-    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state
+  const rows = db.$client.prepare(
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state, r.raw_data rawData
      FROM release r
      JOIN follow f ON f.id = r.follow_id AND f.target_type = 'creator'
      WHERE f.target_id = ? AND r.state IN ('new', 'seen')
      ORDER BY r.publication_date IS NULL, r.publication_date DESC, r.title COLLATE NOCASE`,
   ).all(creatorId) as {
     id: number; title: string; publicationDate: string | null;
-    provider: string; language: string | null; state: string;
+    provider: string; language: string | null; state: string; rawData: string | null;
   }[];
+  return rows.map(({ rawData, ...r }) => ({ ...r, authors: rawData ? (JSON.parse(rawData) as WorkCandidate).authors ?? [] : [] }));
 }
 
 export function releaseIdsForCreator(db: Db, creatorId: number): number[] {

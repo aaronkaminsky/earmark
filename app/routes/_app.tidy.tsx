@@ -19,15 +19,18 @@ import { setSeriesKind } from "../lib/series.server";
 import { mediaTypeLabel } from "../lib/media";
 import { formatReleaseDate } from "../lib/release-date";
 import { waitingScans } from "../lib/scan.server";
+import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
+import { getProviders, getSeriesSource } from "../providers/index.server";
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
+  maybeStartReleasePlots(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
   return {
     duplicates: findDuplicateWorkGroups(db),
-    releases: { groups: inboxGroups(db, { showAll: false }).groups },
+    releases: { groups: inboxGroups(db, { showAll: false }).groups, looking: isReleasePlotsRunning() },
     checkState: releaseCheckState(db),
     suggestions: suggestedFollows(db, -1),
     gaps: listDataGaps(db),
@@ -214,7 +217,7 @@ export default function Tidy() {
           </div>
         }
       >
-        <ReleasesInbox groups={releases.groups} />
+        <ReleasesInbox groups={releases.groups} looking={releases.looking} />
       </Section>
 
       <Section title="Suggested follows" count={suggestions.length}>

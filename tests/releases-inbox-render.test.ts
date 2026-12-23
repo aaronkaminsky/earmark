@@ -6,10 +6,10 @@ import { ReleasesInbox } from "../app/components/ReleasesInbox";
 import type { InboxGroup } from "../app/lib/releases.server";
 
 const row = (id: number, g: Pick<InboxGroup, "followId" | "targetType" | "targetId" | "targetName">) => ({
-  id, title: `Release ${id}`, publicationDate: null, provider: "hardcover", language: null, state: "new" as const, author: "Writer", ...g,
+  id, title: `Release ${id}`, publicationDate: null, provider: "hardcover", language: null, state: "new" as const, author: "Writer", plot: null as string | null, plotTags: [] as string[], plotChecked: true, ...g,
 });
 function render(groups: InboxGroup[]) {
-  const Stub = createRoutesStub([{ path: "/releases", Component: () => createElement(ReleasesInbox, { groups }) }]);
+  const Stub = createRoutesStub([{ path: "/releases", Component: () => createElement(ReleasesInbox, { groups, looking: false }) }]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/releases"] }));
 }
 const rowHtml = (html: string, id: number) => html.match(new RegExp(`<li[^>]*>(?:(?!</li>)[\\s\\S])*value="${id}"[\\s\\S]*?</li>`))?.[0] ?? "";
@@ -35,4 +35,11 @@ test("each release has a visible Look up link to a web search", () => {
   const g = { followId: 1, targetType: "series" as const, targetId: 10, targetName: "Saga" };
   const html = rowHtml(render([{ ...g, rows: [row(7, g)] }]), 7);
   expect(html).toMatch(/<a[^>]*href="https:\/\/www\.google\.com\/search\?q=Release%207%20Writer"[^>]*>Look up ↗<\/a>/);
+});
+
+test("a release shows its plot outside the row's label, so reading on doesn't tick the row", () => {
+  const g = { followId: 1, targetType: "series" as const, targetId: 10, targetName: "Saga" };
+  const html = rowHtml(render([{ ...g, rows: [{ ...row(8, g), plot: "A ship leaves a dying world. ".repeat(10), plotTags: ["Space"] }] }]), 8);
+  expect(html).toContain('aria-label="More about Release 8"');
+  expect(html.match(/<label[\s\S]*?<\/label>/)![0]).not.toContain("A ship leaves");
 });

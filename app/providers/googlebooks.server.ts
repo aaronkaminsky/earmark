@@ -11,6 +11,7 @@ type Volume = {
     industryIdentifiers?: { type: string; identifier: string }[];
     imageLinks?: { thumbnail?: string };
     language?: string;
+    description?: string;
   };
 };
 
@@ -27,6 +28,7 @@ function toCandidate(v: Volume): WorkCandidate {
       .map((i) => i.identifier),
     coverUrl: info.imageLinks?.thumbnail,
     language: info.language,
+    description: info.description,
   };
 }
 

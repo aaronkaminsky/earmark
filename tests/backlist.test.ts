@@ -8,7 +8,7 @@ import { creator, follow, release } from "../app/db/schema";
 import { otherAuthors, splitBacklist, type BacklistRow } from "../app/lib/backlist";
 import { creatorCandidates } from "../app/lib/releases.server";
 
-const row = (id: number, title: string, authors: string[]): BacklistRow => ({ id, title, publicationDate: "2020", authors });
+const row = (id: number, title: string, authors: string[]): BacklistRow => ({ id, title, publicationDate: "2020", authors, plot: null, plotTags: [], plotChecked: true });
 
 test("candidates carry their authors, and a row without provider data has none", () => {
   const db = createTestDb();
@@ -41,8 +41,8 @@ test("other authors are named up to three, then counted", () => {
   expect(otherAuthors(["A. Penname"], "Ann Author")).toBe("by A. Penname");
 });
 
-function render(candidates: BacklistRow[]) {
-  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(Backlist, { candidates, backlistQ: "", creatorName: "Ann Author" }) }]);
+function render(candidates: BacklistRow[], looking = false) {
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(Backlist, { candidates, backlistQ: "", creatorName: "Ann Author", looking }) }]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/"] }));
 }
 
@@ -59,4 +59,22 @@ test("with no shared books there is no second heading", () => {
   const html = render([row(1, "Alone", ["Ann Author"])]);
   expect(html).toContain("Select Alone");
   expect(html).not.toContain("With other authors");
+});
+
+test("a row shows its plot with more, at most three tags, and a Look up link", () => {
+  const long = "A ship leaves a dying world. ".repeat(10).trim();
+  const li = (html: string) => html.match(/<li[\s\S]*?<\/li>/)![0];
+  const html = li(render([{ ...row(1, "Far Ship", ["Ann Author"]), plot: long, plotTags: ["Space", "War", "Hope", "Ships"] }]));
+  expect(html).toContain(long);
+  expect(html).toContain('aria-label="More about Far Ship"');
+  expect(html).toContain("Space · War · Hope<");
+  expect(html).toMatch(/href="https:\/\/www\.google\.com\/search\?q=Far%20Ship%20Ann%20Author"/);
+  expect(li(render([{ ...row(1, "Far Ship", ["Ann Author"]), plot: "A ship leaves a dying world." }]))).not.toContain("More about");
+});
+
+test("a row waiting for its plot says so only while a lookup runs", () => {
+  const waiting = { ...row(1, "Far Ship", ["Ann Author"]), plotChecked: false };
+  expect(render([waiting], true)).toContain("Looking up the plot…");
+  expect(render([waiting])).not.toContain("Looking up the plot…");
+  expect(render([row(1, "Far Ship", ["Ann Author"])], true)).not.toContain("Looking up the plot…");
 });

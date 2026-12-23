@@ -1,21 +1,15 @@
-import { useEffect, useState } from "react";
-import { useRevalidator } from "react-router";
+import { useState } from "react";
 import { cn } from "../lib/cn";
 import { GAP } from "../lib/ui";
+import { useRefreshWhile } from "../lib/use-refresh-while";
 
-const REFRESH_MS = 2000;
 /** About six lines at the width the page gives it. */
 const LONG = 480;
 
 /** The tagline, plot and tags. `looking` means a lookup is running, so the page checks back until it is done. */
 export function BookPlot({ headline, plot, tags, looking }: { headline: string | null; plot: string | null; tags: string[]; looking: boolean }) {
   const [open, setOpen] = useState(false);
-  const { revalidate } = useRevalidator();
-  useEffect(() => {
-    if (!looking) return;
-    const t = setInterval(() => void revalidate(), REFRESH_MS);
-    return () => clearInterval(t);
-  }, [looking, revalidate]);
+  useRefreshWhile(looking);
   const long = !!plot && (plot.length > LONG || plot.split("\n").length > 6);
   return (
     <section aria-label="About this book" className="mb-5 max-w-prose space-y-2 text-sm">

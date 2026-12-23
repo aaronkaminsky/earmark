@@ -183,6 +183,13 @@
       "when": 1798051761699,
       "tag": "0025_book_details",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798051762699,
+      "tag": "0026_release_plots",
+      "breakpoints": true
     }
   ]
 }

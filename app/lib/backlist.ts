@@ -2,7 +2,9 @@ import { normalizeCreatorName, normalizeSeriesName } from "./normalize";
 
 // No server imports here: the creator page's Backlist renders with these.
 
-export type BacklistRow = { id: number; title: string; publicationDate: string | null; authors: string[] };
+/** A row's plot; plotChecked is false until the sources have been asked. */
+export type PlotFields = { plot: string | null; plotTags: string[]; plotChecked: boolean };
+export type BacklistRow = { id: number; title: string; publicationDate: string | null; authors: string[] } & PlotFields;
 
 /** One key per person, so "Tchaikovsky, Adrian" and "Adrian Tchaikovsky" count once. */
 const personKey = (name: string) => normalizeSeriesName(normalizeCreatorName(name));

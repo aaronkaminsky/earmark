@@ -96,3 +96,11 @@ test("lookupByIsbn makes no request and reports no hit", async () => {
   expect(out).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+test("a volume's description comes along, for a row no other source has a plot for", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    items: [{ id: "GB-1", volumeInfo: { title: "Jhereg", authors: ["Steven Brust"], description: "An assassin and his jhereg." } }],
+  }))));
+  const [c] = await googleBooksProvider(createTestDb()).searchWorks({ author: "Steven Brust" });
+  expect(c.description).toBe("An assassin and his jhereg.");
+});

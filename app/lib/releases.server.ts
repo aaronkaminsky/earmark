@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { creator, externalId, follow, jobRun, libraryEntry, release, series, seriesWork } from "../db/schema";
+import { creator, externalId, follow, jobRun, libraryEntry, release, series, seriesWork, work } from "../db/schema";
+import type { PlotFields } from "./backlist";
 import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
@@ -475,6 +476,12 @@ export function addReleaseToLibrary(
   const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
   return db.transaction(() => {
     const { workId } = ingestCandidate(db, bare as WorkCandidate);
+    // What the row showed is on the book's page at once; the book's own lookup still runs.
+    if (r.plot) {
+      db.update(work).set({ description: r.plot, descriptionSource: r.plotSource })
+        .where(and(eq(work.id, workId), isNull(work.description))).run();
+      db.update(work).set({ subjects: r.plotTags }).where(and(eq(work.id, workId), eq(work.subjects, "[]"))).run();
+    }
     // f.targetId is only a series id when the follow targets a series; a creator follow's
     // targetId is a creator id, and linking that into seriesWork would be wrong.
     if (opts.linkSeries && f.targetType === "series") {
@@ -556,6 +563,10 @@ export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
   return seriesCandidates(db, seriesId).map((c) => c.id);
 }
 
+type StoredPlot = { plot: string | null; plotTags: string; plotCheckedAt: string | null };
+const withPlot = <T extends StoredPlot>({ plotTags, plotCheckedAt, ...r }: T) =>
+  ({ ...r, plotTags: JSON.parse(plotTags) as string[], plotChecked: plotCheckedAt !== null });
+
 /**
  * A creator follow's pending candidates. Deliberately NOT filtered by origin, mirroring
  * seriesCandidates: this page shows everything still awaiting a decision for this author,
@@ -563,16 +574,17 @@ export function releaseIdsForSeries(db: Db, seriesId: number): number[] {
  */
 export function creatorCandidates(db: Db, creatorId: number) {
   const rows = db.$client.prepare(
-    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state, r.raw_data rawData
+    `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.language, r.state, r.raw_data rawData,
+            r.plot, r.plot_tags plotTags, r.plot_checked_at plotCheckedAt
      FROM release r
      JOIN follow f ON f.id = r.follow_id AND f.target_type = 'creator'
      WHERE f.target_id = ? AND r.state IN ('new', 'seen')
      ORDER BY r.publication_date IS NULL, r.publication_date DESC, r.title COLLATE NOCASE`,
-  ).all(creatorId) as {
+  ).all(creatorId) as ({
     id: number; title: string; publicationDate: string | null;
     provider: string; language: string | null; state: string; rawData: string | null;
-  }[];
-  return rows.map(({ rawData, ...r }) => ({ ...r, authors: rawData ? (JSON.parse(rawData) as WorkCandidate).authors ?? [] : [] }));
+  } & StoredPlot)[];
+  return rows.map(({ rawData, ...r }) => ({ ...withPlot(r), authors: rawData ? (JSON.parse(rawData) as WorkCandidate).authors ?? [] : [] }));
 }
 
 export function releaseIdsForCreator(db: Db, creatorId: number): number[] {
@@ -635,7 +647,7 @@ export type InboxCandidate = {
   language: string | null; state: "new" | "seen";
   followId: number; targetType: "series" | "creator"; targetId: number; targetName: string;
   author: string | null;
-};
+} & PlotFields;
 
 /**
  * The triage inbox: candidates still awaiting a decision. Added and dismissed rows stay in
@@ -648,11 +660,12 @@ export type InboxCandidate = {
  * never here -- that is what origin distinguishes.
  */
 export function listInboxCandidates(db: Db): InboxCandidate[] {
-  return db.$client.prepare(
+  const rows = db.$client.prepare(
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
             f.id followId, f.target_type targetType, f.target_id targetId,
             COALESCE(s.name, c.name, '(unknown)') targetName,
-            json_extract(r.raw_data, '$.authors[0]') author
+            json_extract(r.raw_data, '$.authors[0]') author,
+            r.plot, r.plot_tags plotTags, r.plot_checked_at plotCheckedAt
      FROM release r
      JOIN follow f ON f.id = r.follow_id
      LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
@@ -660,7 +673,8 @@ export function listInboxCandidates(db: Db): InboxCandidate[] {
      WHERE r.state IN ('new','seen') AND r.origin = 'sweep'
      ORDER BY r.publication_date IS NULL, r.publication_date DESC,
               r.created_at DESC, r.id DESC`,
-  ).all() as InboxCandidate[];
+  ).all() as (Omit<InboxCandidate, keyof PlotFields> & StoredPlot)[];
+  return rows.map(withPlot);
 }
 
 export type InboxGroup = {

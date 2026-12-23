@@ -12,6 +12,8 @@ export interface WorkCandidate {
   seriesName?: string;
   seriesPosition?: number;
   mediaType?: "book" | "movie" | "tv" | "podcast";
+  /** The raw plot, when a search result carries one. */
+  description?: string;
 }
 
 export interface MetadataProvider {

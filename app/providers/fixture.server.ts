@@ -220,7 +220,7 @@ const suggestFound = new Map<string, IsbnMembership>([
   ["9780000000402", { bookId: "HC-SG-3", series: [] }],
 ]);
 
-// Reserved for e2e/book-details.spec.ts: the one book the fixture source has a plot for.
+// Reserved for e2e/book-details.spec.ts: a book with a plot.
 const PLOT_ISBN = "9780000000417";
 const plotBook: WorkCandidate = {
   provider: "fixture", externalId: "F-PL1", title: "Plot Keeper", authors: ["Plot Testauthor"], isbns: [PLOT_ISBN],
@@ -229,6 +229,17 @@ const plotDetails: SourceDetails = {
   bookId: "HC-PL-1", headline: "Every book has one.", pages: 212, tags: ["Mystery", "Fiction"], rating: 4.24, ratingsCount: 31,
   description: "<p>A librarian finds that the plots of the books in her care are going missing, one by one.</p>",
 };
+
+// Reserved for e2e/row-plots.spec.ts: the first is added, the others arrive on the backlist; only Row Two has a plot.
+const ROW_AUTHOR = "Row Testauthor";
+const rowBooks: WorkCandidate[] = ["One", "Two", "Three"].map((n, i) => ({
+  provider: "fixture", externalId: `F-RW${i + 1}`, title: `Row ${n}`, authors: [ROW_AUTHOR], isbns: [`978000000042${i}`],
+}));
+const rowDetails: SourceDetails = {
+  ...plotDetails, bookId: "HC-RW-2", tags: ["Adventure"],
+  description: `A cartographer walks the edge of the map to see who keeps moving it. ${"Every night the border shifts a little closer to home. ".repeat(6)}`,
+};
+const detailsFound = new Map([[PLOT_ISBN, plotDetails], [rowBooks[1].isbns[0], rowDetails]]);
 
 const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries], [BULK_SERIES_ID, bulkEntries]]);
 const seriesMatches = [canonMatch, compareMatch, groupMatch, talesMatch, foldMatch, flagMatch, bulkMatch];
@@ -271,6 +282,9 @@ export function fixtureProvider(): MetadataProvider {
       if (title?.toLowerCase() === plotBook.title.toLowerCase()) return [plotBook];
       const suggestHit = suggestBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
       if (suggestHit) return [suggestHit];
+      const rowHit = rowBooks.find((b) => b.title.toLowerCase() === title?.toLowerCase());
+      if (rowHit) return [rowHit];
+      if (author === ROW_AUTHOR) return rowBooks;
       if (author === SUGGEST_AUTHOR) return suggestBooks;
       if (author === "Canon Testauthor" || title?.toLowerCase() === "canon dawn") return [canonBookOne];
       if (author === "Compare Testauthor") return [compareBookOne, compareExtra];
@@ -323,7 +337,7 @@ export function fixtureSeriesSource(): SeriesSource {
       return found;
     },
     async detailsById() { return new Map(); },
-    async detailsByIsbn(isbns) { return new Map(isbns.includes(PLOT_ISBN) ? [[PLOT_ISBN, plotDetails]] : []); },
+    async detailsByIsbn(isbns) { return new Map([...detailsFound].filter(([isbn]) => isbns.includes(isbn))); },
     async seriesByIsbn(isbns) {
       return new Map([...suggestFound].filter(([isbn]) => isbns.includes(isbn)));
     },

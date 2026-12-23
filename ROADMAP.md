@@ -33,6 +33,13 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Features
 
+- **Creator backlist: faster triage.** Raised 2026-12-22 while going through Adrian Tchaikovsky's 49 titles by hand (26 his alone, 23 with other authors). The first three belong together:
+  - **Add selected as want to read.** Only Dismiss works on several rows at once.
+  - **Default the status to `want_to_read`,** not `read`, which records a book as already read if you miss the menu.
+  - **Show each row's authors, and group multi-author books apart** (mostly anthologies). `release.raw_data` already holds the authors.
+  - **A "Look up" link per row,** as on Releases.
+  - **Suggest the series when adding.** Backlist adds join no series (`linkSeries: false`), so four Tyrant Philosophers and three Echoes of the Fall books need linking by hand.
+  - **Say when a book is inside a collection you own** (the *Terrible Worlds* omnibus holds three of the novellas listed).
 - **(Possible) Side series with their own name and numbering** (Crocodile #1, #2 under Dungeon Crawler Carl). Deferred 2026-12-16: just the group for now.
 - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools — reshaped by the 2026-12-14 audit** (`docs/audits/2026-12-14-data-and-ui-audit.md`). Drop "apply all Hardcover numbers" (for comics it would write wrong issue-based numbers in bulk), "clear old suggestions" (0 pending) and "rename to Hardcover's name" (four cases; manual rename exists). Keep merge-through-preview as the fix behind "Same number twice" below, and the "Needs review" worklist as a "needs attention" mark on the Series list driven by Tidy's data-gap checks.
@@ -61,8 +68,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Bugs and tech debt
 
-- **Renaming a creator to a name that is already taken shows the error page.** The creator page's Rename refuses the name on purpose (two creators can't share one), but answers with a thrown 400 (`app/routes/_app.creators_.$id.tsx`), so the whole page is replaced. Stay on the page, keep the typed name, and say "Another creator is already called X", with a link to them and a way to merge into them, which is usually what a cleanup rename wants. An empty name does the same, and so does renaming a series to a taken or empty name (`app/routes/_app.series_.$id.tsx`). Raised by the user 2026-12-22.
-- **Bump cmdk's Radix dependencies after 2026-12-21.** Slice 6 installed them with `--before=2026-11-28` (dialog 1.3.1) under the two-week rule. 1.3.2 fixes overlay taps not closing a dialog on iOS Safari and a first-frame unclickable dialog. Once the 1.3.4 line is two weeks old, update and rerun the e2e suite. Decided with the user 2026-12-12.
 - **The provider retry ladder runs in full on the first failure of a foreground button press** (`app/providers/http.server.ts`). A timeout and a per-provider cooldown bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
 - **Series page: with a rejected Hardcover token but a cached comparison, the Track mode (Volumes/Issues) toggle is unreachable,** because the Hardcover section hides when the token is rejected. Raised in slice 5b review 2026-12-12.
 - **`seriesAuthors` takes only the top 3 authors per series,** so a series with more than three credited authors won't search all of them (`app/lib/releases.server.ts`).
@@ -114,6 +119,8 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-22 — **Renaming to a taken name:** a creator or series rename that is refused (taken or empty name) stays on the page, keeps what was typed, links to the one that has the name and offers to merge into it.
+- 2026-12-22 — **Dialog update:** cmdk's Radix packages moved to the 2026-12-07 releases (dialog 1.3.4), which fix overlay taps not closing a dialog on iOS Safari.
 - 2026-12-22 — **Phase 3, background checks and phone notifications:** a daily script checks follows and sends, through ntfy, a Sunday summary of new books and an alert the day a want-to-read Unpublished book comes out; books store a full release date (from Hardcover, or typed in Details); Now warns when the runs stop. macOS only until the app is hosted. Spec `docs/superpowers/specs/2026-12-22-release-notifications-design.md`.
 - 2026-12-22 — **ISBN handling:** search adds keep an ISBN-10 only when it matches the ISBN-13; add by hand rejects a wrong check digit ("That isn't a valid ISBN — check the digits.") and, when the ISBN is already in the library, stays on the form naming that book with Open that book / Add anyway without the ISBN. Live: 354 mismatched ISBN-10s cleared (list `data/isbn-cleanup-2026-12-22.tsv`). Spec `docs/superpowers/specs/2026-12-22-isbn-handling-design.md`.
 - 2026-12-21 — **Collection override:** a "Collection of stories" checkbox in a book's Details overrides Hardcover's compilation flag either way; the series-row toggle works on Hardcover-flagged rows too. Spec `docs/superpowers/specs/2026-12-21-collection-override-design.md`.

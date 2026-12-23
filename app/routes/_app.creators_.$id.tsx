@@ -1,15 +1,16 @@
 import { eq } from "drizzle-orm";
-import { Form, Link, redirect, useLoaderData } from "react-router";
+import { data, Form, Link, redirect, useActionData, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.creators_.$id";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { RenameNotice, type RenameProblem } from "../components/RenameNotice";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { creator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { creatorDetail, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
+import { creatorDetail, CreatorNameTakenError, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
 import { FOLLOW_STATUSES, getCreatorFollow, setCreatorFollowStatus, type FollowStatus } from "../lib/follows.server";
 import { isLibraryStatus, LIBRARY_STATUSES } from "../lib/library-status";
 import {
@@ -57,9 +58,15 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
 
   if (intent === "rename") {
+    const name = String(form.get("name") ?? "");
+    const refuse = (rename: RenameProblem) => data({ rename }, { status: 400 });
+    if (!name.trim()) return refuse({ error: "Enter a name.", name });
     try {
-      renameCreator(db, id, String(form.get("name") ?? ""));
+      renameCreator(db, id, name);
     } catch (e) {
+      if (e instanceof CreatorNameTakenError) {
+        return refuse({ error: `Another creator is already called "${e.taken.name}".`, name, taken: e.taken });
+      }
       const message = e instanceof Error ? e.message : "rename failed";
       throw new Response(message, { status: message === "creator not found" ? 404 : 400 });
     }
@@ -124,6 +131,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
 export default function CreatorPage() {
   const { creator, mergeCandidates, mergeQ, follow, candidates, backlistQ } = useLoaderData<typeof loader>();
+  const rename = useActionData<typeof action>()?.rename;
   return (
     <div>
       <PageHeader title={creator.name} />
@@ -149,9 +157,10 @@ export default function CreatorPage() {
           )}
         </Form>
 
-        <Form method="post" className="flex items-center gap-2">
+        {/* Keyed so that merging into another creator from the notice shows their name, not the refused one. */}
+        <Form key={creator.id} method="post" className="flex items-center gap-2">
           <input type="hidden" name="intent" value="rename" />
-          <Input name="name" defaultValue={creator.name} aria-label="Creator name" />
+          <Input name="name" defaultValue={rename?.name ?? creator.name} aria-label="Creator name" />
           <Button type="submit" variant="secondary">Rename</Button>
         </Form>
 
@@ -163,6 +172,19 @@ export default function CreatorPage() {
             <input type="hidden" name="intent" value="delete_creator" />
             <Button type="submit" variant="secondary">Delete creator</Button>
           </Form>
+        ) : null}
+
+        {rename ? (
+          <RenameNotice problem={rename} takenHref={rename.taken && `/creators/${rename.taken.id}`}>
+            <Form
+              method="post" action={`/creators/${rename.taken?.id}`}
+              onSubmit={(e) => { if (!confirm(`Merge "${creator.name}" into "${rename.taken?.name}"? This cannot be undone.`)) e.preventDefault(); }}
+            >
+              <input type="hidden" name="intent" value="merge_creator" />
+              <input type="hidden" name="sourceId" value={creator.id} />
+              <Button type="submit" variant="secondary" size="sm">Merge {creator.name} into them</Button>
+            </Form>
+          </RenameNotice>
         ) : null}
       </div>
 

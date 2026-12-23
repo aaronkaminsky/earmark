@@ -175,15 +175,20 @@ test("rename to a name already used by another series of the same type 400s", as
   const form = new FormData();
   form.set("intent", "rename");
   form.set("name", "Taken Name");
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest(`http://x/series/${target.id}`, { method: "POST", body: form }),
-      params: { id: String(target.id) },
-    });
-  } catch (e) { caught = e; }
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(400);
+  const rename = async () => (action as any)({
+    request: await authedRequest(`http://x/series/${target.id}`, { method: "POST", body: form }),
+    params: { id: String(target.id) },
+  });
+  const res = await rename();
+  expect(res.init.status).toBe(400);
+  expect(res.data.rename).toEqual({
+    error: 'Another series is already called "Taken Name".', name: "Taken Name",
+    taken: { id: all.find((x) => x.name === "Taken Name")!.id, name: "Taken Name" },
+  });
+  form.set("name", " ");
+  const empty = await rename();
+  expect(empty.init.status).toBe(400);
+  expect(empty.data.rename).toEqual({ error: "Enter a name.", name: " " });
   expect(db.select().from(series).where(eq(series.id, target.id)).all()[0].name).toBe("Rename Me");
 });
 

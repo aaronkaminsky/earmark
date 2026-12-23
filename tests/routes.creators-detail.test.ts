@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
 import { creator, follow, release, work, workCreator } from "../app/db/schema";
@@ -60,10 +61,23 @@ test("rename updates the creator and rejects a collision with 400", async () => 
   expect(ok.status).toBe(302);
   expect(creatorDetail(db, a.id)?.name).toBe("Renamed Fine");
 
-  let caught: any;
-  try { await post(a.id, { intent: "rename", name: "taken name" }); } catch (e) { caught = e; }
-  expect(caught.status).toBe(400);
+  const [taken] = db.select().from(creator).where(eq(creator.name, "Taken Name")).all();
+  const res: any = await post(a.id, { intent: "rename", name: "taken name" });
+  expect(res.init.status).toBe(400);
+  expect(res.data.rename).toEqual({
+    error: 'Another creator is already called "Taken Name".', name: "taken name", taken: { id: taken.id, name: "Taken Name" },
+  });
   expect(creatorDetail(db, a.id)?.name).toBe("Renamed Fine");
+});
+
+test("renaming to nothing asks for a name, and an unknown creator is still a 404", async () => {
+  const [a] = getDb().insert(creator).values({ name: "Keeps Name" }).returning().all();
+  const res: any = await post(a.id, { intent: "rename", name: "   " });
+  expect(res.init.status).toBe(400);
+  expect(res.data.rename).toEqual({ error: "Enter a name.", name: "   " });
+  expect(creatorDetail(getDb(), a.id)?.name).toBe("Keeps Name");
+  const caught: any = await post(999999, { intent: "rename", name: "Nobody" }).catch((e) => e);
+  expect(caught.status).toBe(404);
 });
 
 test("delete_creator removes a creator with no works and refuses one with works", async () => {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { clearAnswers } from "../lib/series-answers.server";
 import { and, eq, inArray, ne } from "drizzle-orm";
-import { Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { data, Form, Link, redirect, useActionData, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.series_.$id";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -10,6 +10,7 @@ import { CoverThumb } from "../components/CoverThumb";
 import { EditSection } from "../components/EditSection";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { RenameNotice, type RenameProblem } from "../components/RenameNotice";
 import { RowMenu } from "../components/RowMenu";
 import { KindForm, SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
@@ -112,8 +113,10 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(`/series/${seriesId}`);
   }
   if (intent === "rename") {
-    const name = String(form.get("name") ?? "").trim();
-    if (!name) throw new Response("bad name", { status: 400 });
+    const typed = String(form.get("name") ?? "");
+    const name = typed.trim();
+    const refuse = (rename: RenameProblem) => data({ rename }, { status: 400 });
+    if (!name) return refuse({ error: "Enter a name.", name: typed });
     const seriesId = Number(params.id);
     const db = getDb();
     const [current] = db.select().from(series).where(eq(series.id, seriesId)).all();
@@ -121,7 +124,9 @@ export async function action({ request, params }: Route.ActionArgs) {
     const [collision] = db.select().from(series)
       .where(and(eq(series.name, name), eq(series.mediaType, current.mediaType), ne(series.id, seriesId))).all();
     if (collision) {
-      throw new Response("name already used by another series of this type — use merge instead", { status: 400 });
+      return refuse({
+        error: `Another series is already called "${collision.name}".`, name: typed, taken: { id: collision.id, name: collision.name },
+      });
     }
     db.update(series).set({ name }).where(eq(series.id, seriesId)).run();
     return redirect(`/series/${seriesId}`);
@@ -414,6 +419,7 @@ function kindGroups<T extends KindedWork>(works: T[]): { kind: SeriesKind; headi
 
 export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
+  const rename = useActionData<typeof action>()?.rename;
   const last = p.works.find((w) => w.workId === p.lastReadWorkId);
   const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
   const also = p.works.find((w) => w.workId === p.alsoNext?.workId);
@@ -445,7 +451,7 @@ export default function SeriesPage() {
   const [sp] = useSearchParams();
   const manage = sp.get("manage");
   const maintenanceOpen = manage === "rename" || manage === "merge" ? manage : null;
-  const showMaintenance = maintenanceOpen !== null || p.mergeQ !== "";
+  const showMaintenance = maintenanceOpen !== null || !!rename || p.mergeQ !== "";
   const ITEM = "block w-full rounded px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800";
   return (
     <div>
@@ -810,13 +816,24 @@ export default function SeriesPage() {
       {showMaintenance ? (
         <Card className="mt-6">
           <section id="series-maintenance" aria-label="Series maintenance" className="scroll-mt-4 space-y-4">
-            <details open={maintenanceOpen === "rename" ? true : undefined}>
+            <details open={maintenanceOpen === "rename" || rename ? true : undefined}>
               <summary className="cursor-pointer text-sm font-medium">Rename…</summary>
               <Form method="post" preventScrollReset className="mt-3 flex items-center gap-2">
                 <input type="hidden" name="intent" value="rename" />
-                <Input name="name" defaultValue={p.seriesName} aria-label="Series name" />
+                <Input name="name" defaultValue={rename?.name ?? p.seriesName} aria-label="Series name" />
                 <Button type="submit" variant="secondary">Rename</Button>
               </Form>
+              {rename ? (
+                <div className="mt-2">
+                  <RenameNotice problem={rename} takenHref={rename.taken && `/series/${rename.taken.id}`}>
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="merge" />
+                      <input type="hidden" name="targetId" value={rename.taken?.id} />
+                      <Button type="submit" variant="secondary" size="sm">Merge this series into it</Button>
+                    </Form>
+                  </RenameNotice>
+                </div>
+              ) : null}
             </details>
             <details open={maintenanceOpen === "merge" || p.mergeQ !== "" ? true : undefined}>
               <summary className="cursor-pointer text-sm font-medium">Merge into another series…</summary>

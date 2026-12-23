@@ -140,6 +140,59 @@ test("merge one creator into another", async ({ page }) => {
   await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(0);
 });
 
+test("renaming to a taken name says so and offers to merge into the other creator", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  // Two creators this spec owns, removed again below for the specs that share this database.
+  await page.goto("/?q=dune messiah");
+  await page.click("table >> text=Dune Messiah");
+  await page.waitForURL(/\/works\/\d+/);
+  const workUrl = page.url();
+  await page.getByLabel("Edit Creators").click();
+  for (const name of ["Rename Keeper", "Rename Double"]) {
+    await page.fill('input[name="name"]', name);
+    await page.click("button:has-text('Add creator')");
+    await expect(page.locator("details li", { hasText: name })).toBeVisible();
+  }
+
+  try {
+    await page.locator("li", { hasText: "Rename Double" }).locator("a").first().click();
+    await page.waitForURL(/\/creators\/\d+/);
+    await page.fill('input[name="name"]', "rename keeper");
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+
+    const alert = page.getByRole("alert").filter({ hasText: 'Another creator is already called "Rename Keeper".' });
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Rename Double" })).toBeVisible();
+    await expect(page.locator('input[name="name"]')).toHaveValue("rename keeper");
+
+    page.once("dialog", (d) => d.accept());
+    await alert.getByRole("button", { name: "Merge Rename Double into them" }).click();
+    await expect(page.getByRole("heading", { name: "Rename Keeper" })).toBeVisible();
+    // The box belongs to the creator now on screen, not to the rename that was refused.
+    await expect(page.locator('input[name="name"]')).toHaveValue("Rename Keeper");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await page.goto(workUrl);
+    await expect(page.locator("details li", { hasText: "Rename Double" })).toHaveCount(0);
+  } finally {
+    try {
+      await page.goto(workUrl);
+      await page.getByLabel("Edit Creators").click();
+      for (const name of ["Rename Keeper", "Rename Double"]) {
+        const row = page.locator("details li", { hasText: name });
+        if (await row.count()) await row.locator("button", { hasText: "Remove" }).click();
+      }
+    } catch {
+      // Cleanup-only failure must not replace the real assertion error above.
+    }
+  }
+  await expect(page.locator("li", { hasText: "Rename Keeper" })).toHaveCount(0);
+});
+
 test("follow an author, see them listed, then archive", async ({ page }) => {
   await page.goto("/");
   await page.fill('input[name="password"]', "e2e-password");

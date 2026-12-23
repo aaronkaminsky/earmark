@@ -119,6 +119,8 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-22 — **Renaming to a taken name:** a creator or series rename that is refused (taken or empty name) stays on the page, keeps what was typed, links to the one that has the name and offers to merge into it.
+- 2026-12-22 — **Dialog update:** cmdk's Radix packages moved to the 2026-12-07 releases (dialog 1.3.4), which fix overlay taps not closing a dialog on iOS Safari.
 - 2026-12-22 — **Phase 3, background checks and phone notifications:** a daily script checks follows and sends, through ntfy, a Sunday summary of new books and an alert the day a want-to-read Unpublished book comes out; books store a full release date (from Hardcover, or typed in Details); Now warns when the runs stop. macOS only until the app is hosted. Spec `docs/superpowers/specs/2026-12-22-release-notifications-design.md`.
 - 2026-12-22 — **ISBN handling:** search adds keep an ISBN-10 only when it matches the ISBN-13; add by hand rejects a wrong check digit ("That isn't a valid ISBN — check the digits.") and, when the ISBN is already in the library, stays on the form naming that book with Open that book / Add anyway without the ISBN. Live: 354 mismatched ISBN-10s cleared (list `data/isbn-cleanup-2026-12-22.tsv`). Spec `docs/superpowers/specs/2026-12-22-isbn-handling-design.md`.
 - 2026-12-21 — **Collection override:** a "Collection of stories" checkbox in a book's Details overrides Hardcover's compilation flag either way; the series-row toggle works on Hardcover-flagged rows too. Spec `docs/superpowers/specs/2026-12-21-collection-override-design.md`.

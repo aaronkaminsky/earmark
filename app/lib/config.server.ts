@@ -1,5 +1,5 @@
 import type { NtfyConfig } from "./ntfy.server";
-import { isVisionModel, type VisionModel } from "./vision-pricing";
+import { DEFAULT_VISION_MODEL, visionModelNamed, type VisionModel } from "./vision-pricing";
 
 export function databasePath(): string {
   return process.env.DATABASE_PATH ?? "data/app.db";
@@ -38,8 +38,7 @@ export function borrowSearchUrl(): string {
  * env var must not stop the whole app from starting.
  */
 export function defaultVisionModel(): VisionModel {
-  const v = process.env.VISION_MODEL;
-  return v && isVisionModel(v) ? v : "claude-opus-5-5";
+  return visionModelNamed(process.env.VISION_MODEL ?? "") ?? DEFAULT_VISION_MODEL;
 }
 
 export function fixtureVision(): boolean {

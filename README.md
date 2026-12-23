@@ -87,7 +87,7 @@ notification settings, which the image can't use yet.
 | `GOOGLE_BOOKS_API_KEY` | no | Raises the Google Books quota for book lookups. |
 | `HARDCOVER_API_TOKEN` | no | Series lists from Hardcover. See below. |
 | `ANTHROPIC_API_KEY` | no | Enables shelf scanning. See below. |
-| `VISION_MODEL` | no | Model for shelf scanning: `claude-opus-5-5` (default), `claude-sonnet-5-5` or `claude-haiku-5-5`. |
+| `VISION_MODEL` | no | Model for shelf scanning: `opus` (default), `sonnet` or `haiku`, each meaning the version the app lists. |
 | `SCANS_DIR` | no | Where scanned photographs are kept. Defaults to `data/scans` (`/data/scans` under Docker). |
 | `BORROW_SEARCH_URL` | no | Your library's catalogue search for the "Borrow" links, with `{query}` where the search terms go, e.g. `https://yourlibrary.bibliocommons.com/v2/search?query={query}&searchType=keyword`. Defaults to WorldCat. |
 | `BACKUP_DIR`, `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | no | See [Backups](#backups). |

@@ -1,29 +1,39 @@
-export const VISION_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
-export type VisionModel = (typeof VISION_MODELS)[number];
+/**
+ * The models a scan can use, best first; the first is the default. When a new one comes out, change its id, label
+ * and prices here, and read its migration guide for changes to the request in vision.server.ts.
+ *
+ * Prices are list prices in USD per million tokens, as of 2026-12-23.
+ * https://platform.claude.com/docs/en/about-claude/pricing
+ * Haiku 5.5's rate is for prompts of 100K tokens or fewer ($0.50/$2.50 above); a scan is one image and a short
+ * prompt, far below that.
+ *
+ * imageTokenCap: all three are in the high-resolution tier (Claude 4.7 and later), 2576px and 4784 tokens.
+ */
+const MODELS = [
+  { name: "opus", id: "claude-opus-5-6", label: "Opus 5.6", prices: { input: 4, output: 20 }, imageTokenCap: 4784 },
+  { name: "sonnet", id: "claude-sonnet-5-6", label: "Sonnet 5.6", prices: { input: 2, output: 10 }, imageTokenCap: 4784 },
+  { name: "haiku", id: "claude-haiku-5-5", label: "Haiku 5.5", prices: { input: 0.1, output: 0.5 }, imageTokenCap: 4784 },
+] as const;
+
+export type VisionModel = (typeof MODELS)[number]["id"];
+export const VISION_MODELS: readonly VisionModel[] = MODELS.map((m) => m.id);
+export const DEFAULT_VISION_MODEL: VisionModel = MODELS[0].id;
+
+const byId = <T>(pick: (m: (typeof MODELS)[number]) => T) =>
+  Object.fromEntries(MODELS.map((m) => [m.id, pick(m)])) as Record<VisionModel, T>;
+export const PRICES = byId<{ input: number; output: number }>((m) => m.prices);
+export const MODEL_LABELS = byId<string>((m) => m.label);
+const IMAGE_TOKEN_CAP = byId<number>((m) => m.imageTokenCap);
 
 export function isVisionModel(v: string): v is VisionModel {
   return (VISION_MODELS as readonly string[]).includes(v);
 }
 
-/**
- * List prices in USD per million tokens, as of 2026-11-28.
- * https://platform.claude.com/docs/en/pricing
- *
- * Haiku 5.5's rate is for prompts of 100K tokens or fewer ($0.50/$2.50 above); a scan
- * is one image and a short prompt, far below that.
- */
-export const PRICES: Record<VisionModel, { input: number; output: number }> = {
-  "claude-opus-5-5": { input: 4, output: 20 },
-  "claude-sonnet-5-5": { input: 2, output: 10 },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
-};
-
-/** All three are in the high-resolution tier (Claude 4.7 and later): 2576px, 4784 tokens. */
-const IMAGE_TOKEN_CAP: Record<VisionModel, number> = {
-  "claude-opus-5-5": 4784,
-  "claude-sonnet-5-5": 4784,
-  "claude-haiku-5-5": 4784,
-};
+/** The model a setting names: "sonnet", or any Sonnet's id, is the Sonnet listed above. Null when it names none. */
+export function visionModelNamed(v: string): VisionModel | null {
+  const name = v.trim().toLowerCase();
+  return MODELS.find((m) => name === m.name || name.startsWith(`claude-${m.name}-`))?.id ?? null;
+}
 
 const PIXELS_PER_TOKEN = 750;
 /** Title, authors, and JSON scaffolding for one extracted book. */

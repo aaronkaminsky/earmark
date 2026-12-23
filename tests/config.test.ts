@@ -85,18 +85,29 @@ test("anthropicApiKey treats an empty string as unset", async () => {
   expect(anthropicApiKey()).toBeUndefined();
 });
 
-test("defaultVisionModel defaults to Opus 5.5 and honours a valid override", async () => {
+test("defaultVisionModel defaults to Opus 5.6 and honours a valid override", async () => {
   const { defaultVisionModel } = await import("../app/lib/config.server");
-  expect(defaultVisionModel()).toBe("claude-opus-5-5");
-  process.env.VISION_MODEL = "claude-sonnet-5-5";
-  expect(defaultVisionModel()).toBe("claude-sonnet-5-5");
+  expect(defaultVisionModel()).toBe("claude-opus-5-6");
+  process.env.VISION_MODEL = "claude-sonnet-5-6";
+  expect(defaultVisionModel()).toBe("claude-sonnet-5-6");
+});
+
+test("VISION_MODEL takes a plain name, and an older id means the current model of that name", async () => {
+  const { defaultVisionModel } = await import("../app/lib/config.server");
+  for (const [value, model] of [
+    ["sonnet", "claude-sonnet-5-6"], [" Haiku ", "claude-haiku-5-5"], ["opus", "claude-opus-5-6"],
+    ["claude-sonnet-5-5", "claude-sonnet-5-6"], ["claude-haiku-4-5", "claude-haiku-5-5"],
+  ]) {
+    process.env.VISION_MODEL = value;
+    expect(defaultVisionModel(), value).toBe(model);
+  }
 });
 
 test("defaultVisionModel falls back rather than throwing on an unknown model", async () => {
   // Starting the whole app must not fail because of a typo in an optional env var.
   process.env.VISION_MODEL = "claude-3-opus-20240229";
   const { defaultVisionModel } = await import("../app/lib/config.server");
-  expect(defaultVisionModel()).toBe("claude-opus-5-5");
+  expect(defaultVisionModel()).toBe("claude-opus-5-6");
 });
 
 test("fixtureVision is true only for exactly \"1\"", async () => {

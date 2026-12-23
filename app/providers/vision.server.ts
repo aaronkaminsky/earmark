@@ -157,8 +157,8 @@ export async function extractBooks(
 
   const client = new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetries: 1 });
 
-  // Server-side refusal fallback ("default" routing) is documented for Opus 5.5 and
-  // Sonnet 5.5. Haiku 5.5 has none: "default" does nothing there and a model list is a
+  // Server-side refusal fallback ("default" routing) is documented for Opus 5.6 and
+  // Sonnet 5.6. Haiku 5.5 has none: "default" does nothing there and a model list is a
   // 400, which would misread as a generic bad_response, so it is not sent for Haiku.
   const fallbackParams = opts.model === "claude-haiku-5-5"
     ? {}
@@ -197,6 +197,12 @@ export async function extractBooks(
       "the response was cut off before it finished; photograph a narrower section of shelf and try again",
       { usage },
     );
+  }
+
+  // From Claude 5.6 on, output that never matched the schema ends this way; it can be cut short, so it is not read.
+  // The installed SDK's types don't list it yet.
+  if ((res.stop_reason as string | null) === "schema_enforcement_failed") {
+    throw new VisionError("bad_response", "the response didn't match the schema", { usage });
   }
 
   const text = res.content.find((b) => b.type === "text");

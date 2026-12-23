@@ -16,15 +16,9 @@ import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
 import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend, waitingScans } from "../lib/scan.server";
 import { createLatest } from "../lib/latest";
 import { resizeToJpeg, type Resized } from "../lib/resize-image";
-import { PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel, type VisionModel } from "../lib/vision-pricing";
+import { MODEL_LABELS, PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
 import { extractBooks, VisionError, type ImageMediaType, type VisionErrorKind } from "../providers/vision.server";
-
-const MODEL_LABELS: Record<VisionModel, string> = {
-  "claude-opus-5-5": "Opus 5.5",
-  "claude-sonnet-5-5": "Sonnet 5.5",
-  "claude-haiku-5-5": "Haiku 5.5",
-};
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

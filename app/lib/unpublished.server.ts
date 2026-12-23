@@ -39,8 +39,9 @@ export function noteFutureRelease(db: Db, workId: number, raw: string | null | u
 
 /**
  * Notices Unpublished books that have come out. The date is Hardcover's, else the stored one (a January 1 from Hardcover
- * is only a year). On or before today it publishes the book; later, it fills in the year and keeps the book Unpublished.
- * Without a date, a book is published as due once its year is over.
+ * is only a year). A later year from Hardcover with no date means the book slipped, so the stored date goes, typed or
+ * not: a missing date is better than a false "Out today". On or before today the date publishes the book; later, it fills
+ * in the year and keeps the book Unpublished. Without a date, a book is published as due once its year is over.
  * Published here means: year set, flag cleared, and a notice for Tidy's "Newly published". Hardcover failing changes
  * nothing it would have answered; the due path still runs.
  */
@@ -64,8 +65,10 @@ export async function checkUnpublished(db: Db, source: SeriesSource | null, now 
   let dated = 0;
   for (const r of rows) {
     const hc = r.hardcoverId ? dates.get(r.hardcoverId) : undefined;
-    const date = providerReleaseDate(hc?.releaseDate) ?? r.releaseDate;
-    const known = date ? Number(date.slice(0, 4)) : hc?.releaseYear ?? null;
+    const hcYear = hc?.releaseYear ?? (hc?.releaseDate ? Number(hc.releaseDate.slice(0, 4)) : null);
+    const slipped = hcYear != null && r.releaseDate != null && hcYear > Number(r.releaseDate.slice(0, 4));
+    const date = providerReleaseDate(hc?.releaseDate) ?? (slipped ? null : r.releaseDate);
+    const known = date ? Number(date.slice(0, 4)) : hcYear;
     const year = known ?? r.year;
     if (date ? date <= today : year != null && year < thisYear(now)) {
       db.update(work).set({ firstPublicationYear: year, releaseDate: date, unpublished: false, publishedNoticeAt: stamp }).where(eq(work.id, r.id)).run();

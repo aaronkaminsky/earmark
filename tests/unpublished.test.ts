@@ -177,12 +177,25 @@ test("a stored date publishes an unlinked book on the day, not before", async ()
   expect(row(db, tomorrow).unpublished).toBe(true);
 });
 
-test("a Hardcover year alone does not override a stored date", async () => {
-  const db = createTestDb();
-  const id = book(db, { hardcover: "1", year: 2027 });
-  dated(db, id, "2027-06-01");
-  await checkUnpublished(db, stub({ "1": { releaseDate: null, releaseYear: 2028 } }), now);
-  expect(row(db, id)).toMatchObject({ releaseDate: "2027-06-01", firstPublicationYear: 2027, unpublished: true });
+test("a later Hardcover year without a date drops the stored date, even one that has arrived", async () => {
+  // Year only, and the January 1 placeholder with and without its year.
+  for (const hc of [{ releaseDate: null, releaseYear: 2028 }, { releaseDate: "2028-01-01", releaseYear: 2028 }, { releaseDate: "2028-01-01", releaseYear: null }]) {
+    const db = createTestDb();
+    const id = book(db, { hardcover: "1", year: 2026 });
+    dated(db, id, "2026-12-17");
+    await checkUnpublished(db, stub({ "1": hc }), now);
+    expect(row(db, id)).toMatchObject({ releaseDate: null, firstPublicationYear: 2028, unpublished: true, publishedNoticeAt: null });
+  }
+});
+
+test("a Hardcover year that is the same, earlier or missing keeps the stored date", async () => {
+  for (const releaseYear of [2027, 2026, null]) {
+    const db = createTestDb();
+    const id = book(db, { hardcover: "1", year: 2027 });
+    dated(db, id, "2027-06-01");
+    await checkUnpublished(db, stub({ "1": { releaseDate: null, releaseYear } }), now);
+    expect(row(db, id)).toMatchObject({ releaseDate: "2027-06-01", firstPublicationYear: 2027, unpublished: true });
+  }
 });
 
 test("a full Hardcover date replaces a stored one that has passed", async () => {

@@ -14,6 +14,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "./series-groups";
 import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
+import { setStatus } from "./read-dates.server";
 import { answersFor, clearAnswers, keepPosition, markUnlistedOk, rejectPairing } from "./series-answers.server";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
@@ -192,10 +193,10 @@ export const COLD_CACHE_MESSAGE =
   "Hardcover's list for this series isn't loaded, so nothing was changed. Choose Load Hardcover comparison in the Hardcover section, then try again.";
 const STALE_PAGE_MESSAGE = "That part of the page is out of date. Reload and try again.";
 
-/** Sets the user's status on a work in the series: an override, with no read event. */
+/** Sets the user's status on a work in the series; finishing it records a reading. */
 export function setSeriesWorkStatus(db: Db, seriesId: number, workId: number, status: LibraryStatus): void {
   if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
-  upsertLibraryEntry(db, workId, { status, statusOverridden: true });
+  setStatus(db, workId, status);
 }
 
 /** A group of the cached comparison; an unmatched series, a cold cache or a stale key is a user-facing error. */
@@ -209,7 +210,7 @@ async function cachedGroup(db: Db, source: SeriesSource, seriesId: number, key: 
   return { s, group };
 }
 
-/** Marks read every unfinished work from the group's first row through bookId; returns how many changed. */
+/** Marks read every unfinished work from the group's first row through bookId, undated: this catches up on the past. Returns how many changed. */
 export async function markReadUpToHere(
   db: Db, source: SeriesSource, seriesId: number, key: string, bookId: string,
 ): Promise<number> {

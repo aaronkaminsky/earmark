@@ -4,6 +4,7 @@ import { createTestDb } from "../app/db/client.server";
 import { collectionContent, consumptionEvent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
+import { localDay } from "../app/lib/read-date";
 import { matchKey } from "../app/lib/normalize";
 import {
   addAllMissing, addSeriesMember, applyMemberPosition, COLD_CACHE_MESSAGE, CompareError, markReadUpToHere, setSeriesWorkStatus, dismissSeriesMember, linkWorkToMember, loadComparison,
@@ -38,7 +39,7 @@ const workIdOf = (db: Db, title: string) => db.select().from(work).where(eq(work
 const links = (db: Db) => db.select().from(externalId).where(eq(externalId.provider, "hardcover")).all()
   .map((x) => [x.entityId, x.value]);
 
-test("addSeriesMember as read: new work, identity link, position, entry and a dated read event", async () => {
+test("addSeriesMember as read: new work, identity link, position, entry and an undated read event", async () => {
   const db = createTestDb();
   const id = seed(db);
   const workId = await addSeriesMember(db, source, id, "HB2", "read");
@@ -49,7 +50,7 @@ test("addSeriesMember as read: new work, identity link, position, entry and a da
   const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, workId)).all();
   expect(events).toHaveLength(1);
   expect(events[0]).toMatchObject({ source: "manual" });
-  expect(events[0].occurredAt).not.toBeNull();
+  expect(events[0].occurredAt).toBeNull();
 });
 
 test("addSeriesMember as want_to_read records no read event, and marks a pending release added", async () => {
@@ -64,14 +65,11 @@ test("addSeriesMember as want_to_read records no read event, and marks a pending
   expect(db.select().from(release).get()!.state).toBe("added");
 });
 
-test("addSeriesMember as in_progress records a dated read event", async () => {
+test("addSeriesMember as in_progress records no read event", async () => {
   const db = createTestDb();
   const id = seed(db);
   const workId = await addSeriesMember(db, source, id, "HB2", "in_progress");
-  const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, workId)).all();
-  expect(events).toHaveLength(1);
-  expect(events[0]).toMatchObject({ source: "manual" });
-  expect(events[0].occurredAt).not.toBeNull();
+  expect(db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, workId)).all()).toEqual([]);
 });
 
 test("addSeriesMember refuses a book that is not in the list, without writing", async () => {
@@ -573,7 +571,7 @@ test("markReadUpToHere refuses an unknown group key or anchor, without writing",
   expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
 });
 
-test("addAllMissing adds every missing member with the status and a dated event, leaving owned works alone", async () => {
+test("addAllMissing adds every missing member with the status and an undated event, leaving owned works alone", async () => {
   const db = createTestDb();
   const id = seed(db);
   const one = workIdOf(db, "Act One");
@@ -587,7 +585,7 @@ test("addAllMissing adds every missing member with the status and a dated event,
     const ev = eventsOf(db, w);
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ source: "manual" });
-    expect(ev[0].occurredAt).not.toBeNull();
+    expect(ev[0].occurredAt).toBeNull();
   }
   expect(entryOf(db, one)!.status).toBe("abandoned");
   expect(eventsOf(db, one)).toEqual([]);
@@ -675,4 +673,12 @@ test("adding a missing series book that is still to come keeps its date and mark
   const dated: SeriesSource = { ...source, async listMembers() { return [MEMBERS[0], { ...MEMBERS[1], releaseDate, releaseYear: Number(releaseDate.slice(0, 4)) }]; } };
   const workId = await addSeriesMember(db, dated, id, "HB2", "want_to_read");
   expect(db.select().from(work).where(eq(work.id, workId)).get()).toMatchObject({ releaseDate, unpublished: true });
+});
+
+test("finishing a book from its series records a reading today", async () => {
+  const db = createTestDb();
+  const id = seed(db);
+  const workId = await addSeriesMember(db, source, id, "HB2", "want_to_read");
+  setSeriesWorkStatus(db, id, workId, "read");
+  expect(eventsOf(db, workId).map((e) => e.occurredAt)).toEqual([localDay()]);
 });

@@ -5,11 +5,13 @@ import { mediaTypeIcon } from "./icons";
 const SIZE_STYLES = {
   sm: "h-14 w-10",
   lg: "h-48 w-32",
+  page: "aspect-[2/3] w-28 md:w-full",
 };
 
 const ICON_SIZE_STYLES = {
   sm: "h-5 w-5",
   lg: "h-10 w-10",
+  page: "h-10 w-10",
 };
 
 export function CoverThumb({
@@ -20,7 +22,7 @@ export function CoverThumb({
 }: {
   coverUrl: string | null | undefined;
   mediaType: string;
-  size?: "sm" | "lg";
+  size?: "sm" | "lg" | "page";
   className?: string;
 }) {
   const Icon = mediaTypeIcon(mediaType);

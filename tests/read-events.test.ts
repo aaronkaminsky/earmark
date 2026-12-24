@@ -19,12 +19,12 @@ function seedRelease(db: ReturnType<typeof createTestDb>, title: string) {
 const eventsFor = (db: ReturnType<typeof createTestDb>, workId: number) =>
   db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, workId)).all();
 
-test("adding a release as read records one dated manual event; want_to_read records none", async () => {
+test("adding a release as read records one undated manual event; want_to_read records none", async () => {
   const db = createTestDb();
   const readId = addReleaseToLibrary(db, seedRelease(db, "Ev Read"), { status: "read", linkSeries: true });
   const wantId = addReleaseToLibrary(db, seedRelease(db, "Ev Want"), { status: "want_to_read", linkSeries: true });
   expect(eventsFor(db, readId).map((e) => e.source)).toEqual(["manual"]);
-  expect(eventsFor(db, readId)[0].occurredAt).not.toBeNull();
+  expect(eventsFor(db, readId)[0].occurredAt).toBeNull();
   expect(eventsFor(db, wantId)).toEqual([]);
 });
 

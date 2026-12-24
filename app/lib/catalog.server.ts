@@ -219,13 +219,9 @@ export function addConsumptionEvent(
   db.insert(consumptionEvent).values({ workId, ...e }).run();
 }
 
-/**
- * Marking a book read (or in progress) is a statement about now, so the manual event is dated now;
- * seriesProgress orders "last read" by occurred_at, and an undated event never moves it.
- */
+/** A book added as already read: recorded, but with no date, since nobody said when. See read-dates.server.ts. */
 export function recordManualRead(db: Db, workId: number, status: LibraryStatus): void {
-  if (status !== "read" && status !== "in_progress") return;
-  addConsumptionEvent(db, workId, { source: "manual", occurredAt: new Date().toISOString() });
+  if (status === "read") addConsumptionEvent(db, workId, { source: "manual" });
 }
 
 export function findDuplicateWorkGroups(db: Db): { key: string; works: { id: number; title: string }[] }[] {

@@ -303,7 +303,15 @@ export function seriesProgress(db: Db, seriesId: number) {
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      LEFT JOIN (
-       SELECT work_id, max(occurred_at) max_occurred, max(source_ordinal) max_ordinal
+       -- Only for ordering. A book added as read has no date, and counts from when that was recorded;
+       -- timestamps go to local time, and a day the user gave comes after them on the same day.
+       SELECT work_id, max(CASE
+                WHEN occurred_at LIKE '%T%' THEN datetime(occurred_at, 'localtime')
+                WHEN length(occurred_at) = 10 THEN occurred_at || ' 24'
+                WHEN occurred_at IS NOT NULL THEN occurred_at
+                WHEN source = 'manual' THEN datetime(created_at, 'localtime')
+              END) max_occurred,
+              max(source_ordinal) max_ordinal
        FROM consumption_event GROUP BY work_id
      ) ce ON ce.work_id = w.id
      WHERE sw.series_id = ?

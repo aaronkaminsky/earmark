@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
 import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
@@ -18,12 +18,13 @@ import { addedFrom } from "../lib/added-from.server";
 import { expectsCreators } from "../lib/media";
 import { GAP } from "../lib/ui";
 import { Input } from "../components/Input";
-import { PageHeader } from "../components/PageHeader";
+import { BookFacts, IsbnList, type Fact } from "../components/BookFacts";
+import { Credits } from "../components/Credits";
 import { RowMenu } from "../components/RowMenu";
 import { Select } from "../components/Select";
 import { YourCopy } from "../components/YourCopy";
 import { getDb } from "../db/client.server";
-import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
+import { creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
 import type { CollectedIn } from "../lib/collected-in";
@@ -37,6 +38,8 @@ import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover
 import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
+import { localDay, parseReadDate } from "../lib/read-date";
+import { addReading, changeReading, readingsOf, removeReading, setStatus } from "../lib/read-dates.server";
 import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { isPriority } from "../lib/priority";
@@ -66,7 +69,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     .where(eq(seriesWork.workId, id)).all();
   const editions = db.select().from(edition).where(eq(edition.workId, id)).all();
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
-  const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, id)).all();
   const url = new URL(request.url);
   const seriesQ = url.searchParams.get("seriesQ")?.trim() ?? "";
   const addableSeries = seriesNotContainingWork(db, id, w.mediaType, seriesQ);
@@ -106,7 +108,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     neighbours: seriesNeighbours(db, id),
     contents, collectedIn,
     collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
-    w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
+    w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, readings: readingsOf(db, id), addableSeries, seriesQ,
     added: addedFrom(db, id),
     addableCreators: creatorsNotOnWork(db, id, creatorQ),
     creatorQ,
@@ -298,7 +300,24 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (intent === "set_status") {
     const status = String(form.get("status"));
     if (!isLibraryStatus(status)) return data({ error: "That isn't a status." }, { status: 400 });
-    upsertLibraryEntry(getDb(), id, { status, statusOverridden: true });
+    setStatus(getDb(), id, status);
+    return { ok: true as const };
+  }
+
+  if (intent === "add_reading" || intent === "set_reading" || intent === "remove_reading") {
+    const db = getDb();
+    const refuse = (error: string) => data({ error }, { status: 400 });
+    const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
+    if (entry?.status !== "read") return refuse("Mark the book Read first.");
+    // No date at all is the "Read today" button.
+    const typed = form.get("date");
+    const parsed = typed === null ? { date: localDay() } : parseReadDate(String(typed));
+    if (intent !== "remove_reading" && "error" in parsed) return refuse(parsed.error);
+    const eventId = Number(form.get("eventId"));
+    if (intent === "add_reading") addReading(db, id, (parsed as { date: string }).date);
+    else if (!(intent === "remove_reading" ? removeReading(db, id, eventId) : changeReading(db, id, eventId, (parsed as { date: string }).date))) {
+      return refuse("That reading is no longer here. Reload the page.");
+    }
     return { ok: true as const };
   }
 
@@ -352,7 +371,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   throw new Response("bad intent", { status: 400 });
 }
 
-const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover"]);
+const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
 
 /**
  * The auto-saving fields post through fetchers. A dropped connection or a server error there
@@ -372,6 +391,9 @@ export async function clientAction({ request, serverAction }: Route.ClientAction
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
+const TYPE_LABEL = { book: "Book", movie: "Movie", tv: "TV", podcast: "Podcast" } as const;
+const FORMAT_LABEL = { print: "Print", ebook: "Ebook", audiobook: "Audiobook", other: "Other" } as const;
+
 /** The year, "Unpublished" (with its expected date or year, if any), or the No year gap marker. */
 function YearLabel({ year, unpublished, releaseDate }: { year: number | null; unpublished: boolean; releaseDate: string | null }) {
   if (unpublished && releaseDate) return <>Unpublished · expected {formatReleaseDate(releaseDate)}</>;
@@ -380,15 +402,13 @@ function YearLabel({ year, unpublished, releaseDate }: { year: number | null; un
 }
 
 export default function WorkPage() {
-  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
   const maintenanceOpen = manage === "merge" || manage === "remove" ? manage : null;
   const showMaintenance = maintenanceOpen !== null || mergeQ !== "" || sp.has("mergeWith");
-  const coverUrl = cover;
-  const groups = creditGroups(creators);
   const rolesByCreator = new Map<number, { name: string; roles: string[] }>();
   for (const c of creators) {
     const r = rolesByCreator.get(c.id) ?? { name: c.name, roles: [] };
@@ -396,10 +416,10 @@ export default function WorkPage() {
     rolesByCreator.set(c.id, r);
   }
   const positionGap = <span className={GAP}>#? set position</span>;
-  const seriesLinks = seriesRows.map((s) => (
+  const seriesLinks = (gap: ReactNode) => seriesRows.map((s) => (
     <span key={s.id} className="inline-flex items-center gap-1">
       <Link to={`/series/${s.id}`} className={LINK}>{s.name}</Link>
-      {s.position !== null ? ` #${s.position}` : (s.kind === null || s.kind === "main") ? positionGap : null}
+      {s.position !== null ? ` #${s.position}` : (s.kind === null || s.kind === "main") ? gap : null}
       {s.kind !== null && s.kind !== "main" ? ` · ${KIND_LABEL[s.kind as SeriesKind]}` : null}
     </span>
   ));
@@ -408,11 +428,57 @@ export default function WorkPage() {
     ? <span className={GAP}>No creators</span>
     : <span className="text-gray-500 dark:text-gray-400">No creators</span>;
 
+  const isBook = w.mediaType === "book";
+  const isbns = editions.flatMap((e) => e.isbn13 ?? e.isbn10 ?? []);
+  const rated = w.averageRating && (w.ratingsCount ?? 0) >= MIN_RATINGS;
+  const known: (Fact | false)[] = [
+    (unpublished || w.firstPublicationYear != null) && { label: "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /> },
+    isBook && !!w.pageCount && { label: "Pages", value: w.pageCount },
+    { label: "Type", value: `${TYPE_LABEL[w.mediaType]}${collectionIsOn ? " · collection" : ""}` },
+    isBook && editions.length > 0 && { label: "Format", value: [...new Set(editions.map((e) => FORMAT_LABEL[e.format]))].join(", ") },
+    isBook && isbns.length > 0 && { label: "ISBN", value: <IsbnList isbns={isbns} /> },
+    isBook && !!rated && { label: "Hardcover", value: <span title={`${w.ratingsCount} ratings`}>{w.averageRating!.toFixed(1)} of 5</span> },
+    !!added.at && { label: "Added", value: <>{formatReleaseDate(added.at!)}{added.from ? <span className="block text-xs text-gray-500 dark:text-gray-400">{added.from}</span> : null}</> },
+  ];
+  const facts = known.filter((f): f is Fact => !!f);
+
   return (
     <div>
-      <PageHeader
-        title={w.title}
-        action={(
+      {merged ? (
+        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
+          Merged "{merged}" into this book.
+        </p>
+      ) : null}
+
+      <div className="relative mb-8 md:grid md:grid-cols-[184px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
+        <ChangeCover workId={w.id} coverSource={w.coverSource}>
+          <CoverThumb coverUrl={cover} mediaType={w.mediaType} size="page" />
+        </ChangeCover>
+        <div className="mt-4 space-y-8 md:col-start-2 md:row-span-2 md:row-start-1 md:mt-0">
+          <div className="space-y-4">
+            <div className="space-y-1 md:pr-12">
+              <h1 className="text-balance font-serif text-2xl font-semibold text-gray-900 md:text-3xl dark:text-gray-50">{w.title}</h1>
+              <Credits key={w.id} groups={creditGroups(creators)} />
+              {seriesRows.length ? (
+                <p className="flex flex-wrap gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
+                  {seriesLinks(null).map((l, i) => <span key={i}>{l}{i < seriesRows.length - 1 ? "," : ""}</span>)}
+                </p>
+              ) : null}
+              <CollectedInLine collections={collectedIn} />
+            </div>
+            <YourCopy key={w.id} entry={entry} readings={readings} />
+          </div>
+          {w.mediaType === "book" || w.description ? (
+            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} />
+          ) : null}
+          <CollectionBooks workId={w.id} lists={contents} />
+          <SeriesNeighbours lists={neighbours} />
+        </div>
+        <BookFacts
+          key={`facts-${w.id}`} facts={facts} links={externalLinks(w.title, creators[0]?.name, borrowUrl)}
+          className="mt-8 border-t border-gray-200 pt-5 md:col-start-1 md:row-start-2 md:mt-5 md:border-0 md:pt-0 dark:border-gray-800"
+        />
+        <div className="absolute right-0 top-0">
           <RowMenu label="Book actions">
             <Link to="?manage=merge#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Merge into another book…</Link>
             <Link to="?manage=remove#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Remove from library…</Link>
@@ -421,62 +487,8 @@ export default function WorkPage() {
               <button type="submit" name="status" value="excluded" className="w-full rounded px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800">Mark as excluded</button>
             </Form>
           </RowMenu>
-        )}
-      />
-      {added.at ? (
-        <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">Added {added.at}{added.from ? ` ${added.from}` : ""}</p>
-      ) : null}
-      {merged ? (
-        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
-          Merged "{merged}" into this book.
-        </p>
-      ) : null}
-
-      <div className="mb-4 flex flex-wrap gap-5">
-        <div className="space-y-1">
-          <CoverThumb coverUrl={coverUrl} mediaType={w.mediaType} size="lg" />
-          {coverUrl ? null : <span className={GAP}>No cover</span>}
-          <ChangeCover workId={w.id} coverSource={w.coverSource} />
-        </div>
-        <div className="min-w-64 flex-1 space-y-3">
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            {groups.length ? groups.map((g, i) => (
-              <span key={g.role}>
-                {i > 0 ? " · " : ""}{g.phrase}{" "}
-                {g.creators.map((c, j) => (
-                  <span key={c.id}>
-                    {j === 0 ? "" : j === g.creators.length - 1 ? " & " : ", "}
-                    <Link to={`/creators/${c.id}`} className={cn("font-medium text-gray-900 dark:text-gray-100", LINK)}>{c.name}</Link>
-                  </span>
-                ))}
-              </span>
-            )) : noCreators}
-          </p>
-          <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
-            {seriesLinks.length ? <>{seriesLinks.map((l, i) => <span key={i}>{i > 0 ? ", " : ""}{l}</span>)} · </> : null}
-            {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} />
-            {w.pageCount ? <> · {w.pageCount} pages</> : null}
-            {w.averageRating && (w.ratingsCount ?? 0) >= MIN_RATINGS ? (
-              <> · <span title={`${w.ratingsCount} ratings`}>Hardcover {w.averageRating.toFixed(1)}</span></>
-            ) : null}
-          </p>
-          <CollectedInLine collections={collectedIn} />
-          <YourCopy key={w.id} entry={entry} />
-          <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-gray-200 pt-3 text-sm dark:border-gray-800">
-            {externalLinks(w.title, creators[0]?.name, borrowUrl).map((l) => (
-              <a key={l.label} href={l.href} target="_blank" rel="noreferrer" className={cn("inline-flex items-center gap-1 text-gray-600 dark:text-gray-400", LINK)}>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />{l.label}
-              </a>
-            ))}
-          </p>
         </div>
       </div>
-
-      {w.mediaType === "book" || w.description ? (
-        <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} />
-      ) : null}
-      <CollectionBooks workId={w.id} lists={contents} />
-      <SeriesNeighbours lists={neighbours} />
 
       <EditSection
         key={`creators-`} id="creators" heading="Creators" defaultOpen={creatorQ !== ""}
@@ -538,7 +550,7 @@ export default function WorkPage() {
       <EditSection
         key={`series-`} id="series" heading="Series" defaultOpen={seriesQ !== ""}
         summary={seriesRows.length ? (
-          <ul className="space-y-0.5">{seriesLinks.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          <ul className="space-y-0.5">{seriesLinks(positionGap).map((l, i) => <li key={i}>{l}</li>)}</ul>
         ) : <span className={GAP}>Not in a series</span>}
       >
         {seriesRows.map((s) => (
@@ -660,16 +672,6 @@ export default function WorkPage() {
           </Form>
         ) : null}
       </EditSection>
-
-      {editions.length || events.length ? (
-        <section aria-labelledby="history-heading" className="border-t border-gray-200 py-3 text-sm dark:border-gray-800">
-          <h2 id="history-heading" className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Editions &amp; history</h2>
-          <ul className="space-y-0.5 text-gray-600 dark:text-gray-400">
-            {editions.map((e) => <li key={`e${e.id}`}>{e.format} {e.isbn13 ?? e.isbn10 ?? ""}</li>)}
-            {events.map((e) => <li key={`h${e.id}`}>{e.source} · {e.occurredAt ?? e.createdAt}</li>)}
-          </ul>
-        </section>
-      ) : null}
 
       {showMaintenance ? (
         <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} open={maintenanceOpen} />

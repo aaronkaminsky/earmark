@@ -1,19 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useFetcher } from "react-router";
 import { resizeToJpeg } from "../lib/resize-image";
 import { Button } from "./Button";
 import { Input } from "./Input";
 import { SaveFeedback, type SaveResult } from "./NoteField";
+import { PopPanel } from "./PopPanel";
 
 /** Covers are small on every screen; 1000px on the long edge keeps an upload around 100–200 KB. */
 const COVER_EDGE = 1000;
 const COVER_QUALITY = 0.85;
 
 /**
- * Set the book's own cover by upload or link, or remove it. With JS an upload is resized to JPEG in
+ * The cover (`children`), which opens a panel to set the book's own by upload or link, or remove it. With JS an upload is resized to JPEG in
  * the browser first; without JS the file posts as-is and the server's 2 MB limit applies.
  */
-export function ChangeCover({ workId, coverSource }: { workId: number; coverSource: string | null }) {
+export function ChangeCover({ workId, coverSource, children }: { workId: number; coverSource: string | null; children: ReactNode }) {
   const fetcher = useFetcher<SaveResult>();
   const [preparing, setPreparing] = useState<string | null>(null);
   const action = `/works/${workId}`;
@@ -35,11 +36,17 @@ export function ChangeCover({ workId, coverSource }: { workId: number; coverSour
   }
 
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-xs text-gray-600 hover:text-orange-700 dark:text-gray-300 dark:hover:text-orange-400">
-        Change cover
-      </summary>
-      <div className="mt-2 w-64 space-y-3">
+    <PopPanel
+      label="Change cover" triggerClass="group relative block w-28 rounded-md md:w-full" panelClass="w-72 space-y-3"
+      trigger={(
+        <>
+          {children}
+          <span aria-hidden="true" className="absolute bottom-2 right-2 rounded bg-gray-900/80 px-2 py-0.5 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            Change
+          </span>
+        </>
+      )}
+    >
         <fetcher.Form method="post" action={action} encType="multipart/form-data" onSubmit={upload} className="space-y-1.5">
           <input type="hidden" name="intent" value="set_cover_upload" />
           <input
@@ -60,7 +67,6 @@ export function ChangeCover({ workId, coverSource }: { workId: number; coverSour
           </fetcher.Form>
         ) : null}
         {preparing ? <p role="alert" className="text-xs text-red-700 dark:text-red-400">{preparing}</p> : <SaveFeedback fetcher={fetcher} />}
-      </div>
-    </details>
+    </PopPanel>
   );
 }

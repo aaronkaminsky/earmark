@@ -141,7 +141,7 @@ test("an uploaded PNG with a transparent background is stored on white, not blac
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
   });
   try {
-    await copy(page).getByText("Change cover").click();
+    await copy(page).getByLabel("Change cover").click();
     await copy(page).getByLabel("Cover image", { exact: true }).setInputFiles({ name: "clear.png", mimeType: "image/png", buffer: Buffer.from(png) });
     await copy(page).getByRole("button", { name: "Upload" }).click();
     const uploaded = copy(page).locator('img[src^="/covers/"]');
@@ -163,7 +163,7 @@ test("an uploaded PNG with a transparent background is stored on white, not blac
     await page.reload();
     const remove = copy(page).getByRole("button", { name: "Remove my cover" });
     if (await remove.count()) {
-      await copy(page).getByText("Change cover").click();
+      await copy(page).getByLabel("Change cover").click();
       await Promise.all([saveOf(page, "intent=remove_cover"), remove.click()]);
     }
   }
@@ -174,7 +174,7 @@ test("a pasted cover link shows, and Remove my cover brings back the found cover
   const link = new URL("/favicon.svg", page.url()).href;
   const mine = copy(page).locator(`img[src="${link}"]`);
   try {
-    await copy(page).getByText("Change cover").click();
+    await copy(page).getByLabel("Change cover").click();
     await copy(page).getByLabel("Cover image link").fill(link);
     await Promise.all([saveOf(page, "intent=set_cover_link"), copy(page).getByRole("button", { name: "Use link" }).click()]);
     await expect(mine).toHaveCount(1);
@@ -185,7 +185,7 @@ test("a pasted cover link shows, and Remove my cover brings back the found cover
     await page.reload();
     const remove = copy(page).getByRole("button", { name: "Remove my cover" });
     if (await remove.count()) {
-      await copy(page).getByText("Change cover").click();
+      await copy(page).getByLabel("Change cover").click();
       await Promise.all([saveOf(page, "intent=remove_cover"), remove.click()]);
     }
   }
@@ -215,4 +215,71 @@ test("ticking Unpublished reveals the release date, which shows once saved", asy
     await year.fill(before);
     await Promise.all([saveOf(page, "intent=edit_work"), save.click()]);
   }
+});
+
+test("finishing a book records today; the date can be corrected, added to and removed", async ({ page }) => {
+  await openDuneMessiah(page);
+  const main = copy(page);
+  const dateBox = main.getByLabel("When you read it").and(page.locator(":visible"));
+  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const dated = (text: string) => main.locator("summary", { hasText: new RegExp(`^${text}$`) });
+  const remove = async (text: string) => {
+    await dated(text).first().click();
+    await Promise.all([saveOf(page, "remove_reading"), main.getByRole("button", { name: "Remove date" }).and(page.locator(":visible")).click()]);
+  };
+  try {
+    await Promise.all([saveOf(page, "status=want_to_read"), status(page, "Want to read").click()]);
+    await expect(main.getByRole("form", { name: "Priority" })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Read today" })).toHaveCount(0);
+    await Promise.all([saveOf(page, "status=read"), status(page, "Read").click()]);
+    await expect(dated(today)).toHaveCount(1);
+    await expect(main.getByRole("form", { name: "Priority" })).toHaveCount(0);
+
+    await dated(today).click();
+    await dateBox.fill("soon");
+    await dateBox.press("Enter");
+    await expect(main.getByRole("alert")).toContainText("Enter a year, month or day");
+    await expect(dateBox).toHaveValue("soon");
+    await dateBox.fill("mar 2019");
+    await Promise.all([saveOf(page, "intent=set_reading"), dateBox.press("Enter")]);
+    await expect(dated("Mar 2019")).toBeVisible();
+    await expect(dateBox).toHaveCount(0);
+
+    await Promise.all([saveOf(page, "intent=add_reading"), main.getByRole("button", { name: "Read again" }).click()]);
+    await expect(dated(today)).toHaveCount(1);
+    await remove(today);
+    await expect(dated(today)).toHaveCount(0);
+    await remove("Mar 2019");
+    await expect(main.locator("summary", { hasText: "Add a read date" })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Read today" })).toBeVisible();
+  } finally {
+    await restore(page);
+  }
+});
+
+test("Escape closes the cover panel", async ({ page }) => {
+  await openDuneMessiah(page);
+  const link = copy(page).getByLabel("Cover image link");
+  await expect(link).toBeHidden();
+  await copy(page).getByLabel("Change cover").click();
+  await expect(link).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(link).toBeHidden();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test("the read date box and the cover panel stay on the screen", async ({ page }) => {
+    await openDuneMessiah(page);
+    const inView = async (label: string) => {
+      const panel = (await copy(page).getByLabel(label).locator("xpath=ancestor::details/div").boundingBox())!;
+      expect(panel.x).toBeGreaterThanOrEqual(0);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+    };
+    await copy(page).locator("summary", { hasText: "Add a read date" }).click();
+    await inView("When you read it");
+    await page.keyboard.press("Escape");
+    await copy(page).getByLabel("Change cover").click();
+    await inView("Cover image link");
+  });
 });

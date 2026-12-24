@@ -44,7 +44,9 @@ async function render(workId: number, query = ""): Promise<string> {
   const { createSessionCookie } = await import("../app/lib/auth.server");
   const route = await import("../app/routes/_app.works.$id");
   const request = new Request(`http://x/works/${workId}${query}`, { headers: { Cookie: (await createSessionCookie("pw"))! } });
-  const data = await (route.loader as any)({ request, params: { id: String(workId) } });
+  const answer = await (route.loader as any)({ request, params: { id: String(workId) } });
+  // While editing, the page's data comes wrapped with the cookie that remembers it.
+  const data = answer.init ? answer.data : answer;
   const Stub = createRoutesStub([{ id: "works", path: "/works/:id", Component: route.default as any, loader: () => data }]);
   return renderToStaticMarkup(createElement(Stub, {
     initialEntries: [`/works/${workId}${query}`], hydrationData: { loaderData: { works: data } },
@@ -52,11 +54,9 @@ async function render(workId: number, query = ""): Promise<string> {
 }
 
 const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
-/** The <details …> opening tag of the section headed `heading`. */
-const detailsTag = (html: string, heading: string) => {
-  const at = html.indexOf(`>${heading}</h2>`);
-  return at < 0 ? "" : (html.slice(at).match(/<details[^>]*>/)?.[0] ?? "");
-};
+const EDIT = "?edit=1";
+/** The opening tag of the field labelled `label`. */
+const fieldTag = (html: string, label: string) => html.match(new RegExp(`<(?:input|textarea|select)[^>]*aria-label="${label}"[^>]*>`))?.[0] ?? "";
 
 test("status buttons mark the current status and rating and note show only with an entry", async () => {
   const id = await makeWork();
@@ -88,34 +88,55 @@ test("excluded shows its own pressed button", async () => {
   expect(button(html, "Read")).toContain('aria-pressed="true"');
 });
 
-test("credit line and gaps read from the data", async () => {
+test("the reading view has the credits and series, and no fields or gaps to fill", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { addCreatorToWork } = await import("../app/lib/creators.server");
   const id = await makeWork({ authors: ["Jim Butcher"], seriesName: "Render Saga Gap" });
   addCreatorToWork(getDb(), id, "Jim Butcher", "editor");
   const html = await render(id);
-  for (const s of ["by", "Jim Butcher", "edited by", "#? set position", "No year"]) expect(html).toContain(s);
-
-  const tidy = await render(await makeWork({ seriesName: "Render Saga Tidy", seriesPosition: 2, year: 2016 }));
-  expect(tidy).toContain("#2");
-  expect(tidy).not.toContain("#? set position");
-  expect(tidy).not.toContain("No year");
+  for (const s of ["by", "Jim Butcher", "edited by", "Render Saga Gap", ">Edit</a>"]) expect(html).toContain(s);
+  for (const label of ["Title", "Published", "Type", "Plot", "Add a creator", "Number in Render Saga Gap"]) expect(fieldTag(html, label)).toBe("");
+  for (const s of ["No creators", "No year", "set position", "No cover"]) expect(html).not.toContain(s);
+  expect(await render(await makeWork({ seriesName: "Render Saga Tidy", seriesPosition: 2 }))).toContain("Render Saga Tidy</a> #2");
 });
 
-test("edit sections are closed by default and a filter query opens its own section", async () => {
-  const id = await makeWork();
-  const closed = await render(id);
-  for (const h of ["Creators", "Series", "Details"]) {
-    expect(detailsTag(closed, h)).not.toBe("");
-    expect(detailsTag(closed, h)).not.toContain("open");
+test("Edit turns the same page into fields, and names stay links", async () => {
+  const id = await makeWork({ authors: ["Jim Butcher"], seriesName: "Render Saga Edit", seriesPosition: 2, year: 2016 });
+  await act(id, { intent: "set_status", status: "want_to_read" });
+  const html = await render(id, EDIT);
+  for (const label of ["Title", "Published", "Type", "Plot", "Role of Jim Butcher", "Number in Render Saga Edit", "Kind in Render Saga Edit", "Add a creator", "Add to a series"]) {
+    expect([label, fieldTag(html, label)]).not.toEqual([label, ""]);
   }
-  const creatorsAt = closed.indexOf(">Creators</h2>");
-  expect(closed.slice(creatorsAt, closed.indexOf(">Series</h2>"))).toContain('name="role"');
+  expect(fieldTag(html, "Published")).toContain('value="2016"');
+  expect(html).toMatch(/<a [^>]*href="\/creators\/\d+"[^>]*>Jim Butcher<\/a>/);
+  expect(html).toMatch(/<a [^>]*href="\/series\/\d+"[^>]*>Render Saga Edit<\/a>/);
+  // Your own things work in both views.
+  expect(html).toContain('aria-label="Priority"');
+  expect(html).toContain("Add a note…");
+  expect(html).toMatch(/<a [^>]*href="[^"]*\?edit=0"[^>]*>Done<\/a>/);
+  for (const f of html.matchAll(/<form[\s\S]*?<\/form>/g)) expect(f[0].slice(5)).not.toContain("<form");
+});
 
-  const byCreator = await render(id, "?creatorQ=x");
-  expect(detailsTag(byCreator, "Creators")).toContain('open=""');
-  expect(detailsTag(byCreator, "Details")).not.toContain("open");
-  expect(detailsTag(await render(id, "?seriesQ=x"), "Series")).toContain('open=""');
+test("only gaps worth filling are marked: no creators, year or plot, and no number in a main series", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { series, seriesWork } = await import("../app/db/schema");
+  const db = getDb();
+  const marked = (html: string, label: string) => fieldTag(html, label).includes("border-orange-300!");
+  const bare = await makeWork({ authors: [] });
+  const [main] = db.insert(series).values({ name: "Gap Main", mediaType: "book" }).returning().all();
+  const [side] = db.insert(series).values({ name: "Gap Side", mediaType: "book" }).returning().all();
+  db.insert(seriesWork).values([{ seriesId: main.id, workId: bare }, { seriesId: side.id, workId: bare, kind: "spinoff" }]).run();
+  const html = await render(bare, EDIT);
+  expect(["Add a creator", "Published", "Plot", "Number in Gap Main", "Number in Gap Side"].map((l) => marked(html, l))).toEqual([true, true, true, true, false]);
+  expect(html).toContain(">No cover</span>");
+
+  const full = await makeWork({ year: 2001 });
+  await patch(full, { description: "A plot." });
+  const filled = await render(full, EDIT);
+  expect(["Add a creator", "Published", "Plot"].map((l) => marked(filled, l))).toEqual([false, false, false]);
+  // Films often have no credits or plot here, so those aren't gaps.
+  const film = await render(await makeWork({ authors: [], mediaType: "movie" }), EDIT);
+  expect(["Add a creator", "Published", "Plot"].map((l) => marked(film, l))).toEqual([false, true, false]);
 });
 
 test("links out show for a read book", async () => {
@@ -162,18 +183,7 @@ test("Remove my cover shows only for a user cover", async () => {
   expect(html).toMatch(/name="intent" value="remove_cover"/);
 });
 
-test("a movie with no creators says so plainly; a book with none keeps the gap hint", async () => {
-  const { GAP } = await import("../app/lib/ui");
-  const gapHint = `<span class="${GAP}">No creators</span>`;
-  const count = (html: string, s: string) => html.split(s).length - 1;
-  const movie = await render(await makeWork({ authors: [], mediaType: "movie" }));
-  expect(count(movie, "No creators")).toBe(1);
-  expect(count(movie, gapHint)).toBe(0);
-  const book = await render(await makeWork({ authors: [] }));
-  expect(count(book, gapHint)).toBe(1);
-});
-
-test("the Series section has one form per series with its number and kind, and the summary names a non-main kind", async () => {
+test("the series line names a kind that isn't main", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { series, seriesWork } = await import("../app/db/schema");
   const db = getDb();
@@ -182,26 +192,10 @@ test("the Series section has one form per series with its number and kind, and t
   const [b] = db.insert(series).values({ name: "Kind Saga Main", mediaType: "book" }).returning().all();
   db.insert(seriesWork).values({ seriesId: a.id, workId: id, position: 4, kind: "spinoff" }).run();
   db.insert(seriesWork).values({ seriesId: b.id, workId: id, position: 1, kind: "main" }).run();
-  const html = await render(id);
-  expect(html.match(/value="set_series_membership"/g)).toHaveLength(2);
-  expect(html).toContain('aria-label="Position in Kind Saga Side"');
-  expect(html).toContain('aria-label="Kind in Kind Saga Main"');
-  expect(html).toMatch(/<select[^>]*aria-label="Kind in Kind Saga Side"[\s\S]*?<option value="spinoff" selected/);
+  const html = (await render(id)).replaceAll("<!-- -->", "");
   expect(html).toContain("Kind Saga Side</a> #4 · Side story");
-  expect(html).not.toContain("Kind Saga Main</a> · ");
-  expect(html).not.toContain("· Main series");
-});
-
-test("a side-story membership with no number is not a position gap", async () => {
-  const { getDb } = await import("../app/db/client.server");
-  const { series, seriesWork } = await import("../app/db/schema");
-  const db = getDb();
-  const id = await makeWork();
-  const [s] = db.insert(series).values({ name: "Kind Saga Gap", mediaType: "book" }).returning().all();
-  db.insert(seriesWork).values({ seriesId: s.id, workId: id, position: null, kind: "spinoff" }).run();
-  expect(await render(id)).not.toContain("#? set position");
-  db.update(seriesWork).set({ kind: null }).run();
-  expect(await render(id)).toContain("#? set position");
+  expect(html).not.toContain("Kind Saga Main</a> #1 · ");
+  expect(await render(id, EDIT)).toMatch(/<select[^>]*aria-label="Kind in Kind Saga Side"[\s\S]*?<option value="spinoff" selected/);
 });
 
 test("set_priority stores high, an empty value clears it, and an unknown value is a 400", async () => {
@@ -331,62 +325,22 @@ async function collectionHtml(answer: boolean | null, hardcoverSays: boolean) {
   const id = await makeWork();
   getDb().update(work).set({ isCollection: answer }).where(eq(work.id, id)).run();
   hc.says = hardcoverSays;
-  const html = await render(id);
+  const html = await render(id, EDIT);
   hc.says = false;
   return html;
 }
 
-async function collectionBox(answer: boolean | null, hardcoverSays: boolean) {
-  const html = await collectionHtml(answer, hardcoverSays);
-  return {
-    checked: /<input[^>]*name="collection"[^>]*checked/.test(html),
-    note: html.match(/Hardcover says so\.|You set this\. Hardcover says it (?:is|isn&#x27;t) one/)?.[0] ?? null,
-    reset: /Use Hardcover(?:&#x27;|')s answer/.test(html),
-    old: html.includes("(Hardcover says so)"),
-    was: html.match(/name="collectionWas"[^>]*value="(\d)"|value="(\d)"[^>]*name="collectionWas"/)?.slice(1).find(Boolean),
+test("the collection box shows your answer or Hardcover's, and offers to go back to Hardcover's only when they differ", async () => {
+  const box = async (answer: boolean | null, says: boolean) => {
+    const html = (await collectionHtml(answer, says)).replaceAll("<!-- -->", "");
+    return [html.match(/<button[^>]*name="collection"[^>]*>/)?.[0].match(/aria-checked="(\w+)"/)?.[1],
+      html.match(/Hardcover says so\.|You set this\. Hardcover says it (?:is|isn&#x27;t) one/)?.[0] ?? null, /Use Hardcover&#x27;s answer/.test(html)];
   };
-}
-
-test("collection box: Hardcover yes with no answer is checked with a note", async () => {
-  expect(await collectionBox(null, true)).toEqual({ checked: true, note: "Hardcover says so.", reset: false, old: false, was: "1" });
-});
-
-test("collection box: a no answer over Hardcover's yes is unchecked with a reset", async () => {
-  expect(await collectionBox(false, true)).toEqual({ checked: false, note: "You set this. Hardcover says it is one", reset: true, old: false, was: "0" });
-});
-
-test("collection box: a yes answer over Hardcover's no is checked with a reset", async () => {
-  expect(await collectionBox(true, false)).toEqual({ checked: true, note: "You set this. Hardcover says it isn&#x27;t one", reset: true, old: false, was: "1" });
-});
-
-test("collection box: no answer and Hardcover no is unchecked, bare", async () => {
-  expect(await collectionBox(null, false)).toEqual({ checked: false, note: null, reset: false, old: false, was: "0" });
-});
-
-test("collection box: an answer equal to Hardcover's shows no note and no reset", async () => {
-  expect(await collectionBox(true, true)).toEqual({ checked: true, note: null, reset: false, old: false, was: "1" });
-  expect(await collectionBox(false, false)).toEqual({ checked: false, note: null, reset: false, old: false, was: "0" });
-});
-
-test("collection reset is a button tied to its own form by id, with no nested forms", async () => {
-  const html = await collectionHtml(false, true);
-  const id = html.match(/<button[^>]*form="([^"]+)"[^>]*>[^<]*Use Hardcover/)?.[1];
-  expect(id).toBeTruthy();
-  const own = html.match(new RegExp(`<form[^>]*id="${id}"[^>]*>[\\s\\S]*?</form>`))?.[0] ?? "";
-  expect(own).toContain('name="intent"');
-  expect(own).toContain('value="reset_collection"');
-  expect([...own.matchAll(/name="([^"]+)"/g)].map((m) => m[1])).toEqual(["intent"]);
-  for (const f of html.matchAll(/<form[\s\S]*?<\/form>/g)) expect(f[0].slice(5)).not.toContain("<form");
-});
-
-test("collection note sits after the checkbox label and before Save", async () => {
-  const html = await collectionHtml(false, true);
-  const label = html.indexOf("Collection of stories");
-  const note = html.indexOf("You set this.");
-  const save = html.indexOf(">Save</button>", label);
-  expect(label).toBeGreaterThan(-1);
-  expect(note).toBeGreaterThan(label);
-  expect(save).toBeGreaterThan(note);
+  expect(await box(null, true)).toEqual(["true", "Hardcover says so.", false]);
+  expect(await box(false, true)).toEqual(["false", "You set this. Hardcover says it is one", true]);
+  expect(await box(true, false)).toEqual(["true", "You set this. Hardcover says it isn&#x27;t one", true]);
+  expect(await box(null, false)).toEqual(["false", null, false]);
+  expect(await box(true, true)).toEqual(["true", null, false]);
 });
 
 async function patch(id: number, v: object) {
@@ -429,19 +383,13 @@ test("neighbours in the series link to their pages and show status, and this boo
   expect(box).not.toContain(`href="/works/${two}"`);
 });
 
-test("saving Details keeps an untouched plot automatic, marks a changed one as yours, and an emptied one is looked up again", async () => {
+test("the plot box says where the text came from", async () => {
   const id = await makeWork();
-  const read = await patch(id, { description: "Line one.\nLine two.", descriptionSource: "hardcover", detailsCheckedAt: "2026-12-22" });
-  const save = (description: string) => act(id, { intent: "edit_work", title: "T", mediaType: "book", firstPublicationYear: "", description });
-  // Browsers send a textarea's line breaks as CRLF.
-  await save("Line one.\r\nLine two.");
-  expect(read()).toMatchObject({ title: "T", description: "Line one.\nLine two.", descriptionSource: "hardcover" });
-  await save("  My own words.  ");
-  expect(read()).toMatchObject({ description: "My own words.", descriptionSource: "user", detailsCheckedAt: "2026-12-22" });
-  await act(id, { intent: "edit_work", title: "T2", mediaType: "book", firstPublicationYear: "" });
-  expect(read()).toMatchObject({ title: "T2", description: "My own words." });
-  await save(" ");
-  expect(read()).toMatchObject({ description: null, descriptionSource: null, detailsCheckedAt: null });
+  await patch(id, { description: "Text.", descriptionSource: "hardcover" });
+  expect(await render(id, EDIT)).toContain("From Hardcover. If you change it, your version stays.");
+  await patch(id, { descriptionSource: "user" });
+  expect(await render(id, EDIT)).toContain("Your own text. Empty the box to look the plot up again.");
+  expect(await render(id)).not.toContain("Your own text.");
 });
 
 test("a book held by a collection says which one, with its status", async () => {

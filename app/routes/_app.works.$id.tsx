@@ -1,10 +1,8 @@
-import { and, eq } from "drizzle-orm";
-import type { ReactNode } from "react";
-import { data, Form, Link, redirect, useLoaderData, useSearchParams } from "react-router";
+import { eq } from "drizzle-orm";
+import { useEffect } from "react";
+import { data, Form, Link, redirect, useActionData, useLoaderData, useLocation, useNavigate, useSearchParams } from "react-router";
 import { LibraryMaintenance } from "../components/LibraryMaintenance";
 import type { Route } from "./+types/_app.works.$id";
-import { Textarea } from "../components/Textarea";
-import { Button } from "../components/Button";
 import { seriesNeighbours } from "../lib/series-neighbours.server";
 import { isDetailsFillRunning, maybeStartDetailsFill } from "../lib/book-details.server";
 import { CollectedInLine } from "../components/CollectedInLine";
@@ -13,15 +11,15 @@ import { SeriesNeighbours } from "../components/SeriesNeighbours";
 import { BookPlot } from "../components/BookPlot";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
-import { EditSection } from "../components/EditSection";
 import { addedFrom } from "../lib/added-from.server";
 import { expectsCreators } from "../lib/media";
 import { GAP } from "../lib/ui";
-import { Input } from "../components/Input";
 import { BookFacts, IsbnList, type Fact } from "../components/BookFacts";
+import { EditPublished, EditType } from "../components/EditFacts";
+import { FIELD, TextField } from "../components/EditFields";
+import { EditNames } from "../components/EditNames";
 import { Credits } from "../components/Credits";
 import { RowMenu } from "../components/RowMenu";
-import { Select } from "../components/Select";
 import { YourCopy } from "../components/YourCopy";
 import { getDb } from "../db/client.server";
 import { creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
@@ -32,25 +30,27 @@ import { collectionsHolding } from "../lib/collected-in.server";
 import { collectionListing, type CollectionListing } from "../lib/collection-listing.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
-import { formatReleaseDate, parseReleaseDate } from "../lib/release-date";
-import { isUnpublished, unpublishedOnSave } from "../lib/unpublished.server";
+import { formatReleaseDate } from "../lib/release-date";
+import { isUnpublished } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
-import { addCreatorToWork, creatorsNotOnWork, removeCreatorFromWork, setWorkCreatorRole } from "../lib/creators.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
+import { EDIT_INTENTS, MEDIA_TYPES, type EditResult } from "../lib/book-edits";
+import { editBook, publishedText } from "../lib/book-edits.server";
+import { creatorNames } from "../lib/creators.server";
+import { editMode } from "../lib/edit-mode.server";
+import { isEditShortcut } from "../lib/nav";
+import { publishNotice, setEditor } from "../lib/save-notice";
 import { localDay, parseReadDate } from "../lib/read-date";
 import { addReading, changeReading, readingsOf, removeReading, setStatus } from "../lib/read-dates.server";
 import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { isPriority } from "../lib/priority";
-import { isWorkCreatorRole, WORK_CREATOR_ROLES } from "../lib/roles";
 import { creditGroups, externalLinks } from "../lib/work-page";
 import { searchLibrary } from "../lib/search.server";
-import { isSeriesKind, KIND_LABEL, SERIES_KINDS, type SeriesKind } from "../lib/series-kinds";
-import { addWorkToSeries, seriesNotContainingWork, setSeriesKind, setWorkPosition } from "../lib/series.server";
+import { KIND_LABEL, type SeriesKind } from "../lib/series-kinds";
+import { seriesNotContainingWork } from "../lib/series.server";
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
-
-const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
 
 /** Hardcover averages resting on fewer ratings than this say little. */
 const MIN_RATINGS = 10;
@@ -70,9 +70,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const editions = db.select().from(edition).where(eq(edition.workId, id)).all();
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
   const url = new URL(request.url);
-  const seriesQ = url.searchParams.get("seriesQ")?.trim() ?? "";
-  const addableSeries = seriesNotContainingWork(db, id, w.mediaType, seriesQ);
-  const creatorQ = url.searchParams.get("creatorQ")?.trim() ?? "";
+  const mode = await editMode(request);
+  if (mode.done) throw redirect(`/works/${id}`, { headers: { "Set-Cookie": mode.setCookie! } });
   const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
   const mergeResults: MergeCandidate[] = mergeQ.length >= 2
     ? searchLibrary(db, { q: mergeQ }).filter((r) => r.workId !== id).slice(0, 10)
@@ -102,22 +101,25 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
   // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
   maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
-  return {
+  const page = {
+    editing: mode.editing,
+    publishedText: publishedText(w),
+    creatorNames: mode.editing ? creatorNames(db) : [],
+    seriesNames: mode.editing ? seriesNotContainingWork(db, id, w.mediaType).map((s) => s.name) : [],
     tags: JSON.parse(w.subjects) as string[],
     lookingUp: w.mediaType === "book" && w.detailsCheckedAt === null && isDetailsFillRunning(),
     neighbours: seriesNeighbours(db, id),
     contents, collectedIn,
     collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
-    w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, readings: readingsOf(db, id), addableSeries, seriesQ,
+    w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, readings: readingsOf(db, id),
     added: addedFrom(db, id),
-    addableCreators: creatorsNotOnWork(db, id, creatorQ),
-    creatorQ,
     snapshot: workSnapshot(db, id)!,
     mergeQ,
     mergeResults,
     mergePreview: preview,
     borrowUrl: borrowSearchUrl(),
   };
+  return mode.setCookie ? data(page, { headers: { "Set-Cookie": mode.setCookie } }) : page;
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -129,140 +131,9 @@ export async function action({ request, params }: Route.ActionArgs) {
   const form = await request.formData();
   const intent = String(form.get("intent"));
 
-  if (intent === "edit_work") {
-    const title = String(form.get("title") ?? "").trim();
-    if (!title) throw new Response("bad title", { status: 400 });
-    const rawMediaType = String(form.get("mediaType"));
-    if (!MEDIA_TYPES.includes(rawMediaType as (typeof MEDIA_TYPES)[number])) {
-      throw new Response("bad media type", { status: 400 });
-    }
-    const rawYear = form.get("firstPublicationYear");
-    let firstPublicationYear: number | null = null;
-    if (rawYear !== null && rawYear !== "") {
-      const n = Number(rawYear);
-      if (!Number.isInteger(n)) throw new Response("bad publication year", { status: 400 });
-      firstPublicationYear = n;
-    }
-    // Absent leaves the stored date alone; empty clears it. A date decides the year.
-    const rawDate = form.get("releaseDate");
-    const releaseDate = parseReleaseDate(rawDate === null ? null : String(rawDate));
-    if (rawDate && !releaseDate) throw new Response("bad release date", { status: 400 });
-    if (releaseDate) firstPublicationYear = Number(releaseDate.slice(0, 4));
-    const dueLater = releaseDate != null && releaseDate > new Date().toISOString().slice(0, 10);
-    const unpublished = unpublishedOnSave(form.get("unpublished") === "on" || dueLater, firstPublicationYear);
-    const id = Number(params.id);
-    const db = getDb();
-    // Only a changed plot becomes the user's. An emptied one goes back to the sources, which are asked again.
-    const rawPlot = form.get("description");
-    const plot = rawPlot === null ? null : String(rawPlot).replace(/\r\n?/g, "\n").trim();
-    const stored = db.select({ plot: work.description }).from(work).where(eq(work.id, id)).get()?.plot ?? "";
-    const plotChange = plot === null || plot === stored ? {}
-      : plot ? { description: plot, descriptionSource: "user" as const }
-        : { description: null, descriptionSource: null, detailsCheckedAt: null };
-    const was = form.get("collectionWas");
-    const box = form.get("collection") === "on";
-    const collectionChange = was !== null && (was === "1") !== box ? { isCollection: box } : {};
-    db.update(work).set({
-      title,
-      ...plotChange,
-      ...collectionChange,
-      mediaType: rawMediaType as (typeof MEDIA_TYPES)[number],
-      firstPublicationYear,
-      unpublished,
-      ...(rawDate === null ? {} : { releaseDate }),
-      ...(unpublished ? { publishedNoticeAt: null, releaseAlertedAt: null } : {}),
-    }).where(eq(work.id, id)).run();
-    return null;
-  }
-
-  if (intent === "reset_collection") {
-    getDb().update(work).set({ isCollection: null }).where(eq(work.id, Number(params.id))).run();
-    return null;
-  }
-
-  if (intent === "add_to_series") {
-    const seriesId = Number(form.get("seriesId"));
-    if (!Number.isInteger(seriesId) || seriesId <= 0) throw new Response("bad series", { status: 400 });
-    const rawPosition = form.get("position");
-    let position: number | null = null;
-    if (rawPosition !== null && rawPosition !== "") {
-      const n = Number(rawPosition);
-      if (!Number.isFinite(n)) throw new Response("bad position", { status: 400 });
-      position = n;
-    }
-    const db = getDb();
-    const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
-    if (!s) throw new Response("series not found", { status: 404 });
-    const [target] = db.select().from(work).where(eq(work.id, Number(params.id))).all();
-    if (!target) throw new Response("work not found", { status: 404 });
-    if (target.mediaType !== s.mediaType) {
-      throw new Response("work is a different media type to this series", { status: 400 });
-    }
-    addWorkToSeries(db, seriesId, Number(params.id), position);
-    return null;
-  }
-
-  if (intent === "set_series_membership") {
-    const seriesId = Number(form.get("seriesId"));
-    if (!Number.isInteger(seriesId) || seriesId <= 0) throw new Response("bad series", { status: 400 });
-    const rawKind = String(form.get("kind") ?? "");
-    if (rawKind !== "" && !isSeriesKind(rawKind)) throw new Response("bad kind", { status: 400 });
-    const rawPosition = form.get("position");
-    let position: number | null = null;
-    if (rawPosition !== null && rawPosition !== "") {
-      const n = Number(rawPosition);
-      if (!Number.isFinite(n)) throw new Response("bad position", { status: 400 });
-      position = n;
-    }
-    const db = getDb();
-    const workId = Number(params.id);
-    const [link] = db.select().from(seriesWork)
-      .where(and(eq(seriesWork.seriesId, seriesId), eq(seriesWork.workId, workId))).all();
-    if (!link) throw new Response("work is not in this series", { status: 404 });
-    db.transaction(() => {
-      setWorkPosition(db, seriesId, workId, position);
-      setSeriesKind(db, seriesId, workId, rawKind === "" ? null : (rawKind as SeriesKind));
-    });
-    return null;
-  }
-
-  if (intent === "add_creator") {
-    const db = getDb();
-    const id = Number(params.id);
-    const role = String(form.get("role") ?? "");
-    if (!isWorkCreatorRole(role)) throw new Response("bad role", { status: 400 });
-    try {
-      addCreatorToWork(db, id, String(form.get("name") ?? ""), role);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "add failed";
-      throw new Response(message, { status: message === "work not found" ? 404 : 400 });
-    }
-    return redirect(`/works/${id}`);
-  }
-
-  if (intent === "remove_creator" || intent === "set_creator_role") {
-    const db = getDb();
-    const id = Number(params.id);
-    const creatorId = Number(form.get("creatorId"));
-    if (!Number.isInteger(creatorId) || creatorId <= 0) {
-      throw new Response("bad creator", { status: 400 });
-    }
-    try {
-      if (intent === "remove_creator") {
-        removeCreatorFromWork(db, id, creatorId, String(form.get("role") ?? ""));
-      } else {
-        const role = String(form.get("role") ?? "");
-        if (!isWorkCreatorRole(role)) throw new Response("bad role", { status: 400 });
-        setWorkCreatorRole(db, id, creatorId, String(form.get("fromRole") ?? ""), role);
-      }
-    } catch (e) {
-      if (e instanceof Response) throw e;
-      if (e instanceof Error && e.message === "credit not found") {
-        throw new Response("credit not found", { status: 404 });
-      }
-      throw e;
-    }
-    return redirect(`/works/${id}`);
+  if (EDIT_INTENTS.has(intent)) {
+    const result = editBook(getDb(), Number(params.id), form);
+    return "error" in result ? data(result, { status: 400 }) : result;
   }
 
   if (intent === "remove_work") {
@@ -371,22 +242,33 @@ export async function action({ request, params }: Route.ActionArgs) {
   throw new Response("bad intent", { status: 400 });
 }
 
-const AUTO_SAVE_INTENTS = new Set(["set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
+const AUTO_SAVE_INTENTS = new Set([...EDIT_INTENTS, "set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
 
 /**
  * The auto-saving fields post through fetchers. A dropped connection or a server error there
  * would otherwise reach the root error boundary, replacing the page and discarding a typed
  * note; return it as the field's error instead, so the note box stays open with its text.
- * Every other intent keeps its existing behaviour.
+ * Every other intent keeps its existing behaviour. A field of the Edit view also announces its result here, not in its
+ * component, which may be gone: following a link out of a field saves it on the way.
  */
-export async function clientAction({ request, serverAction }: Route.ClientActionArgs) {
-  const intent = String((await request.clone().formData()).get("intent"));
+export async function clientAction({ request, params, serverAction }: Route.ClientActionArgs) {
+  const form = await request.clone().formData();
+  const intent = String(form.get("intent"));
   if (!AUTO_SAVE_INTENTS.has(intent)) return serverAction();
+  let result: unknown;
   try {
-    return await serverAction();
+    result = await serverAction();
   } catch {
-    return { error: "Couldn't save. Check your connection and try again." };
+    result = { error: "Couldn't save. Check your connection and try again." };
   }
+  if (EDIT_INTENTS.has(intent)) {
+    const saved = result as EditResult;
+    const posted = Object.fromEntries([...form].map(([k, v]) => [k, String(v)]));
+    const undoing = posted.undoing === "1";
+    publishNotice("error" in saved ? { workId: params.id, text: saved.error, failed: posted }
+      : { workId: params.id, text: undoing ? "Undone" : saved.saved, undo: undoing ? undefined : saved.undo });
+  }
+  return result as Awaited<ReturnType<typeof serverAction>>;
 }
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
@@ -394,47 +276,60 @@ const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 const TYPE_LABEL = { book: "Book", movie: "Movie", tv: "TV", podcast: "Podcast" } as const;
 const FORMAT_LABEL = { print: "Print", ebook: "Ebook", audiobook: "Audiobook", other: "Other" } as const;
 
-/** The year, "Unpublished" (with its expected date or year, if any), or the No year gap marker. */
+/** The year, or "Unpublished" with its expected date or year, if any. */
 function YearLabel({ year, unpublished, releaseDate }: { year: number | null; unpublished: boolean; releaseDate: string | null }) {
   if (unpublished && releaseDate) return <>Unpublished · expected {formatReleaseDate(releaseDate)}</>;
   if (unpublished) return <>{year != null ? `Unpublished · expected ${year}` : "Unpublished"}</>;
-  return <>{year ?? <span className={GAP}>No year</span>}</>;
+  return <>{year}</>;
+}
+
+/** E does what the Edit link does. */
+function useEditShortcut(editing: boolean) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isEditShortcut(e)) return;
+      e.preventDefault();
+      navigate(editing ? "?edit=0" : "?edit=1", { replace: true, preventScrollReset: true });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navigate, editing]);
 }
 
 export default function WorkPage() {
-  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
   const manage = sp.get("manage");
   const maintenanceOpen = manage === "merge" || manage === "remove" ? manage : null;
   const showMaintenance = maintenanceOpen !== null || mergeQ !== "" || sp.has("mergeWith");
-  const rolesByCreator = new Map<number, { name: string; roles: string[] }>();
-  for (const c of creators) {
-    const r = rolesByCreator.get(c.id) ?? { name: c.name, roles: [] };
-    r.roles.push(c.role);
-    rolesByCreator.set(c.id, r);
-  }
-  const positionGap = <span className={GAP}>#? set position</span>;
-  const seriesLinks = (gap: ReactNode) => seriesRows.map((s) => (
-    <span key={s.id} className="inline-flex items-center gap-1">
-      <Link to={`/series/${s.id}`} className={LINK}>{s.name}</Link>
-      {s.position !== null ? ` #${s.position}` : (s.kind === null || s.kind === "main") ? gap : null}
-      {s.kind !== null && s.kind !== "main" ? ` · ${KIND_LABEL[s.kind as SeriesKind]}` : null}
-    </span>
-  ));
-
-  const noCreators = expectsCreators(w.mediaType)
-    ? <span className={GAP}>No creators</span>
-    : <span className="text-gray-500 dark:text-gray-400">No creators</span>;
+  const failed = useActionData<typeof action>();
+  useEditShortcut(editing);
+  useEffect(() => {
+    if (!editing) return;
+    setEditor(String(w.id));
+    return () => setEditor(null);
+  }, [editing, w.id]);
+  // A link from Tidy up names the field to fix.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!editing || !hash.startsWith("#field-")) return;
+    const field = document.getElementById(hash.slice(1));
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "center" });
+  }, [editing, hash, w.id]);
 
   const isBook = w.mediaType === "book";
   const isbns = editions.flatMap((e) => e.isbn13 ?? e.isbn10 ?? []);
   const rated = w.averageRating && (w.ratingsCount ?? 0) >= MIN_RATINGS;
   const known: (Fact | false)[] = [
-    (unpublished || w.firstPublicationYear != null) && { label: "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /> },
+    editing ? { label: "Published", value: <EditPublished text={published} unpublished={unpublished} /> }
+      : (unpublished || w.firstPublicationYear != null) && { label: "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /> },
     isBook && !!w.pageCount && { label: "Pages", value: w.pageCount },
-    { label: "Type", value: `${TYPE_LABEL[w.mediaType]}${collectionIsOn ? " · collection" : ""}` },
+    editing ? { label: "Type", value: <EditType mediaType={w.mediaType} types={MEDIA_TYPES.map((t) => [t, TYPE_LABEL[t]] as const)} answer={collectionAnswer} hardcoverSays={hcCollection} /> }
+      : { label: "Type", value: `${TYPE_LABEL[w.mediaType]}${collectionIsOn ? " · collection" : ""}` },
     isBook && editions.length > 0 && { label: "Format", value: [...new Set(editions.map((e) => FORMAT_LABEL[e.format]))].join(", ") },
     isBook && isbns.length > 0 && { label: "ISBN", value: <IsbnList isbns={isbns} /> },
     isBook && !!rated && { label: "Hardcover", value: <span title={`${w.ratingsCount} ratings`}>{w.averageRating!.toFixed(1)} of 5</span> },
@@ -450,26 +345,55 @@ export default function WorkPage() {
         </p>
       ) : null}
 
+      {/* Without JavaScript a refused save comes back as the page's own answer. */}
+      {failed && "error" in failed ? <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-400">{String(failed.error)}</p> : null}
+
       <div className="relative mb-8 md:grid md:grid-cols-[184px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
         <ChangeCover workId={w.id} coverSource={w.coverSource}>
           <CoverThumb coverUrl={cover} mediaType={w.mediaType} size="page" />
+          {editing && !cover ? <span className={cn(GAP, "absolute left-2 top-2")}>No cover</span> : null}
         </ChangeCover>
         <div className="mt-4 space-y-8 md:col-start-2 md:row-span-2 md:row-start-1 md:mt-0">
           <div className="space-y-4">
-            <div className="space-y-1 md:pr-12">
-              <h1 className="text-balance font-serif text-2xl font-semibold text-gray-900 md:text-3xl dark:text-gray-50">{w.title}</h1>
-              <Credits key={w.id} groups={creditGroups(creators)} />
-              {seriesRows.length ? (
-                <p className="flex flex-wrap gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
-                  {seriesLinks(null).map((l, i) => <span key={i}>{l}{i < seriesRows.length - 1 ? "," : ""}</span>)}
-                </p>
-              ) : null}
+            <div className="space-y-1">
+              <h1 className="text-balance font-serif text-2xl font-semibold text-gray-900 md:pr-32 md:text-3xl dark:text-gray-50">
+                {editing ? (
+                  <TextField
+                    key={w.id} id="field-title" name="title" label="Title" value={w.title} fields={{ intent: "set_title" }} wrap
+                    className={cn(FIELD, "block w-[calc(100%+1rem)] resize-none text-balance")}
+                  />
+                ) : w.title}
+              </h1>
+              {editing ? (
+                <div className="pt-3">
+                  <EditNames
+                    key={w.id} credits={creators} memberships={seriesRows} creatorNames={creatorNames} seriesNames={seriesNames}
+                    creatorGap={expectsCreators(w.mediaType)}
+                  />
+                </div>
+              ) : (
+                <>
+                  <Credits key={w.id} groups={creditGroups(creators)} />
+                  {seriesRows.length ? (
+                    <p className="flex flex-wrap gap-x-1.5 text-sm text-gray-600 dark:text-gray-400">
+                      {seriesRows.map((s, i) => (
+                        <span key={s.id}>
+                          <Link to={`/series/${s.id}`} className={LINK}>{s.name}</Link>
+                          {s.position !== null ? ` #${s.position}` : null}
+                          {s.kind !== null && s.kind !== "main" ? ` · ${KIND_LABEL[s.kind as SeriesKind]}` : null}
+                          {i < seriesRows.length - 1 ? "," : ""}
+                        </span>
+                      ))}
+                    </p>
+                  ) : null}
+                </>
+              )}
               <CollectedInLine collections={collectedIn} />
             </div>
             <YourCopy key={w.id} entry={entry} readings={readings} />
           </div>
-          {w.mediaType === "book" || w.description ? (
-            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} />
+          {isBook || w.description || editing ? (
+            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook } : undefined} />
           ) : null}
           <CollectionBooks workId={w.id} lists={contents} />
           <SeriesNeighbours lists={neighbours} />
@@ -478,7 +402,14 @@ export default function WorkPage() {
           key={`facts-${w.id}`} facts={facts} links={externalLinks(w.title, creators[0]?.name, borrowUrl)}
           className="mt-8 border-t border-gray-200 pt-5 md:col-start-1 md:row-start-2 md:mt-5 md:border-0 md:pt-0 dark:border-gray-800"
         />
-        <div className="absolute right-0 top-0">
+        <div className="absolute right-0 top-0 flex items-center gap-1">
+          <Link
+            to={editing ? "?edit=0" : "?edit=1"} replace preventScrollReset title={editing ? undefined : "Edit this book (E)"}
+            className={cn("rounded-lg border px-3 py-1 text-sm font-medium", editing ? "border-orange-600 bg-orange-600 text-white hover:bg-orange-700"
+              : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800")}
+          >
+            {editing ? "Done" : "Edit"}
+          </Link>
           <RowMenu label="Book actions">
             <Link to="?manage=merge#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Merge into another book…</Link>
             <Link to="?manage=remove#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Remove from library…</Link>
@@ -489,189 +420,6 @@ export default function WorkPage() {
           </RowMenu>
         </div>
       </div>
-
-      <EditSection
-        key={`creators-`} id="creators" heading="Creators" defaultOpen={creatorQ !== ""}
-        summary={creators.length ? (
-          <ul className="space-y-0.5">
-            {[...rolesByCreator].map(([cid, c]) => (
-              <li key={cid}><Link to={`/creators/${cid}`} className={LINK}>{c.name}</Link> <span className="text-gray-500 dark:text-gray-400">— {c.roles.join(", ")}</span></li>
-            ))}
-          </ul>
-        ) : noCreators}
-      >
-        <ul className="space-y-1">
-          {creators.map((c) => (
-            <li key={`${c.id}-${c.role}`} className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{c.name}</span>
-              <Form method="post" className="flex items-center gap-1">
-                <input type="hidden" name="intent" value="set_creator_role" />
-                <input type="hidden" name="creatorId" value={c.id} />
-                <input type="hidden" name="fromRole" value={c.role} />
-                <Select name="role" defaultValue={c.role} aria-label={`Role for ${c.name}`}>
-                  {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                </Select>
-                <Button type="submit" variant="secondary" size="sm">Set role</Button>
-              </Form>
-              <Form method="post">
-                <input type="hidden" name="intent" value="remove_creator" />
-                <input type="hidden" name="creatorId" value={c.id} />
-                <input type="hidden" name="role" value={c.role} />
-                <Button type="submit" variant="secondary" size="sm">Remove</Button>
-              </Form>
-            </li>
-          ))}
-        </ul>
-        <Form method="post" className="flex flex-wrap items-center gap-2">
-          <input type="hidden" name="intent" value="add_creator" />
-          <Input name="name" placeholder="Creator name" className="min-w-40" list="creator-suggestions" />
-          <datalist id="creator-suggestions">
-            {addableCreators.rows.map((c) => <option key={c.id} value={c.name} />)}
-          </datalist>
-          <Select name="role" defaultValue="author" aria-label="Role">
-            {WORK_CREATOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-          </Select>
-          <Button type="submit" variant="secondary" size="sm">Add creator</Button>
-        </Form>
-        {addableCreators.truncated ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Showing the 50 most-credited matches. Type more to narrow the list.
-          </p>
-        ) : null}
-        <Form method="get" preventScrollReset className="flex flex-wrap items-center gap-2">
-          <Input
-            name="creatorQ" defaultValue={creatorQ} placeholder="Filter creators by name"
-            className="w-52" aria-label="Filter creators by name"
-          />
-          <Button type="submit" variant="secondary" size="sm">Filter</Button>
-        </Form>
-      </EditSection>
-
-      <EditSection
-        key={`series-`} id="series" heading="Series" defaultOpen={seriesQ !== ""}
-        summary={seriesRows.length ? (
-          <ul className="space-y-0.5">{seriesLinks(positionGap).map((l, i) => <li key={i}>{l}</li>)}</ul>
-        ) : <span className={GAP}>Not in a series</span>}
-      >
-        {seriesRows.map((s) => (
-          <Form key={s.id} method="post" preventScrollReset className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="intent" value="set_series_membership" />
-            <input type="hidden" name="seriesId" value={s.id} />
-            <span className="min-w-40 text-sm">{s.name}</span>
-            <Input
-              name="position" type="number" step="any" placeholder="#" defaultValue={s.position ?? ""}
-              className="w-16" aria-label={`Position in ${s.name}`}
-            />
-            <Select name="kind" defaultValue={s.kind ?? ""} aria-label={`Kind in ${s.name}`}>
-              <option value="">Not set</option>
-              {SERIES_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-            </Select>
-            <Button type="submit" variant="secondary" size="sm" aria-label={`Save ${s.name}`}>Save</Button>
-          </Form>
-        ))}
-        <Form method="get" preventScrollReset className="flex flex-wrap items-center gap-2">
-          <Input
-            name="seriesQ" defaultValue={seriesQ} placeholder="Filter series by name"
-            className="w-52" aria-label="Filter series by name"
-          />
-          <Button type="submit" variant="secondary" size="sm">Filter</Button>
-        </Form>
-        {addableSeries.length ? (
-          <Form method="post" className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="intent" value="add_to_series" />
-            <Select name="seriesId" className="min-w-40">
-              {addableSeries.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </Select>
-            <Input name="position" type="number" step="any" placeholder="#" className="w-16" />
-            <Button type="submit" variant="secondary" size="sm">Add to series</Button>
-          </Form>
-        ) : (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {seriesQ ? `No series matching "${seriesQ}".` : "No other series of this type to add this to."}
-          </p>
-        )}
-      </EditSection>
-
-      <EditSection
-        key={`details-`} id="details" heading="Details" defaultOpen={false}
-        summary={<span>{w.title} · {w.mediaType} · <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /></span>}
-      >
-        <Form method="post" className="group/details flex flex-wrap items-end gap-3">
-          <input type="hidden" name="intent" value="edit_work" />
-          <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
-            Title
-            <Input name="title" defaultValue={w.title} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Type
-            <Select name="mediaType" defaultValue={w.mediaType}>
-              {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
-            </Select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            First published
-            <Input
-              name="firstPublicationYear" type="number" defaultValue={w.firstPublicationYear ?? ""}
-              placeholder="year" className="w-24"
-            />
-          </label>
-          <label
-            className={`${w.releaseDate ? "flex" : "hidden group-has-[input[name=unpublished]:checked]/details:flex"} flex-col gap-1 text-sm`}
-          >
-            Release date
-            <Input name="releaseDate" type="date" defaultValue={w.releaseDate ?? ""} />
-          </label>
-          <div className="flex w-full flex-col gap-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="unpublished" defaultChecked={unpublished} className="h-4 w-4 accent-orange-600" />
-              Unpublished
-            </label>
-            <div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="collection" defaultChecked={collectionIsOn} className="h-4 w-4 accent-orange-600" />
-                Collection of stories
-              </label>
-              {collectionAnswer == null && hcCollection ? (
-                <p className="mt-0.5 pl-6 text-xs text-gray-500 dark:text-gray-400">Hardcover says so.</p>
-              ) : null}
-              {collectionAnswer != null && collectionAnswer !== hcCollection ? (
-                <p className="mt-0.5 pl-6 text-xs text-gray-500 dark:text-gray-400">
-                  You set this. Hardcover says it {hcCollection ? "is" : "isn't"} one
-                  {" · "}
-                  <button
-                    type="submit" form="reset-collection"
-                    className="underline hover:text-orange-600 dark:hover:text-orange-400"
-                  >
-                    Use Hardcover&apos;s answer
-                  </button>
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex w-full flex-col gap-1">
-            <label className="flex flex-col gap-1 text-sm">
-              Plot
-              <Textarea
-                key={w.description ?? ""} name="description" rows={5} defaultValue={w.description ?? ""}
-                aria-describedby={w.descriptionSource ? "plot-source" : undefined}
-              />
-            </label>
-            {w.descriptionSource ? (
-              <p id="plot-source" className="text-xs text-gray-500 dark:text-gray-400">
-                {w.descriptionSource === "user" ? "Your own text. Empty the box to look the plot up again."
-                  : `From ${w.descriptionSource === "hardcover" ? "Hardcover" : "Open Library"}. If you change it, your version stays.`}
-              </p>
-            ) : null}
-          </div>
-          <input type="hidden" name="collectionWas" value={collectionIsOn ? "1" : "0"} />
-          <Button type="submit">Save</Button>
-        </Form>
-        {collectionAnswer != null && collectionAnswer !== hcCollection ? (
-          <Form id="reset-collection" method="post">
-            <input type="hidden" name="intent" value="reset_collection" />
-          </Form>
-        ) : null}
-      </EditSection>
 
       {showMaintenance ? (
         <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} open={maintenanceOpen} />

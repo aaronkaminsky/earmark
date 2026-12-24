@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isAddShortcut, isPaletteShortcut, isPlainClick, paletteStatus } from "../app/lib/nav";
+import { isAddShortcut, isEditShortcut, isPaletteShortcut, isPlainClick, paletteStatus } from "../app/lib/nav";
 
 const key = (k: string, over: Partial<Parameters<typeof isAddShortcut>[0]> = {}) => ({
   key: k, metaKey: false, ctrlKey: false, altKey: false, target: null, ...over,
@@ -10,6 +10,11 @@ const el = (tagName: string, editable = false) =>
 test("isAddShortcut accepts a bare a or A on the page body", () => {
   expect(isAddShortcut(key("a"))).toBe(true);
   expect(isAddShortcut(key("A"))).toBe(true);
+});
+
+test("isEditShortcut is a bare e, and not while typing", () => {
+  expect([isEditShortcut(key("e")), isEditShortcut(key("E")), isEditShortcut(key("a"))]).toEqual([true, true, false]);
+  expect([isEditShortcut(key("e", { metaKey: true })), isEditShortcut(key("e", { target: el("INPUT") }))]).toEqual([false, false]);
 });
 
 test("isAddShortcut ignores modified keys and typing targets", () => {

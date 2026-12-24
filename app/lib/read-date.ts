@@ -29,14 +29,20 @@ function parts(raw: string): [year: number, month?: number, day?: number] | null
   return null;
 }
 
-export function parseReadDate(raw: string, today = localDay()): { date: string } | { error: string } {
-  const bad = { error: "Enter a year, month or day, like 2024, Mar 2024 or Mar 12, 2024." };
+/** A year, a month or a day that really exists, however it was typed. */
+export function calendarDate(raw: string): { year: number; month?: number; day?: number } | null {
   const p = parts(raw);
-  if (!p) return bad;
-  const [y, m, d] = p;
-  if (y < 1900 || (m !== undefined && (m < 1 || m > 12))) return bad;
-  if (m !== undefined && d !== undefined && (d < 1 || d > new Date(Date.UTC(y, m, 0)).getUTCDate())) return bad;
-  const date = [String(y), ...(m === undefined ? [] : [pad(m)]), ...(d === undefined ? [] : [pad(d)])].join("-");
+  if (!p) return null;
+  const [year, month, day] = p;
+  if (month !== undefined && (month < 1 || month > 12)) return null;
+  if (month !== undefined && day !== undefined && (day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate())) return null;
+  return { year, month, day };
+}
+
+export function parseReadDate(raw: string, today = localDay()): { date: string } | { error: string } {
+  const d = calendarDate(raw);
+  if (!d || d.year < 1900) return { error: "Enter a year, month or day, like 2024, Mar 2024 or Mar 12, 2024." };
+  const date = [String(d.year), ...[d.month, d.day].flatMap((n) => (n === undefined ? [] : [pad(n)]))].join("-");
   return date > today.slice(0, date.length) ? { error: "That date hasn't happened yet." } : { date };
 }
 

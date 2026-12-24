@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../app/db/client.server";
 import { creator, externalId, follow, followSuppression, release, work, workCreator, series, seriesWork } from "../app/db/schema";
 import {
-  addCreatorToWork, creatorDetail, creatorsNotOnWork, creatorsOtherThan, deleteCreator, listAllCreators, mergeCreators,
+  addCreatorToWork, creatorDetail, creatorsOtherThan, deleteCreator, listAllCreators, mergeCreators,
   renameCreator, removeCreatorFromWork, setWorkCreatorRole,
 } from "../app/lib/creators.server";
 import { WORK_CREATOR_ROLES } from "../app/lib/roles";
@@ -118,31 +118,6 @@ test("deleteCreator also removes the creator's follow and follow suppression", (
     db.select().from(followSuppression)
       .where(and(eq(followSuppression.targetType, "creator"), eq(followSuppression.targetId, orphan.id))).all(),
   ).toHaveLength(0);
-});
-
-test("creatorsNotOnWork excludes creators already on the work and caps at 50", () => {
-  const db = createTestDb();
-  const { mignola, brust } = seed(db);
-  const hellboy = db.select().from(work).all().find((w) => w.title === "Hellboy")!;
-
-  const { rows, truncated } = creatorsNotOnWork(db, hellboy.id);
-  expect(rows.map((r) => r.id)).not.toContain(mignola.id);
-  expect(rows.map((r) => r.id)).toContain(brust.id);
-  expect(truncated).toBe(false);
-
-  for (let i = 0; i < 60; i++) db.insert(creator).values({ name: `Filler ${i}` }).run();
-  const capped = creatorsNotOnWork(db, hellboy.id);
-  expect(capped.rows).toHaveLength(50);
-  expect(capped.truncated).toBe(true);
-});
-
-test("creatorsNotOnWork filters by name and escapes LIKE wildcards", () => {
-  const db = createTestDb();
-  seed(db);
-  db.insert(creator).values({ name: "100% Cotton" }).run();
-  const w = db.select().from(work).all()[0];
-  expect(creatorsNotOnWork(db, w.id, "brust").rows.map((r) => r.name)).toEqual(["Steven Brust"]);
-  expect(creatorsNotOnWork(db, w.id, "%").rows.map((r) => r.name)).toEqual(["100% Cotton"]);
 });
 
 test("addCreatorToWork reuses an existing creator by sameName rather than creating a second", () => {

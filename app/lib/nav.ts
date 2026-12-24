@@ -19,7 +19,7 @@ export const MENU_ITEMS: readonly NavItem[] = [SCAN, IMPORT];
 /** The phone ☰ menu: everything the tab bar leaves out. */
 export const PHONE_MENU_ITEMS: readonly NavItem[] = [LIBRARY, SERIES, CREATORS, IMPORT];
 
-export function isAddShortcut(e: {
+type Key = {
   key: string;
   metaKey: boolean;
   ctrlKey: boolean;
@@ -28,8 +28,11 @@ export function isAddShortcut(e: {
   repeat?: boolean;
   isComposing?: boolean;
   defaultPrevented?: boolean;
-}): boolean {
-  if (e.key !== "a" && e.key !== "A") return false;
+};
+
+/** `letter` pressed on its own, and not while typing or choosing something. */
+function isPlainKey(e: Key, letter: string): boolean {
+  if (e.key.toLowerCase() !== letter) return false;
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
   if (e.repeat || e.isComposing || e.defaultPrevented) return false;
   const t = e.target as (EventTarget & { tagName?: string; closest?: (s: string) => unknown }) | null;
@@ -41,6 +44,10 @@ export function isAddShortcut(e: {
   ) return false;
   return true;
 }
+
+export const isAddShortcut = (e: Key): boolean => isPlainKey(e, "a");
+/** Turns a book page's Edit view on and off. */
+export const isEditShortcut = (e: Key): boolean => isPlainKey(e, "e");
 
 export function isPaletteShortcut(e: {
   key: string;

@@ -953,19 +953,6 @@ test("worksNotInSeries treats LIKE wildcards in the author query literally", () 
   expect(worksNotInSeries(db, s.id, "_")).toEqual([]);
 });
 
-test("seriesNotContainingWork narrows by name search but lists everything when blank", () => {
-  const db = createTestDb();
-  const [w] = db.insert(work).values({ title: "Loose Book 2", mediaType: "book" }).returning().all();
-  db.insert(series).values({ name: "Dresden Files", mediaType: "book" }).run();
-  db.insert(series).values({ name: "Discworld", mediaType: "book" }).run();
-  db.insert(series).values({ name: "100% Literal", mediaType: "book" }).run();
-
-  expect(seriesNotContainingWork(db, w.id, "book").map((r) => r.name))
-    .toEqual(["100% Literal", "Discworld", "Dresden Files"]);
-  expect(seriesNotContainingWork(db, w.id, "book", "dresden").map((r) => r.name)).toEqual(["Dresden Files"]);
-  expect(seriesNotContainingWork(db, w.id, "book", "%").map((r) => r.name)).toEqual(["100% Literal"]);
-});
-
 test("seriesOtherThan excludes the given series and narrows by name search", () => {
   const db = createTestDb();
   const [self] = db.insert(series).values({ name: "Self Series", mediaType: "book" }).returning().all();

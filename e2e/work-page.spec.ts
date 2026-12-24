@@ -108,28 +108,166 @@ test("a failed note save keeps the typed note and says so", async ({ page }) => 
   await page.unroute("**/works/**");
 });
 
-test("a section stays open when its filter leaves the URL", async ({ page }) => {
+const openEdit = async (page: Page) => {
+  await copy(page).getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(copy(page).getByRole("link", { name: "Done", exact: true })).toBeVisible();
+};
+const field = (page: Page, label: string) => copy(page).getByLabel(label, { exact: true });
+/** The toast sits outside the page's own content. */
+const toast = (page: Page) => page.locator("div[aria-live=polite]");
+
+test("Edit stays on from book to book until Done, and E switches it except while typing", async ({ page }) => {
   await openDuneMessiah(page);
-  await copy(page).getByLabel("Edit Creators").click();
-  const filter = copy(page).getByLabel("Filter creators by name");
-  await filter.fill("zz");
-  await filter.press("Enter");
-  await page.waitForURL(/creatorQ=zz/);
-  await expect(copy(page).getByRole("button", { name: "Add creator" })).toBeVisible();
-  await filter.fill("");
-  await filter.press("Enter");
-  await page.waitForURL((u) => !u.search.includes("zz"));
-  await expect(copy(page).getByRole("button", { name: "Add creator" })).toBeVisible();
+  await expect(copy(page).getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+  await expect(field(page, "Title")).toHaveCount(0);
+  await page.keyboard.press("e");
+  await expect(field(page, "Title")).toHaveValue("Dune Messiah");
+  await field(page, "Title").focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("e");
+  await expect(field(page, "Title")).toHaveValue("Dune Messiahe");
+  await page.keyboard.press("Escape");
+  await expect(field(page, "Title")).toHaveValue("Dune Messiah");
+
+  await page.goto("/?q=dune");
+  await page.locator("table").getByRole("link", { name: "Dune", exact: true }).click();
+  await page.waitForURL(/\/works\/\d+/);
+  await expect(field(page, "Title")).toHaveValue("Dune");
+  await copy(page).getByRole("link", { name: "Done", exact: true }).click();
+  await expect(field(page, "Title")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/works\/\d+$/);
+  await page.reload();
+  await expect(field(page, "Title")).toHaveCount(0);
 });
 
-test("edit sections open on demand", async ({ page }) => {
+test("a field saves when left, names what saved, and Undo puts it back", async ({ page }) => {
   await openDuneMessiah(page);
-  const addCreator = copy(page).getByRole("button", { name: "Add creator" });
-  await expect(addCreator).toBeHidden();
-  await copy(page).getByLabel("Edit Creators").click();
-  await expect(addCreator).toBeVisible();
-  await copy(page).getByLabel("Edit Details").click();
-  await expect(copy(page).getByRole("textbox", { name: "Title" })).toBeVisible();
+  await openEdit(page);
+  const title = field(page, "Title");
+  try {
+    let posts = 0;
+    page.on("request", (r) => { if (r.method() === "POST") posts++; });
+    await title.focus();
+    await title.press("Tab");
+    await page.waitForTimeout(300);
+    expect(posts).toBe(0);
+
+    await title.fill("Dune Messiah Two");
+    await Promise.all([saveOf(page, "intent=set_title"), title.press("Enter")]);
+    await expect(toast(page)).toContainText("Title saved");
+    await Promise.all([saveOf(page, "undoing=1"), toast(page).getByRole("button", { name: "Undo" }).click()]);
+    await expect(toast(page)).toContainText("Undone");
+    await expect(title).toHaveValue("Dune Messiah");
+
+    await title.fill("");
+    await title.press("Enter");
+    await expect(copy(page).getByRole("alert")).toHaveText("A book needs a title.");
+    await title.focus();
+    await title.press("Escape");
+    await expect(title).toHaveValue("Dune Messiah");
+    await expect(copy(page).getByRole("alert")).toHaveCount(0);
+  } finally {
+    await page.reload();
+    if ((await title.inputValue()) !== "Dune Messiah") {
+      await title.fill("Dune Messiah");
+      await Promise.all([saveOf(page, "intent=set_title"), title.press("Enter")]);
+    }
+  }
+});
+
+test("a save that fails keeps the text, and after leaving the page it can be tried again", async ({ page }) => {
+  await openDuneMessiah(page);
+  await openEdit(page);
+  const url = page.url().split("?")[0];
+  const before = await field(page, "Published").inputValue();
+  await page.route("**/works/**", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await field(page, "Published").fill("1970");
+  await field(page, "Published").press("Enter");
+  await expect(copy(page).getByRole("alert")).toContainText("Couldn't save");
+  await expect(field(page, "Published")).toHaveValue("1970");
+  await expect(toast(page)).toBeEmpty();
+  try {
+    await page.getByRole("link", { name: "Series", exact: true }).first().click();
+    await page.waitForURL(/\/series$/);
+    await expect(toast(page)).toContainText("Couldn't save");
+    await page.unroute("**/works/**");
+    await Promise.all([saveOf(page, "1970"), toast(page).getByRole("button", { name: "Try again" }).click()]);
+    await expect(toast(page)).toContainText("Published saved");
+    await page.goto(url);
+    await expect(field(page, "Published")).toHaveValue("1970");
+  } finally {
+    await page.unroute("**/works/**");
+    await page.goto(url);
+    await field(page, "Published").fill(before);
+    await Promise.all([saveOf(page, "intent=set_published"), field(page, "Published").press("Enter")]);
+  }
+});
+
+test("a plot that a lookup replaces while its box is open is not saved back over it", async ({ page }) => {
+  await openDuneMessiah(page);
+  await openEdit(page);
+  const url = page.url().split("?")[0];
+  const plot = page.getByRole("textbox", { name: "Plot" });
+  const before = await plot.inputValue();
+  const lookup = (text: string) => page.request.post(url, { form: { intent: "set_plot", plot: text, source: "hardcover" } });
+  try {
+    await plot.focus();
+    await lookup("Found while you were looking.");
+    // Any save refreshes the page's data. Pressed from script, so the cursor stays in the plot box.
+    const refreshed = page.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/works/"));
+    await status(page, "Read").evaluate((b: HTMLButtonElement) => b.click());
+    await refreshed;
+    await expect(plot).toBeFocused();
+    let posts = 0;
+    page.on("request", (r) => { if (r.method() === "POST") posts++; });
+    await plot.press("Tab");
+    await expect(plot).toHaveValue("Found while you were looking.");
+    await page.waitForTimeout(300);
+    expect(posts).toBe(0);
+    await expect(copy(page).getByText("From Hardcover. If you change it")).toBeVisible();
+  } finally {
+    await lookup(before);
+  }
+});
+
+test("a series is added by name, and Undo removes the series it created", async ({ page }) => {
+  await openDuneMessiah(page);
+  await openEdit(page);
+  const add = field(page, "Add to a series");
+  const token = copy(page).locator("li", { has: page.getByRole("link", { name: "E2E Edit Saga" }) });
+  await add.fill("E2E Edit Saga");
+  await expect(copy(page).getByRole("button", { name: "Add as new" })).toBeVisible();
+  await Promise.all([saveOf(page, "add_to_series"), add.press("Enter")]);
+  await expect(toast(page)).toContainText("a new series");
+  const undoAdd = toast(page).getByRole("button", { name: "Undo" });
+  await expect(token).toHaveCount(1);
+  await expect(add).toHaveValue("");
+  await Promise.all([saveOf(page, "undoing=1"), undoAdd.click()]);
+  await expect(token).toHaveCount(0);
+  await expect(copy(page).locator("datalist option[value='E2E Edit Saga']")).toHaveCount(0);
+});
+
+test("without JavaScript, Edit is a link and each field has a Save button", async ({ browser, baseURL, page }) => {
+  await openDuneMessiah(page);
+  const url = page.url();
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL, storageState: await page.context().storageState() });
+  const plain = await context.newPage();
+  await plain.goto(url);
+  await plain.getByRole("link", { name: "Edit", exact: true }).click();
+  const title = plain.getByLabel("Title", { exact: true });
+  await expect(title).toHaveValue("Dune Messiah");
+  await title.fill("Plain Messiah");
+  await plain.getByRole("button", { name: "Save Title" }).click();
+  await expect(title).toHaveValue("Plain Messiah");
+  await title.fill("Dune Messiah");
+  await plain.getByRole("button", { name: "Save Title" }).click();
+  await expect(title).toHaveValue("Dune Messiah");
+  await title.fill(" ");
+  await plain.getByRole("button", { name: "Save Title" }).click();
+  await expect(plain.getByRole("alert").first()).toHaveText("A book needs a title.");
+  await plain.getByRole("link", { name: "Done", exact: true }).click();
+  await expect(title).toHaveCount(0);
+  await context.close();
 });
 
 test("an uploaded PNG with a transparent background is stored on white, not black", async ({ page }) => {
@@ -191,29 +329,29 @@ test("a pasted cover link shows, and Remove my cover brings back the found cover
   }
 });
 
-test("ticking Unpublished reveals the release date, which shows once saved", async ({ page }) => {
+test("a date still to come marks the book not out yet, and Undo takes both back", async ({ page }) => {
   await openDuneMessiah(page);
-  await copy(page).getByLabel("Edit Details").click();
-  const year = copy(page).getByLabel("First published");
-  const before = await year.inputValue();
-  const date = copy(page).getByLabel("Release date");
-  await expect(date).toBeHidden();
-  await copy(page).getByLabel("Unpublished").check();
-  await expect(date).toBeVisible();
+  await openEdit(page);
+  const published = field(page, "Published");
+  const before = await published.inputValue();
   const next = new Date().getFullYear() + 1;
-  await date.fill(`${next}-05-04`);
-  const save = copy(page).locator("form", { has: page.locator('input[value="edit_work"]') }).getByRole("button", { name: /^Save/ });
+  const box = copy(page).getByRole("checkbox", { name: "Not out yet" });
+  await expect(box).toHaveAttribute("aria-checked", "false");
   try {
-    await Promise.all([saveOf(page, "intent=edit_work"), save.click()]);
-    await expect(copy(page).getByText(`Unpublished · expected May 4, ${next}`).first()).toBeVisible();
+    await published.fill(`${next}-05-04`);
+    await Promise.all([saveOf(page, "intent=set_published"), published.press("Enter")]);
+    await expect(published).toHaveValue(`May 4, ${next}`);
+    await expect(box).toHaveAttribute("aria-checked", "true");
+    await Promise.all([saveOf(page, "undoing=1"), toast(page).getByRole("button", { name: "Undo" }).click()]);
+    await expect(published).toHaveValue(before);
+    await expect(box).toHaveAttribute("aria-checked", "false");
   } finally {
-    // Later specs share this database.
     await page.reload();
-    await copy(page).getByLabel("Edit Details").click();
-    await date.fill("");
-    await copy(page).getByLabel("Unpublished").uncheck();
-    await year.fill(before);
-    await Promise.all([saveOf(page, "intent=edit_work"), save.click()]);
+    if ((await published.inputValue()) !== before) {
+      await published.fill(before);
+      await Promise.all([saveOf(page, "intent=set_published"), published.press("Enter")]);
+      if ((await box.getAttribute("aria-checked")) === "true") await box.click();
+    }
   }
 });
 
@@ -269,6 +407,11 @@ test("Escape closes the cover panel", async ({ page }) => {
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+  test("the Edit view fits", async ({ page }) => {
+    await openDuneMessiah(page);
+    await openEdit(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
   test("the read date box and the cover panel stay on the screen", async ({ page }) => {
     await openDuneMessiah(page);
     const inView = async (label: string) => {

@@ -6,6 +6,7 @@ import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_
 import { Badge } from "./Badge";
 import { CommandPalette } from "./CommandPalette";
 import { RowMenu } from "./RowMenu";
+import { SaveToast } from "./SaveToast";
 
 const ITEM = "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors";
 const IDLE = "text-gray-600 hover:bg-gray-200/60 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100";
@@ -99,6 +100,7 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
       <main className="mx-auto w-full max-w-5xl min-w-0 px-4 pt-6 pb-24 md:pb-6">
         <Outlet />
       </main>
+      <SaveToast />
       <nav
         aria-label="Tabs"
         className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-gray-200 bg-gray-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95"

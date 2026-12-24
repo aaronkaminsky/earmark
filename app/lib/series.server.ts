@@ -225,25 +225,13 @@ export function worksNotInSeries(
   });
 }
 
-export function seriesNotContainingWork(
-  db: Db,
-  workId: number,
-  mediaType: string,
-  q?: string,
-): { id: number; name: string }[] {
-  const params: unknown[] = [mediaType, workId];
-  let nameFilter = "";
-  if (q?.trim()) {
-    nameFilter = `AND s.name LIKE ? ESCAPE '\\'`;
-    params.push(likeContains(q.trim()));
-  }
+export function seriesNotContainingWork(db: Db, workId: number, mediaType: string): { id: number; name: string }[] {
   return db.$client.prepare(
     `SELECT s.id, s.name FROM series s
      WHERE s.media_type = ?
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = s.id AND sw.work_id = ?)
-       ${nameFilter}
      ORDER BY s.name COLLATE NOCASE`,
-  ).all(...params) as { id: number; name: string }[];
+  ).all(mediaType, workId) as { id: number; name: string }[];
 }
 
 export function seriesOtherThan(db: Db, seriesId: number, q?: string): { id: number; name: string }[] {

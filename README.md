@@ -65,8 +65,11 @@ The app serves on `http://localhost:3000`, both ways. `npm run app` also listens
 Log in with the password you hashed in step 2.
 
 **On macOS**, `scripts/install-app-agent.sh` builds the app and serves it from login on, restarting it if it
-stops (`--uninstall` removes it). Use it instead of `npm run app`, not beside it. After updating the code or
-changing `.env`, run it again. The log is `data/app.log`.
+stops (`--uninstall` removes it). Use it instead of `npm run app`, not beside it. The log is `data/app.log`.
+
+To update that app, run `npm run bounce`. It pulls `main` and does only what the changes need: installs packages,
+backs up the library before a database change, then rebuilds and restarts. It also restarts if `.env` changed or the
+app isn't running, and does nothing if there is nothing to do. `npm run bounce -- --force` rebuilds regardless.
 
 To work on the code, use `npm run dev` instead (`npm run dev:local` for this machine only). It picks up edits as you make them, but it reloads the page whenever a browser loses its connection to it. A phone can lose it by opening the camera, which discards the photo you were about to scan.
 
@@ -195,7 +198,7 @@ away from home without putting it on the public internet. The computer has to be
 3. On the console's DNS page, turn on MagicDNS and HTTPS certificates. On its Machines page, disable key expiry
    for the computer, or it drops off the network after 180 days.
 4. Run `tailscale serve --bg 3000`. It prints the app's private address and keeps serving it after a restart.
-5. Put that address in `.env`, then rebuild (`npm run app` or `scripts/install-app-agent.sh`). Without it, pages
+5. Put that address in `.env`, then rebuild (`npm run app` or `npm run bounce`). Without it, pages
    open but logging in and saving are refused:
 
    ```bash

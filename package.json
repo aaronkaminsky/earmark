@@ -13,6 +13,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "e2e:server": "tsx scripts/reset-e2e-db.ts && npm run build && npm run start",
+    "bounce": "scripts/bounce.sh",
     "backup": "node --env-file-if-exists=.env --import tsx scripts/backup-db.ts",
     "notify": "node --env-file-if-exists=.env --import tsx scripts/notify.ts",
     "fill-details": "node --env-file-if-exists=.env --import tsx scripts/fill-details.ts"

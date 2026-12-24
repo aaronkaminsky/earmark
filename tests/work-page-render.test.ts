@@ -139,7 +139,7 @@ test("maintenance renders only when opened from the menu", async () => {
 
 test("the book page offers Change cover", async () => {
   const html = await render(await makeWork());
-  expect(html).toContain(">Change cover</summary>");
+  expect(html).toMatch(/<summary[^>]*aria-label="Change cover"/);
   expect(html).toMatch(/name="intent" value="set_cover_upload"/);
   expect(html).toMatch(/name="intent" value="set_cover_link"/);
   expect(html).toMatch(/<input[^>]*type="url"[^>]*name="url"|<input[^>]*name="url"[^>]*type="url"/);
@@ -167,10 +167,10 @@ test("a movie with no creators says so plainly; a book with none keeps the gap h
   const gapHint = `<span class="${GAP}">No creators</span>`;
   const count = (html: string, s: string) => html.split(s).length - 1;
   const movie = await render(await makeWork({ authors: [], mediaType: "movie" }));
-  expect(count(movie, "No creators")).toBe(2);
+  expect(count(movie, "No creators")).toBe(1);
   expect(count(movie, gapHint)).toBe(0);
   const book = await render(await makeWork({ authors: [] }));
-  expect(count(book, gapHint)).toBe(2);
+  expect(count(book, gapHint)).toBe(1);
 });
 
 test("the Series section has one form per series with its number and kind, and the summary names a non-main kind", async () => {
@@ -239,20 +239,89 @@ test("set_priority on a book not in the library is a 400 and adds nothing", asyn
   expect(getDb().select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all()).toEqual([]);
 });
 
-test("the book page says when and where a book was added, and hides an empty Editions & history", async () => {
+const strip = (html: string) => html.replaceAll("<!-- -->", "");
+/** The value shown for a fact in the margin, tags removed; null when the fact isn't listed. */
+const fact = (html: string, label: string) =>
+  strip(html).match(new RegExp(`<dt[^>]*>${label}</dt><dd[^>]*>(.*?)</dd>`))?.[1].replace(/<[^>]*>/g, "|").replace(/\|+/g, "|").replace(/^\||\|$/g, "") ?? null;
+
+test("the margin lists what is known about a book, and leaves out what isn't", async () => {
   const { getDb } = await import("../app/db/client.server");
   const { addBookByHand } = await import("../app/lib/catalog.server");
-  const { workId } = addBookByHand(getDb(), { title: "Typed In Book", authors: ["Some Writer"], year: 2020, isbn: null, status: "want_to_read", seriesId: null, position: null });
+  const { edition } = await import("../app/db/schema");
+  const db = getDb();
+  const { workId } = addBookByHand(db, { title: "Typed With ISBN", authors: [], year: 2020, isbn: "9780000000019", status: "want_to_read", seriesId: null, position: null });
+  await patch(workId, { pageCount: 90 });
   const html = await render(workId);
-  expect(html).toMatch(/Added \d{4}-\d{2}-\d{2} by hand/);
+  expect([fact(html, "Published"), fact(html, "Pages"), fact(html, "Type"), fact(html, "Format"), fact(html, "ISBN")])
+    .toEqual(["2020", "90", "Book", "Print", "9780000000019"]);
+  expect(fact(html, "Added")).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}\|by hand$/);
+  expect(fact(html, "Hardcover")).toBeNull();
   expect(html).not.toContain("Editions &amp; history");
+
+  for (const isbn13 of ["9780000000026", "9780000000033"]) db.insert(edition).values({ workId, isbn13 }).run();
+  expect(fact(await render(workId), "ISBN")).toBe("9780000000019|2 more");
+
+  const bare = await render(await makeWork({ mediaType: "movie" }));
+  expect([fact(bare, "Type"), fact(bare, "Published"), fact(bare, "Pages"), fact(bare, "Format"), fact(bare, "ISBN")]).toEqual(["Movie", null, null, null, null]);
 });
 
-test("Editions & history shows when the book has an edition", async () => {
+test("up to five names show; more show four and a count", async () => {
+  const names = ["Ann", "Bob", "Cy", "Di", "Ed", "Flo"].map((x) => `${x} Credit`);
+  const line = (html: string) => strip(html).match(/<p data-credits[^>]*>(.*?)<\/p>/s)?.[1].replace(/<[^>]*>/g, "").replaceAll("&amp;", "&") ?? null;
+  expect(line(await render(await makeWork({ authors: names.slice(0, 5) })))).toBe("by Ann Credit, Bob Credit, Cy Credit, Di Credit & Ed Credit");
+  expect(line(await render(await makeWork({ authors: names })))).toBe("by Ann Credit, Bob Credit, Cy Credit, Di Credit and 2 others");
+  expect(line(await render(await makeWork({ authors: [] })))).toBeNull();
+});
+
+test("a read book offers a date, then shows its dates; other statuses show neither", async () => {
+  const id = await makeWork();
+  await act(id, { intent: "set_status", status: "want_to_read" });
+  let html = strip(await render(id));
+  expect(html).toContain('aria-label="Priority"');
+  expect(html).not.toContain("Read today");
+  const other = await makeWork();
+  await act(other, { intent: "set_status", status: "read" });
+  html = strip(await render(other));
+  expect(html).not.toContain('aria-label="Priority"');
+  for (const t of ["Add a read date", "Read today"]) expect(html).toContain(t);
+  expect(html).not.toContain("Read again");
+
+  await act(other, { intent: "add_reading", date: "Mar 2019" });
+  await act(other, { intent: "add_reading", date: "2024" });
+  html = strip(await render(other));
+  expect(html.indexOf(">Mar 2019</summary>")).toBeGreaterThan(-1);
+  expect(html.indexOf(">2024</summary>")).toBeGreaterThan(html.indexOf(">Mar 2019</summary>"));
+  expect(html).toContain("Read again");
+  for (const t of ["Add a read date", "Read today"]) expect(html).not.toContain(t);
+  // Each button names its own action: a hidden field beside them would win over Remove.
+  const box = html.match(/<form(?:(?!<\/form>).)*When you read it.*?<\/form>/s)![0];
+  expect([...box.matchAll(/<[^>]*name="intent"[^>]*>/g)].map((m) => m[0].match(/value="(\w+)"/)?.[1])).toEqual(["set_reading", "remove_reading"]);
+});
+
+test("read dates are added, corrected and removed, and bad ones refused", async () => {
   const { getDb } = await import("../app/db/client.server");
-  const { addBookByHand } = await import("../app/lib/catalog.server");
-  const { workId } = addBookByHand(getDb(), { title: "Typed With ISBN", authors: [], year: null, isbn: "9780000000019", status: "want_to_read", seriesId: null, position: null });
-  expect(await render(workId)).toContain("Editions &amp; history");
+  const { readingsOf } = await import("../app/lib/read-dates.server");
+  const { localDay } = await import("../app/lib/read-date");
+  const id = await makeWork();
+  const dates = () => readingsOf(getDb(), id).map((x) => x.date);
+  const error = (res: any) => [res.init.status, res.data.error];
+  expect(error(await act(id, { intent: "add_reading" }))).toEqual([400, "Mark the book Read first."]);
+  await act(id, { intent: "set_status", status: "read" });
+  expect(await act(id, { intent: "add_reading" })).toEqual({ ok: true });
+  expect(dates()).toEqual([localDay()]);
+  const eventId = String(readingsOf(getDb(), id)[0].id);
+  expect(error(await act(id, { intent: "set_reading", eventId, date: "soon" }))[0]).toBe(400);
+  expect(error(await act(id, { intent: "add_reading", date: "" }))[0]).toBe(400);
+  expect(await act(id, { intent: "set_reading", eventId, date: "2021" })).toEqual({ ok: true });
+  expect(dates()).toEqual(["2021"]);
+  const other = await makeWork();
+  await act(other, { intent: "set_status", status: "read" });
+  for (const intent of ["set_reading", "remove_reading"]) {
+    expect(error(await act(other, { intent, eventId, date: "2022" }))).toEqual([400, "That reading is no longer here. Reload the page."]);
+  }
+  expect(dates()).toEqual(["2021"]);
+  expect(await act(id, { intent: "remove_reading", eventId })).toEqual({ ok: true });
+  expect(dates()).toEqual([]);
 });
 
 async function collectionHtml(answer: boolean | null, hardcoverSays: boolean) {
@@ -332,10 +401,10 @@ test("the page shows the plot, tagline, tags, pages and a well-supported rating"
   const id = await makeWork();
   await patch(id, { description: "First part.\n\nSecond part.", headline: "A tagline.", subjects: '["Time travel","War"]', pageCount: 128, averageRating: 4.13, ratingsCount: 10, detailsCheckedAt: "2026-12-22" });
   const html = (await render(id)).replaceAll("<!-- -->", "");
-  for (const text of ["First part.", "Second part.", "A tagline.", "Time travel · War", "128 pages", "Hardcover 4.1"]) expect(html).toContain(text);
+  for (const text of ["First part.", "Second part.", "A tagline.", "Time travel · War", "<dd>128</dd>", "4.1 of 5"]) expect(html).toContain(text);
   expect(html).not.toContain("No plot yet");
   await patch(id, { ratingsCount: 9 });
-  expect(await render(id)).not.toContain("Hardcover 4.1");
+  expect(await render(id)).not.toContain("4.1 of 5");
 });
 
 test("a book with no plot says so, and a film doesn't", async () => {
@@ -355,7 +424,7 @@ test("neighbours in the series link to their pages and show status, and this boo
   const html = (await render(two)).replaceAll("<!-- -->", "");
   const box = html.match(/<h2[^>]*>In <a[^>]*>Neighbour Saga.*?<\/section>/s)![0];
   expect(box).toContain(`href="/works/${one}"`);
-  expect(box).toContain("Read, March 2024");
+  expect(box).toContain("Read, Mar 2024");
   expect(box).toContain("This book");
   expect(box).not.toContain(`href="/works/${two}"`);
 });

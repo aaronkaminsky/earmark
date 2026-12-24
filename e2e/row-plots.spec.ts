@@ -31,5 +31,5 @@ test("backlist rows get their plots by themselves, a tick survives it, and addin
   await two.getByRole("button", { name: "Add", exact: true }).click();
   await expect(two).toHaveCount(0);
   await page.getByRole("link", { name: "Row Two" }).first().click();
-  await expect(page.getByRole("region", { name: "About this book" })).toContainText("A cartographer walks the edge of the map");
+  await expect(page.getByRole("region", { name: "Plot" })).toContainText("A cartographer walks the edge of the map");
 });

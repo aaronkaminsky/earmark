@@ -1,5 +1,6 @@
 import type { Db } from "../db/client.server";
 import type { LibraryStatus } from "./import.server";
+import { readDay } from "./read-date";
 
 export type Neighbour = { workId: number; title: string; position: number; status: LibraryStatus | null; readAt: string | null; current: boolean };
 export type NeighbourList = { seriesId: number; name: string; rows: Neighbour[] };
@@ -8,7 +9,7 @@ const EACH_SIDE = 2;
 
 /**
  * The library's books either side of this one, for each series where it is a numbered main book and not alone.
- * `readAt` is the latest dated read.
+ * `readAt` is the latest dated read, as a year, month or day.
  */
 export function seriesNeighbours(db: Db, workId: number): NeighbourList[] {
   const rows = db.$client.prepare(
@@ -28,7 +29,7 @@ export function seriesNeighbours(db: Db, workId: number): NeighbourList[] {
     const at = all.findIndex((r) => r.workId === workId);
     return [{
       seriesId, name: all[0].name,
-      rows: all.slice(Math.max(0, at - EACH_SIDE), at + EACH_SIDE + 1).map(({ seriesId: _s, name: _n, ...r }) => ({ ...r, current: r.workId === workId })),
+      rows: all.slice(Math.max(0, at - EACH_SIDE), at + EACH_SIDE + 1).map(({ seriesId: _s, name: _n, ...r }) => ({ ...r, readAt: r.readAt && readDay(r.readAt), current: r.workId === workId })),
     }];
   });
 }

@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { HEADING } from "../lib/ui";
 import type { CollectionListing } from "../lib/collection-listing.server";
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
@@ -6,8 +7,8 @@ const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 /** The books and stories a collection holds, with the way to change them. */
 export function CollectionBooks({ workId, lists }: { workId: number; lists: CollectionListing[] }) {
   return lists.map((l) => (
-    <section key={l.seriesId} className="mb-5 text-sm">
-      <h2 className="mb-1.5 font-semibold text-gray-900 dark:text-gray-100">
+    <section key={l.seriesId} className="max-w-[590px] text-sm">
+      <h2 className={HEADING}>
         What&apos;s in it{lists.length > 1 ? ` (${l.seriesName})` : ""}
       </h2>
       {l.books.length ? (

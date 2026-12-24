@@ -2,7 +2,9 @@ import { useFetcher } from "react-router";
 import { cn } from "../lib/cn";
 import type { LibraryStatus } from "../lib/import.server";
 import { PRIORITIES, PRIORITY_LABEL, type Priority } from "../lib/priority";
+import type { Reading } from "../lib/read-dates.server";
 import { STATUS_BUTTONS } from "../lib/work-page";
+import { ReadDates } from "./ReadDates";
 import { NoteField, SaveFeedback, type SaveResult } from "./NoteField";
 
 type Entry = { status: LibraryStatus; rating: number | null; notes: string | null; priority: Priority | null };
@@ -12,11 +14,11 @@ const CHIP_IDLE = "border-gray-200 bg-white text-gray-700 hover:border-gray-300 
 const CHIP_ON = "border-gray-800 bg-gray-800 font-semibold text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900";
 
 /**
- * Your status, rating and note, each saved on its own through its own fetcher, so a later save
+ * Your status, rating, note, and the priority of a book to read or the dates of one you have read, each saved on its own through its own fetcher, so a later save
  * of a field supersedes an earlier one. Every control is a real form, so it works without JS.
  * Render it with `key={workId}`: fetcher state must not carry over to another book.
  */
-export function YourCopy({ entry }: { entry: Entry | null }) {
+export function YourCopy({ entry, readings }: { entry: Entry | null; readings: Reading[] }) {
   const status = useFetcher<SaveResult>();
   const rating = useFetcher<SaveResult>();
   const priority = useFetcher<SaveResult>();
@@ -51,38 +53,43 @@ export function YourCopy({ entry }: { entry: Entry | null }) {
 
       {entry ? (
         <>
-          <rating.Form method="post" className="flex items-center gap-2">
-            <input type="hidden" name="intent" value="set_rating" />
-            <span className="flex text-lg leading-none">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n} type="submit" name="rating" value={shownRating === n ? "" : String(n)}
-                  aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={shownRating === n}
-                  className={cn("px-0.5", shownRating !== null && n <= shownRating ? "text-amber-500" : "text-gray-300 hover:text-amber-400 dark:text-gray-600")}
-                >
-                  ★
-                </button>
-              ))}
-            </span>
-            <SaveFeedback fetcher={rating} />
-          </rating.Form>
-
-          <priority.Form method="post" aria-label="Priority" className="flex flex-wrap items-center gap-1.5">
-            <input type="hidden" name="intent" value="set_priority" />
-            <span className="text-xs text-gray-500 dark:text-gray-400">Up next</span>
-            {[{ value: "", label: "Normal" }, ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))].map((b) => {
-              const on = (shownPriority ?? "") === b.value;
-              return (
-                <button
-                  key={b.value} type="submit" name="priority" value={b.value} aria-pressed={on}
-                  className={cn(CHIP, "px-2.5 py-0.5 text-xs", on ? CHIP_ON : CHIP_IDLE)}
-                >
-                  {b.label}
-                </button>
-              );
-            })}
-            <SaveFeedback fetcher={priority} />
-          </priority.Form>
+          {/* On a phone the date box lines up with this row, not with its date, so it stays on the screen. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 max-md:relative">
+            <rating.Form method="post" className="flex items-center gap-2">
+              <input type="hidden" name="intent" value="set_rating" />
+              <span className="flex text-lg leading-none">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n} type="submit" name="rating" value={shownRating === n ? "" : String(n)}
+                    aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={shownRating === n}
+                    className={cn("px-0.5", shownRating !== null && n <= shownRating ? "text-amber-500" : "text-gray-300 hover:text-amber-400 dark:text-gray-600")}
+                  >
+                    ★
+                  </button>
+                ))}
+              </span>
+              <SaveFeedback fetcher={rating} />
+            </rating.Form>
+            {shownStatus === "want_to_read" ? (
+              <priority.Form method="post" aria-label="Priority" className="flex flex-wrap items-center gap-1.5">
+                <input type="hidden" name="intent" value="set_priority" />
+                <span className="text-xs text-gray-500 dark:text-gray-400">Up next</span>
+                {[{ value: "", label: "Normal" }, ...PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))].map((b) => {
+                  const on = (shownPriority ?? "") === b.value;
+                  return (
+                    <button
+                      key={b.value} type="submit" name="priority" value={b.value} aria-pressed={on}
+                      className={cn(CHIP, "px-2.5 py-0.5 text-xs", on ? CHIP_ON : CHIP_IDLE)}
+                    >
+                      {b.label}
+                    </button>
+                  );
+                })}
+                <SaveFeedback fetcher={priority} />
+              </priority.Form>
+            ) : null}
+            {shownStatus === "read" ? <ReadDates readings={readings} /> : null}
+          </div>
 
           <NoteField notes={entry.notes} />
         </>

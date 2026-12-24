@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
-import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
+import { addConsumptionEvent, findOwnedByScan, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
 import { mergeSeriesFromRecord, resolvePhotoRecord, resolveSjplRecord, type SjplRecord } from "./resolve.server";
 import type { ExtractedBook } from "../providers/vision.server";
 
@@ -81,6 +81,14 @@ export async function processBatch(
 
   for (const item of pending) {
     try {
+      const owned = isPhoto ? findOwnedByScan(db, JSON.parse(item.raw) as ExtractedBook) : null;
+      if (owned) {
+        db.update(importItem).set({
+          status: "needs_review", candidates: JSON.stringify([owned]), unavailableProviders: null,
+        }).where(eq(importItem.id, item.id)).run();
+        stats.needsReview++;
+        continue;
+      }
       const resolution = isPhoto
         ? await resolvePhotoRecord(JSON.parse(item.raw) as ExtractedBook, providers)
         : await resolveSjplRecord(JSON.parse(item.raw) as SjplRecord, providers);

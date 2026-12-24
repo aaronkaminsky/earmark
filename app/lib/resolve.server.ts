@@ -2,6 +2,7 @@ import type { ExtractedBook } from "../providers/vision.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
+import { looseSearches } from "./scan-title";
 import { cleanIsbn, matchKey, normalizeCreatorName, parseSjplSeries, parseSjplTitle } from "./normalize";
 
 export type SjplRecord = {
@@ -58,6 +59,7 @@ async function searchProviders(
   author: string | undefined,
   providers: MetadataProvider[],
   unavailable: UnavailableProviders,
+  limit?: number,
 ): Promise<{
   candidates: WorkCandidate[];
   exact: WorkCandidate | undefined;
@@ -67,7 +69,7 @@ async function searchProviders(
   const candidates: WorkCandidate[] = [];
   for (const p of providers) {
     try {
-      candidates.push(...(await p.searchWorks({ title, author })));
+      candidates.push(...(await p.searchWorks({ title, author, ...(limit ? { limit } : {}) })));
     } catch (e) {
       lastError = String(e);
       unavailable.record(e);
@@ -131,6 +133,9 @@ export async function resolveSjplRecord(
   return { kind: "unresolved", error: lastError, unavailable: unavailable.list };
 }
 
+/** A series can have dozens of records under one name (28 for Morning Glories), and the volume wanted may be the last. */
+const LOOSE_LIMIT = 50;
+
 /**
  * Resolve one book read off a photograph. Much simpler than the SJPL path: a spine
  * carries no ISBN, no `[videorecording]` marker, and none of SJPL's title grammar —
@@ -152,5 +157,14 @@ export async function resolvePhotoRecord(
   if (found.candidates.length) {
     return { kind: "needs_review", candidates: found.candidates.slice(0, 5), unavailable: unavailable.list };
   }
-  return { kind: "unresolved", error: found.lastError, unavailable: unavailable.list };
+  let lastError = found.lastError;
+  for (const s of looseSearches(title, author)) {
+    // A source that is down would only fail again; the row is retried later instead.
+    if (unavailable.any) break;
+    const again = await searchProviders(s.title, s.author, providers, unavailable, LOOSE_LIMIT);
+    lastError = again.lastError ?? lastError;
+    const candidates = again.candidates.filter((c) => s.fits(c.title)).slice(0, 5).map((c) => ({ ...c, loose: true }));
+    if (candidates.length) return { kind: "needs_review", candidates, unavailable: unavailable.list };
+  }
+  return { kind: "unresolved", error: lastError, unavailable: unavailable.list };
 }

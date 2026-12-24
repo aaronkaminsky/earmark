@@ -11,6 +11,7 @@ import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
 import type { LibraryStatus } from "./import.server";
 import { combineEntries } from "./merge-entries";
+import { nameFits, sameTitle } from "./scan-title";
 import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName, otherIsbnForm } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string, skip: (workId: number) => boolean = () => false): number | null {
@@ -43,6 +44,31 @@ function findByExternalId(db: Db, provider: string, value: string): number | nul
   return row?.entityId ?? null;
 }
 
+/** The provider of a candidate that is a book already in the library; its id is the work's own. */
+const LIBRARY = "library";
+
+/**
+ * The library book a scanned spine names, as a candidate, or null. No source is asked, so it also finds books none
+ * of them has. Needs an author, and exactly one fit: a title alone, or two copies, would be a guess.
+ */
+export function findOwnedByScan(db: Db, book: { title: string; authors: string[] }): WorkCandidate | null {
+  if (!book.authors.length) return null;
+  const rows = db.$client.prepare(
+    `SELECT w.id, w.title, c.name FROM work w
+     JOIN library_entry le ON le.work_id = w.id
+     JOIN work_creator wc ON wc.work_id = w.id
+     JOIN creator c ON c.id = wc.creator_id
+     WHERE w.media_type = 'book'`,
+  ).all() as { id: number; title: string; name: string }[];
+  const fits = rows.filter((r) => sameTitle(r.title, book.title) && book.authors.some((a) => nameFits(a, r.name)));
+  if (new Set(fits.map((r) => r.id)).size !== 1) return null;
+  const { id, title } = fits[0];
+  return {
+    provider: LIBRARY, externalId: String(id), title, isbns: [],
+    authors: rows.filter((r) => r.id === id).map((r) => r.name),
+  };
+}
+
 function findByIsbns(db: Db, isbns: string[]): number | null {
   if (!isbns.length) return null;
   const [row] = db.select().from(edition)
@@ -58,6 +84,10 @@ function findByIsbns(db: Db, isbns: string[]): number | null {
  */
 export function findExistingWork(db: Db, c: WorkCandidate): number | null {
   const isbns = c.isbns.map((i) => cleanIsbn(i)).filter((i): i is string => !!i);
+  if (c.provider === LIBRARY) {
+    const [own] = db.select({ id: work.id }).from(work).where(eq(work.id, Number(c.externalId))).all();
+    if (own) return own.id;
+  }
   return (
     findByExternalId(db, c.provider, c.externalId) ??
     findByIsbns(db, isbns) ??
@@ -69,6 +99,7 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
   const isbns = c.isbns.map((i) => cleanIsbn(i)).filter((i): i is string => !!i);
   const existing = findExistingWork(db, c);
   if (existing) {
+    if (c.provider === LIBRARY) return { workId: existing, created: false };
     db.insert(externalId)
       .values({ entityType: "work", entityId: existing, provider: c.provider, value: c.externalId })
       .onConflictDoNothing().run();

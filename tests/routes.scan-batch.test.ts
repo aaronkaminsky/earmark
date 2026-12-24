@@ -512,3 +512,84 @@ test("a set-aside item with a candidate can still be added", async () => {
   const [row] = getDb().select().from(importItem).where(eq(importItem.id, items[1].id)).all();
   expect(row.status).toBe("resolved");
 });
+
+/** One scanned book, waiting to be looked up or already missed. */
+async function scanned(title: string, authors: string[], status: "pending" | "unresolved" = "unresolved") {
+  const { getDb } = await import("../app/db/client.server");
+  const { importItem } = await import("../app/db/schema");
+  const { createBatchFromPhoto } = await import("../app/lib/scan.server");
+  const db = getDb();
+  const { batchId } = createBatchFromPhoto(db, [{ title, authors }], { bytes: jpeg, width: 100, height: 100 });
+  db.update(importItem).set({ status }).where(eq(importItem.batchId, batchId)).run();
+  return { db, batchId };
+}
+
+async function shelve(title: string, authors: string[], mediaType: "book" | "movie" = "book") {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { addBookByHand } = await import("../app/lib/catalog.server");
+  const { workId } = addBookByHand(getDb(), { title, authors, year: null, isbn: null, status: "read", seriesId: null, position: null });
+  getDb().update(work).set({ mediaType }).where(eq(work.id, workId)).run();
+  return workId;
+}
+
+async function post(batchId: number, fields: Record<string, string>) {
+  const { action } = await import("../app/routes/_app.scan_.$batchId");
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return (action as any)({
+    request: await authedRequest(`http://x/scan/${batchId}`, { method: "POST", body: form }), params: { batchId: String(batchId) },
+  });
+}
+
+async function load(batchId: number): Promise<any> {
+  const { loader } = await import("../app/routes/_app.scan_.$batchId");
+  return (loader as any)({ request: await authedRequest(`http://x/scan/${batchId}`), params: { batchId: String(batchId) } });
+}
+
+test("looking missed books up again finds one that is in the library though no source has it", async () => {
+  const workId = await shelve("Vibe Testing", ["Gene Kimball", "Stevie Yegg"]);
+  const { batchId } = await scanned("VIBE TESTING", ["Kimball"]);
+  await post(batchId, { intent: "retry_missing" });
+  const [row] = groupOf(await load(batchId), "owned");
+  expect(row.candidates[0].existing).toEqual({ workId, status: "read" });
+});
+
+test("adding a book found in the library links to it, without a second copy or an outside id", async () => {
+  const { externalId, importItem, work } = await import("../app/db/schema");
+  const workId = await shelve("Owned By Hand", ["Ann Example"]);
+  const { db, batchId } = await scanned("Owned By Hand", ["Ann Example"]);
+  await post(batchId, { intent: "retry_missing" });
+  const works = db.select().from(work).all().length;
+  const [item] = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  await post(batchId, { intent: "add", [`include.${item.id}`]: "on", [`candidate.${item.id}`]: "0", [`status.${item.id}`]: "read" });
+  expect(db.select().from(importItem).where(eq(importItem.id, item.id)).get()!.workId).toBe(workId);
+  expect(db.select().from(work).all()).toHaveLength(works);
+  expect(db.select().from(externalId).where(eq(externalId.entityId, workId)).all()).toEqual([]);
+});
+
+test("the library check needs an author, a book, the same volume, and only one answer", async () => {
+  const { findOwnedByScan } = await import("../app/lib/catalog.server");
+  const three = await shelve("Glory Days, Vol. 3", ["Nick Spence"]);
+  await shelve("Filmed Thing", ["Some Director"], "movie");
+  await shelve("Twin Title", ["Pat Twin"]);
+  await shelve("Twin Title", ["Pat Twin"]);
+  const { getDb } = await import("../app/db/client.server");
+  const find = (title: string, ...authors: string[]) => findOwnedByScan(getDb(), { title, authors })?.externalId ?? null;
+  expect(find("Glory Days 3", "Spence")).toBe(String(three));
+  expect(find("Glory Days 4", "Spence")).toBeNull();
+  expect(find("Glory Days 3")).toBeNull();
+  expect(find("Glory Days 3", "Spencer")).toBeNull();
+  expect(find("Filmed Thing", "Director")).toBeNull();
+  expect(find("Twin Title", "Pat Twin")).toBeNull();
+});
+
+test("looking missed books up again leaves settled and set-aside rows alone", async () => {
+  const { importItem } = await import("../app/db/schema");
+  const { getDb } = await import("../app/db/client.server");
+  const { batchId, items } = await fixture();
+  getDb().update(importItem).set({ status: "skipped" }).where(eq(importItem.id, items[1].id)).run();
+  await post(batchId, { intent: "retry_missing" });
+  const after = getDb().select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  expect(after.map((i) => i.status)).toEqual(["needs_review", "skipped", "needs_review", "unresolved"]);
+});

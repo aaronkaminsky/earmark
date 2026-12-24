@@ -135,6 +135,14 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
   }
 
+  if (intent === "retry_missing") {
+    const missed = db.select().from(importItem)
+      .where(and(eq(importItem.batchId, batchId), eq(importItem.status, "unresolved"))).all();
+    for (const item of missed) retryItem(db, item.id);
+    await processBatch(db, batchId, getProviders(db));
+    return null;
+  }
+
   if (intent === "done") {
     finishScan(db, batchId);
     return { done: true };
@@ -182,6 +190,14 @@ export default function ScanBatchPage() {
             <section key={group.key} className="mb-6">
               <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
                 {GROUP_LABELS[group.key]} <Badge>{group.items.length}</Badge>
+                {group.key === "no_match" ? (
+                  <Button
+                    type="submit" name="intent" value="retry_missing" variant="secondary" size="sm"
+                    disabled={busy} className="ml-auto"
+                  >
+                    {busy ? "Looking…" : "Look them up again"}
+                  </Button>
+                ) : null}
               </h2>
               <ul className="space-y-2">
                 {group.items.map((item) => {
@@ -199,7 +215,7 @@ export default function ScanBatchPage() {
                           <input
                             type="checkbox"
                             name={`include.${item.id}`}
-                            defaultChecked={group.key !== "owned" && group.key !== "set_aside"}
+                            defaultChecked={group.key !== "owned" && group.key !== "set_aside" && !top?.loose}
                             aria-label={`Add ${top?.title ?? item.book.title}`}
                           />
                         ) : null}
@@ -222,6 +238,11 @@ export default function ScanBatchPage() {
                             read as: “{item.book.title}
                             {item.book.authors.length ? ` · ${item.book.authors.join(", ")}` : ""}”
                           </div>
+                          {top?.loose && addable ? (
+                            <div className="text-xs text-amber-600 dark:text-amber-400">
+                              Close match. Tick it if it's the right book.
+                            </div>
+                          ) : null}
                           {group.key === "owned" && top?.existing ? (
                             <div className="mt-1">
                               <Badge tone={top.existing.status}>
@@ -254,7 +275,7 @@ export default function ScanBatchPage() {
                                   <span className="text-xs text-amber-600 dark:text-amber-400">
                                     {providerLabels(item.unavailable)} unavailable during the run
                                   </span>
-                                  {/* Only offered here: retrying a clean miss misses identically. */}
+                                  {/* This row alone; "Look them up again" covers every missed book. */}
                                   <Button
                                     type="submit"
                                     name="retryItemId"

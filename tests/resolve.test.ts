@@ -160,3 +160,65 @@ test("resolvePhotoRecord reports an unavailable provider", async () => {
   expect(r.kind).toBe("unresolved");
   expect(r.unavailable).toEqual([{ provider: "googlebooks", retryAfterMs: 30_000 }]);
 });
+
+/** A provider that answers only the exact searches listed, like Open Library's phrase search, and records what it was asked. */
+function phrase(answers: Record<string, WorkCandidate[]>) {
+  const asked: string[] = [];
+  const p = fake({
+    searchWorks: async ({ title, author }) => {
+      const q = `${title}|${author ?? ""}`;
+      asked.push(q);
+      return answers[q] ?? [];
+    },
+  });
+  return { p, asked };
+}
+const book = (externalId: string, title: string, ...authors: string[]): WorkCandidate =>
+  ({ provider: "fake", externalId, title, authors, isbns: [] });
+
+test("a photo search that finds nothing is repeated without the author's title", async () => {
+  const { p } = phrase({ "Unmasking AI|Joy Buolamwini": [book("U", "Unmasking AI", "Joy Buolamwini")] });
+  const r = await resolvePhotoRecord({ title: "Unmasking AI", authors: ["Dr. Joy Buolamwini"] }, [p]);
+  expect(r).toMatchObject({ kind: "needs_review", candidates: [{ externalId: "U", loose: true }] });
+});
+
+test("an author whose name includes Dr. is searched as printed first", async () => {
+  const { p, asked } = phrase({ "Hop on Pop|Dr. Seuss": [book("H", "Hop on Pop", "Dr. Seuss")] });
+  const r = await resolvePhotoRecord({ title: "Hop on Pop", authors: ["Dr. Seuss"] }, [p]);
+  expect(r).toMatchObject({ kind: "auto", candidate: { externalId: "H" } });
+  expect(asked).toEqual(["Hop on Pop|Dr. Seuss"]);
+});
+
+test("a subtitle is dropped on the second try, and only books with that main title are offered", async () => {
+  const { p } = phrase({ "Illusionology|": [
+    book("I1", "Illusionology", "Albert Schafer"), book("S", "Stock Market Illusionology", "Anthony Campos"),
+    book("I2", "Illusionology: Secrets", "Emily Hawkins"),
+  ] });
+  const r = await resolvePhotoRecord({ title: "Illusionology: The Secret Science of Magic", authors: [] }, [p]);
+  expect(r.kind === "needs_review" && r.candidates.map((c) => [c.externalId, c.loose])).toEqual([["I1", true], ["I2", true]]);
+});
+
+test("a numbered volume is found by its series name, and only the same number is offered", async () => {
+  const { p } = phrase({ "Morning Glories|Spencer": [
+    book("V", "Morning Glories", "Nick Spencer"), book("V1", "Morning Glories Vol. 1", "Nick Spencer"),
+    book("V13", "Morning Glories Vol. 13", "Nick Spencer"), book("C", "Morning Glories Compendium Volume 3", "Nick Spencer"),
+    book("V3", "Morning Glories Vol. 3", "Nick Spencer"), book("V3b", "Morning glories, Volume 3: P.E.", "Nick Spencer"),
+    book("R", "Morning Glories Vol. 3-5", "Nick Spencer"),
+  ] });
+  const r = await resolvePhotoRecord({ title: "Morning Glories 3", authors: ["Spencer", "Eisma"] }, [p]);
+  expect(r.kind === "needs_review" && r.candidates.map((c) => c.externalId)).toEqual(["V3", "V3b"]);
+});
+
+test("a volume the source lacks stays unmatched instead of offering another one", async () => {
+  const { p, asked } = phrase({ "Saga|Vaughan": [book("S1", "Saga", "Brian K. Vaughan"), book("S2", "Saga, Volume 2", "Brian K. Vaughan")] });
+  const r = await resolvePhotoRecord({ title: "Saga: Volume 6", authors: ["Vaughan"] }, [p]);
+  expect(r.kind).toBe("unresolved");
+  expect(asked).toEqual(["Saga: Volume 6|Vaughan", "Saga|Vaughan"]);
+});
+
+test("a source that is down is not asked again in other words", async () => {
+  let calls = 0;
+  const down = fake({ searchWorks: async () => { calls++; throw new ProviderUnavailableError("fake", 30_000, "down"); } });
+  const r = await resolvePhotoRecord({ title: "Illusionology: Magic", authors: ["Dr. Who"] }, [down]);
+  expect([r.kind, calls]).toEqual(["unresolved", 1]);
+});

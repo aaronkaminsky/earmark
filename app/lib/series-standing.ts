@@ -2,9 +2,10 @@ import type { SeriesMember } from "../providers/types";
 import type { CollectionContents, CollectionStories } from "./series-contents";
 import type { CompareRow, Comparison, LibraryWork } from "./series-compare";
 import type { GroupedMember, GroupKind, HiddenReason, SeriesGrouping, TrackMode } from "./series-groups";
+import { notOutYet } from "./release-date";
 import { keptApplies } from "./series-problems";
 
-/** read: rows whose work is done; total: rows not dismissed. */
+/** read: rows whose work is done; total: rows not dismissed. A collection listed with the books it holds is in neither. */
 export type GroupedRows = {
   kind: GroupKind; name: string | null; rows: CompareRow[]; read: number; total: number;
   /** Works the user gave this group's kind that are not (numbered) entries of Hardcover's list; counted in read/total. */
@@ -21,6 +22,8 @@ export type GroupedComparison = {
 export type NextUp = {
   main: { title: string; workId: number | null } | null;
   also: { title: string; workId: number | null; groupName: string } | null;
+  /** The first unread book that isn't out yet, when there is one. */
+  waiting?: { title: string; workId: number | null };
 };
 
 const DONE = new Set(["read", "abandoned", "excluded"]);
@@ -33,8 +36,29 @@ function isDone(row: CompareRow): boolean {
   return false;
 }
 
-export function tally(kind: GroupKind, name: string | null, rows: CompareRow[], unlisted: LibraryWork[] = []): GroupedRows {
-  const counted = rows.filter((r) => r.kind !== "dismissed");
+export const isCollection = (work: LibraryWork, member: GroupedMember): boolean =>
+  work.collection ?? (member.compilation || member.anthology);
+
+/** The rows' works that are collections. */
+function collectionsOf(row: CompareRow): LibraryWork[] {
+  const works = row.kind === "owned" || row.kind === "assumed" ? [row.work] : row.kind === "duplicate" ? row.works : [];
+  return works.filter((w) => isCollection(w, row.member as GroupedMember));
+}
+
+/** Drops the collections whose books are listed beside them: those books are what counts. */
+function withoutHolders(rows: CompareRow[], contents: CollectionContents): CompareRow[] {
+  const listed = new Set(rows.map((r) => r.member.externalId));
+  const typedIn = new Set(rows.flatMap((r) => (r.kind === "typed" ? [r.collection.workId] : [])));
+  const kept = rows.filter((r) => !collectionsOf(r).some((w) =>
+    typedIn.has(w.workId) || contents[w.workId]?.some((id) => id !== r.member.externalId && listed.has(id))));
+  // Collections that only hold each other would leave nothing to count, and hide their group.
+  return kept.length ? kept : rows;
+}
+
+export function tally(
+  kind: GroupKind, name: string | null, rows: CompareRow[], unlisted: LibraryWork[] = [], contents: CollectionContents = {},
+): GroupedRows {
+  const counted = withoutHolders(rows.filter((r) => r.kind !== "dismissed"), contents);
   return {
     kind, name, rows, unlisted,
     read: counted.filter(isDone).length + unlisted.filter(isDoneWork).length, total: counted.length + unlisted.length,
@@ -193,11 +217,14 @@ export function applyKinds(gc: GroupedComparison): GroupedComparison {
   }
   for (const w of [...gc.extras, ...gc.inList]) target(w.kind ?? "main").unlisted.push(w);
   const groups = drafts.filter((d) => !(d.touched && d.rows.length === 0 && d.unlisted.length === 0))
-    .map((d) => tally(d.kind, d.name, d.rows, d.unlisted));
+    .map((d) => tally(d.kind, d.name, d.rows, d.unlisted, gc.contents));
   return {
     ...gc, groups, extras: [], inList: [],
   };
 }
+
+/** The title a row goes by: the user's own for a book they own, else Hardcover's (two copies have no single title). */
+export const rowTitle = (r: CompareRow): string => workOfRow(r)?.title ?? r.member.title;
 
 function ref(e: GroupEntry): { title: string; workId: number | null } {
   if (e.kind === "unlisted") return { title: e.work.title, workId: e.work.workId };
@@ -205,7 +232,7 @@ function ref(e: GroupEntry): { title: string; workId: number | null } {
   if (row.kind === "contained" || row.kind === "typed") return { title: row.collection.title, workId: row.collection.workId };
   const workId = row.kind === "owned" || row.kind === "assumed" ? row.work.workId
     : row.kind === "duplicate" ? row.works[0].workId : null;
-  return { title: row.member.title, workId };
+  return { title: rowTitle(row), workId };
 }
 
 /** The groups to show: not one whose books are all dismissed, which are listed apart. */
@@ -223,35 +250,69 @@ export type StandingRow = { entry: GroupEntry; group: GroupedRows };
 
 const entryDone = (e: GroupEntry) => (e.kind === "row" ? isDone(e.row) : isDoneWork(e.work));
 
+const liveEntries = (g: GroupedRows) => groupEntries(g).filter((e) => e.kind === "unlisted" || e.row.kind !== "dismissed");
+
+/** Whether a book is still to come. The library's answer wins over Hardcover's date; one being read is out. */
+function isWaiting(e: GroupEntry, now: Date): boolean {
+  const upcoming = (w: LibraryWork, member?: SeriesMember) => w.status !== "in_progress"
+    && (w.unpublished ?? (member ? notOutYet({ releaseDate: member.releaseDate, year: member.releaseYear }, now) : false));
+  if (e.kind === "unlisted") return upcoming(e.work);
+  const { row } = e;
+  if (row.kind === "contained" || row.kind === "typed") return upcoming(row.collection);
+  if (row.kind === "duplicate") return row.works.every((w) => upcoming(w, row.member));
+  if (row.kind === "owned" || row.kind === "assumed") return upcoming(row.work, row.member);
+  return notOutYet({ releaseDate: row.member.releaseDate, year: row.member.releaseYear }, now);
+}
+
 /**
- * main: the main series' next book (the first unread after the last read one, else the first unread), in the
- * group's reading order, which includes the books Hardcover doesn't list.
- * also: once the main series is all done, the first unread book in the other groups, in their order.
- * Each comes with the group it was found in.
+ * The next book to read. main: the main series' first unread book after the furthest done one, else its first gap, in
+ * the group's reading order, which includes the books Hardcover doesn't list. also: with none there, the same in the
+ * other groups, in their order. waiting: the first unread book passed over because it isn't out yet. A collection
+ * whose books are all done elsewhere is done. Each comes with the group it was found in.
  */
-export function standingRows(gc: GroupedComparison): { main: StandingRow | null; also: StandingRow | null } {
-  const live = (g: GroupedRows) => groupEntries(g).filter((e) => e.kind === "unlisted" || e.row.kind !== "dismissed");
-  const mainGroup = gc.groups.find((g) => g.kind === "main");
-  const mainEntries = mainGroup ? live(mainGroup) : [];
-  const lastDone = mainEntries.map(entryDone).lastIndexOf(true);
-  const next = mainEntries.slice(lastDone + 1).find((e) => !entryDone(e)) ?? mainEntries.find((e) => !entryDone(e));
-  if (next) return { main: { entry: next, group: mainGroup! }, also: null };
-  if (lastDone < 0) return { main: null, also: null };
-  for (const g of gc.groups) {
-    if (g.kind === "main") continue;
-    const entry = live(g).find((e) => !entryDone(e));
-    if (entry) return { main: null, also: { entry, group: g } };
+export function standingRows(
+  gc: GroupedComparison, now = new Date(),
+): { main: StandingRow | null; also: StandingRow | null; waiting: StandingRow | null } {
+  const doneIds = new Set(allRows(gc).filter(isDone).map((r) => r.member.externalId));
+  const done = (e: GroupEntry) => entryDone(e) || (e.kind === "row" && collectionsOf(e.row).some((w) => {
+    const held = gc.contents[w.workId] ?? [];
+    return held.length > 0 && !gc.stories[w.workId]?.length && held.every((id) => doneIds.has(id));
+  }));
+  const main = gc.groups.find((g) => g.kind === "main");
+  let waiting: StandingRow | null = null;
+  if (!main || !liveEntries(main).length) return { main: null, also: null, waiting };
+  for (const g of [main, ...gc.groups.filter((x) => x.kind !== "main")]) {
+    const entries = liveEntries(g);
+    const upcoming = entries.find((e) => !done(e) && isWaiting(e, now));
+    if (upcoming) waiting ??= { entry: upcoming, group: g };
+    const readable = (e: GroupEntry) => !done(e) && !isWaiting(e, now);
+    const next = entries.slice(entries.map(done).lastIndexOf(true) + 1).find(readable) ?? entries.find(readable);
+    if (next) return g === main ? { main: { entry: next, group: g }, also: null, waiting } : { main: null, also: { entry: next, group: g }, waiting };
   }
-  return { main: null, also: null };
+  return { main: null, also: null, waiting };
 }
 
 /** The standing as titles and work ids. */
-export function seriesStanding(gc: GroupedComparison): NextUp {
-  const { main, also } = standingRows(gc);
+export function seriesStanding(gc: GroupedComparison, now = new Date()): NextUp {
+  const { main, also, waiting } = standingRows(gc, now);
   return {
     main: main ? ref(main.entry) : null,
     also: also ? { ...ref(also.entry), groupName: groupLabel(also.group) } : null,
+    ...(waiting ? { waiting: ref(waiting.entry) } : {}),
   };
+}
+
+/** How far the main series is read: its highest-numbered read book, or null when no numbered one is. */
+export function readUpTo(gc: GroupedComparison): { title: string; workId: number | null } | null {
+  const main = gc.groups.find((g) => g.kind === "main");
+  const isRead = (e: GroupEntry) => (e.kind === "row" && e.row.kind === "duplicate"
+    ? e.row.works.some((w) => w.status === "read") : standingStatus(e) === "read");
+  let furthest: GroupEntry | null = null;
+  for (const e of main ? liveEntries(main) : []) {
+    const no = entryNumber(e);
+    if (no != null && isRead(e) && (furthest == null || no >= entryNumber(furthest)!)) furthest = e;
+  }
+  return furthest ? ref(furthest) : null;
 }
 
 /** A standing entry's title and work id, as seriesStanding reports them. */

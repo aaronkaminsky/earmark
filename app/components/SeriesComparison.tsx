@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Form, Link, useFetcher, useLocation } from "react-router";
+import { Form, Link, useFetcher, useLocation, useSearchParams } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
 import { LIBRARY_STATUSES } from "../lib/library-status";
 import { groupKey, markReadUpTo, missingMembers } from "../lib/series-bulk";
 import { contentsWork, holdingCollections, isCollection } from "../lib/series-contents";
 import type { GroupedMember } from "../lib/series-groups";
-import { groupLabel, placeUnlisted, rowNumber, shownGroups, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
+import { groupLabel, placeUnlisted, rowNumber, rowTitle, shownGroups, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import { isRescued, rowProblem, unlistedProblem, type Problem } from "../lib/series-problems";
 import { KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import type { SeriesMember } from "../providers/types";
@@ -202,7 +202,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
   const ownerGroup = compare.groups.find((g) => g.rows.some((r) => contentsWork(r)?.workId === work.workId));
   const groupItems = (g: GroupedRows): Item[] => {
     const books = contentCandidates(g.rows, work).map((r): Item => ({
-      key: `book:${r.member.externalId}`, title: r.member.title, kind: "book", bookId: r.member.externalId,
+      key: `book:${r.member.externalId}`, title: rowTitle(r), kind: "book", bookId: r.member.externalId,
       number: (isGrouped(r.member) ? r.member.groupPosition : null) ?? r.member.position ?? null,
     }));
     if (g !== ownerGroup) return books;
@@ -295,7 +295,7 @@ export function ContentsDialog({ work, compare, open, onClose }: {
           </fieldset>
         ))}
         {shown.filter(({ g }) => g.kind === "main").map(({ g, items }) => (
-          <details key="main">
+          <details key="main" open={g === ownerGroup}>
             <summary className={`cursor-pointer ${legendClass}`}>{groupLabel(g)}</summary>
             {renderItems(items)}
           </details>
@@ -374,7 +374,7 @@ function Grey({ children }: { children: ReactNode }) {
 }
 
 function TitleLink({ row, work }: { row: CompareRow; work: LibraryWork }) {
-  return <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{row.member.title}</Link>;
+  return <Link to={`/works/${work.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{rowTitle(row)}</Link>;
 }
 
 function StatusBadge({ work }: { work: LibraryWork }) {
@@ -571,7 +571,7 @@ function HideAgain({ row }: { row: CompareRow }) {
     <Form method="post" preventScrollReset>
       <input type="hidden" name="intent" value="compare_unshow" />
       <input type="hidden" name="bookId" value={row.member.externalId} />
-      <Button type="submit" variant="secondary" size="sm" aria-label={`Hide ${row.member.title} again`}>Hide again</Button>
+      <Button type="submit" variant="secondary" size="sm" aria-label={`Hide ${rowTitle(row)} again`}>Hide again</Button>
     </Form>
   );
 }
@@ -620,9 +620,11 @@ const nestedRowId = (row: CompareRow) => `nested-${row.member.externalId}`;
 function MemberRow({ row, group, followed, compare, fold, panel }: {
   row: CompareRow; group: GroupedRows; followed: boolean; compare: GroupedComparison; fold: Fold | null; panel: Panel;
 }) {
-  const [open, setOpen] = useState(false);
   const m = isGrouped(row.member) ? row.member : null;
   const collection = contentsWork(row);
+  // The book page links here with ?contents=<work id> to open the dialog straight away.
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState(collection != null && params.get("contents") === String(collection.workId));
   const contents: Contents | null = collection ? { count: contentsCount(collection, compare), onOpen: () => setOpen(true) } : null;
   const nested = isNested(row);
   const problem = isRescued(row) ? null : rowProblem(row);
@@ -633,7 +635,7 @@ function MemberRow({ row, group, followed, compare, fold, panel }: {
       <tr id={nested ? nestedRowId(row) : undefined} className="border-t border-gray-100 align-top dark:border-gray-800">
         <td className="py-1 pr-2 text-gray-500 dark:text-gray-400">{m ? rowNumber(row) ?? "" : ""}</td>
         <td className="py-1 text-center">
-          {problem ? <ProblemTriangle title={row.member.title} open={panelOpen} controls={`panel-${key}`} onToggle={() => panel.onToggle(key)} /> : null}
+          {problem ? <ProblemTriangle title={rowTitle(row)} open={panelOpen} controls={`panel-${key}`} onToggle={() => panel.onToggle(key)} /> : null}
         </td>
         <td className={nested ? "py-1 border-l-2 border-orange-300 pl-2" : "py-1"}>
           <TitleCell row={row} />{m?.tags.map((t, i) => <Tag key={`${i}:${t}`}>{t}</Tag>)}
@@ -642,7 +644,7 @@ function MemberRow({ row, group, followed, compare, fold, panel }: {
         <td className="py-1"><StatusCell row={row} /></td>
         <td className="py-1 text-right">
           {hasMenu(row) ? (
-            <RowMenu label={`Actions for ${row.member.title}`}>
+            <RowMenu label={`Actions for ${rowTitle(row)}`}>
               <MenuItems row={row} group={group} followed={followed} contents={contents} keepIn={holdingCollections(compare, row)} />
               {(row.kind === "owned" || row.kind === "assumed") && !isRescued(row)
                 ? <IdForms work={row.work} bookId={row.member.externalId} intent="compare_reject" label="Not this book" /> : null}

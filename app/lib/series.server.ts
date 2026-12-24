@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { coverSql } from "./covers.server";
 import { normalizeSeriesName } from "./normalize";
+import { notOutYet } from "./release-date";
 import type { SeriesKind } from "./series-kinds";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
@@ -279,11 +280,24 @@ export function deleteSeries(db: Db, seriesId: number): void {
   });
 }
 
+/** The read book with the latest date, then the highest checkout number; ties go to the later one in the list. */
+function latestRead<T extends { status: string | null; lastReadAt: string | null; lastOrdinal: number | null }>(works: T[]): T | null {
+  const key = (w: T) => ({ at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 });
+  let best: T | null = null;
+  for (const w of works) {
+    if (w.status !== "read") continue;
+    const [cur, top] = [key(w), best && key(best)];
+    if (!top || cur.at > top.at || (cur.at === top.at && cur.ord >= top.ord)) best = w;
+  }
+  return best;
+}
+
 export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.$client.prepare("SELECT name, media_type mediaType FROM series WHERE id=?")
     .all(seriesId) as { name: string; mediaType: string }[];
   const works = db.$client.prepare(
     `SELECT w.id workId, w.title, sw.position, sw.kind, le.status,
+            w.unpublished, w.release_date releaseDate, w.first_publication_year year,
             ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
@@ -299,51 +313,48 @@ export function seriesProgress(db: Db, seriesId: number) {
               w.title COLLATE NOCASE`,
   ).all(seriesId) as {
     workId: number; title: string; position: number | null; kind: SeriesKind | null; status: string | null;
+    unpublished: number; releaseDate: string | null; year: number | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
   }[];
 
-  let lastReadWorkId: number | null = null;
-  let best: { at: string; ord: number } | null = null;
-  for (const w of works) {
-    if (w.status !== "read") continue;
-    const cur = { at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 };
-    if (!best || cur.at > best.at || (cur.at === best.at && cur.ord >= best.ord)) {
-      best = cur;
-      lastReadWorkId = w.workId;
-    }
-  }
-
   const isMain = (w: { kind: SeriesKind | null }) => w.kind == null || w.kind === "main";
   const isUnread = (w: { status: string | null }) => !w.status || w.status === "want_to_read";
+  type Row = (typeof works)[number];
+  const isWaiting = (w: Row) => notOutYet({ unpublished: !!w.unpublished, releaseDate: w.releaseDate, year: w.year });
+  const isReadable = (w: Row) => isUnread(w) && !isWaiting(w);
+  // The first book to read after the furthest read one (by number, else by date), else the first gap.
+  const nextIn = (group: Row[]) => {
+    const numbered = group.map((w) => w.status === "read" && w.position != null).lastIndexOf(true);
+    const at = numbered >= 0 ? numbered : group.indexOf(latestRead(group)!);
+    return group.slice(at + 1).find(isReadable) ?? group.find(isReadable);
+  };
   const mains = works.filter(isMain);
-  let lastMainRead = -1;
-  let bestMain: { at: string; ord: number } | null = null;
-  mains.forEach((w, i) => {
-    if (w.status !== "read") return;
-    const cur = { at: w.lastReadAt ?? "", ord: w.lastOrdinal ?? -1 };
-    if (!bestMain || cur.at > bestMain.at || (cur.at === bestMain.at && cur.ord >= bestMain.ord)) {
-      bestMain = cur;
-      lastMainRead = i;
-    }
-  });
-  const nextMain = mains.slice(lastMainRead + 1).find(isUnread) ?? mains.find(isUnread);
-  const nextUnreadWorkId = nextMain?.workId ?? null;
+  const lastReadWorkId = latestRead(works)?.workId ?? null;
+  const readUpToWorkId = mains.filter((w) => w.status === "read" && w.position != null).at(-1)?.workId ?? lastReadWorkId;
+  const nextUnreadWorkId = nextIn(mains)?.workId ?? null;
 
+  const others = (["spinoff", "stories", "other"] as const).map((kind) => ({ kind, group: works.filter((w) => w.kind === kind) }));
   let alsoNext: { workId: number; kind: SeriesKind } | null = null;
   if (nextUnreadWorkId == null) {
-    for (const kind of ["spinoff", "stories", "other"] as const) {
-      const hit = works.find((w) => w.kind === kind && isUnread(w));
+    for (const { kind, group } of others) {
+      const hit = nextIn(group);
       if (hit) { alsoNext = { workId: hit.workId, kind }; break; }
     }
   }
+  const waitingWorkId = [mains, ...others.map((o) => o.group)].flat().find((w) => isUnread(w) && isWaiting(w))?.workId ?? null;
 
   return {
     seriesName: meta?.name ?? "(unknown)",
     mediaType: meta?.mediaType ?? "book",
     works,
+    /** The latest read by date, in any group. */
     lastReadWorkId,
+    /** The furthest numbered main book read; the latest read when there is none. */
+    readUpToWorkId,
     nextUnreadWorkId,
     alsoNext,
+    /** The first unread book that isn't out yet. */
+    waitingWorkId,
   };
 }
 

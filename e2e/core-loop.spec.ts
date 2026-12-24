@@ -32,6 +32,6 @@ test("login → import → process → add → search → series next-up", async
   await expect(page.locator("table")).toContainText("Dune Messiah");
 
   await page.click("table >> text=Dune Chronicles");
-  await expect(page.locator("body")).toContainText("Last read: Dune Messiah");
+  await expect(page.locator("body")).toContainText("Read up to: Dune Messiah");
   await expect(page.locator("body")).toContainText("Next up: Children of Dune");
 });

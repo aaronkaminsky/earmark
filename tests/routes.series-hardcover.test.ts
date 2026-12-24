@@ -6,9 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { series } from "../app/db/schema";
+import { externalId, series, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
-import { CANON_ISBN, GROUP_ISBN } from "../app/providers/fixture.server";
+import { CANON_ISBN, GROUP_ISBN, TALES_ISBN } from "../app/providers/fixture.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
@@ -137,18 +137,18 @@ async function renderPage(id: number, query = "", override: Record<string, unkno
 
 const CARD_NEXT_UP = '<strong class="font-semibold">Next up:</strong>';
 
-test("with a Hardcover comparison loaded, the card's library-only Next up line gives way to the grouped one", async () => {
+test("with a Hardcover comparison loaded, the card's Next up comes from it, once", async () => {
   ingestCandidate(getDb(), { provider: "t", externalId: "group-1", title: "Group Dawn", authors: ["Group Testauthor"],
     isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1 });
   const id = getDb().select().from(series).all().find((s) => s.name === "Group Saga")!.id;
   await act(id, { intent: "hardcover_match" });
   await act(id, { intent: "compare_load" });
   const html = await renderPage(id);
-  expect(html).toContain("Last read:");
+  expect(html).toContain("Read up to:");
   expect(html).toContain('aria-label="Compared with Hardcover"');
   // React separates the literal text and the title with a comment in static markup.
-  expect(html).toMatch(/<p>Next up: (<!-- -->)?Group \w+<\/p>/);
-  expect(html).not.toContain(CARD_NEXT_UP);
+  expect(html.replaceAll("<!-- -->", "")).toMatch(new RegExp(`${CARD_NEXT_UP} Group \\w+</p>`));
+  expect(html.match(/Next up:/g)).toHaveLength(1);
 });
 
 test("with the main series all read, the page names the next unread book in another group", async () => {
@@ -164,15 +164,28 @@ test("with the main series all read, the page names the next unread book in anot
   await act(id, { intent: "compare_load" });
   // React separates literal text and expressions with comments in static markup.
   const html = (await renderPage(id)).replaceAll("<!-- -->", "");
-  expect(html).toContain("<p>Main series done; also unread: Group Side One (Spinoff: Group Side Stories)</p>");
-  expect(html).not.toMatch(/<p>Next up: /);
+  expect(html).toContain(`${CARD_NEXT_UP} Group Side One (Spinoff: Group Side Stories)</p>`);
+  expect(html).toContain("Read up to:</strong> Group Rising</p>");
 });
 
 test("with no comparison (an unmatched series), the card keeps its Next up line", async () => {
   const id = seedSeries("Unmatched Card Saga", "9780000000210");
   const html = await renderPage(id);
-  expect(html).toContain("Last read:");
+  expect(html).toContain("Read up to:");
   expect(html).toContain(CARD_NEXT_UP);
+});
+
+test("with only an unpublished book left, the card says what it is waiting for", async () => {
+  const db = getDb();
+  const one = ingestCandidate(db, { provider: "t", externalId: "wait-1", title: "Wait One", authors: ["A"], isbns: [], seriesName: "Wait Saga", seriesPosition: 1 }).workId;
+  const two = ingestCandidate(db, { provider: "t", externalId: "wait-2", title: "Wait Two", authors: ["A"], isbns: [], seriesName: "Wait Saga", seriesPosition: 2 }).workId;
+  upsertLibraryEntry(db, one, { status: "read" });
+  db.update(work).set({ unpublished: true }).where(eq(work.id, two)).run();
+  const id = db.select().from(series).all().find((s) => s.name === "Wait Saga")!.id;
+  const card = async () => (await renderPage(id)).replaceAll("<!-- -->", "");
+  expect(await card()).toContain(`${CARD_NEXT_UP} nothing to read yet. Waiting for Wait Two</p>`);
+  db.update(work).set({ unpublished: false }).where(eq(work.id, two)).run();
+  expect(await card()).toContain(`${CARD_NEXT_UP} Wait Two</p>`);
 });
 
 test("a Hardcover intent on an unknown series is a 404", async () => {
@@ -385,4 +398,38 @@ test("the Books read view shows a positioned work's #position, and keeps the gap
   expect(read).toMatch(/Second Tale<\/a>[\s\S]{0,200}#2/);
   expect(read).toContain("#? set position");
   expect(read.match(/#\? set position/g)).toHaveLength(1);
+});
+
+test("a collection's own page can list what it holds: ticked books and typed stories, by number", async () => {
+  const { collectionListing } = await import("../app/lib/collection-listing.server");
+  const { getSeriesSource } = await import("../app/providers/index.server");
+  const db = getDb();
+  const add = (title: string, isbn: string[], pos: number) => ingestCandidate(db, { provider: "t", externalId: `list-${title}`, title,
+    authors: ["Tales Testauthor"], isbns: isbn, seriesName: "Tales Saga", seriesPosition: pos }).workId;
+  const c = add("Tales Collected", [TALES_ISBN], 2.5);
+  const s = db.select().from(series).all().find((x) => x.name === "Tales Saga")!;
+  const list = () => collectionListing(db, getSeriesSource(db), c, [s]);
+  // Not matched yet, and nothing ticked: nothing to say.
+  expect(await list()).toEqual([]);
+  await act(s.id, { intent: "hardcover_match" });
+  await act(s.id, { intent: "compare_load" });
+  expect(await list()).toEqual([{ seriesId: s.id, seriesName: "Tales Saga", books: [], editable: true }]);
+
+  const rows = (await load(s.id)).compare.groups.flatMap((g: any) => g.rows);
+  const id = (title: string) => rows.find((r: any) => r.member.title === title).member.externalId;
+  const body = new URLSearchParams({ intent: "compare_contents", workId: String(c), storyTitle: "Tale Typed", storyPosition: "0.1" });
+  for (const t of ["Tale Gamma", "Tale Alpha"]) body.append("bookId", id(t));
+  const { action } = await import("../app/routes/_app.series_.$id");
+  await (action as any)({ request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body }), params: { id: String(s.id) } });
+  expect((await list())[0].books.map((b) => b.title)).toEqual(["Tale Typed", "Tale Alpha", "Tale Gamma"]);
+
+  // A held book that is in the library goes by the user's title and links to its page.
+  const alpha = add("Tale Alpha", [], 1.5);
+  db.update(work).set({ title: "My Alpha" }).where(eq(work.id, alpha)).run();
+  db.insert(externalId).values({ entityType: "work", entityId: alpha, provider: "hardcover", value: id("Tale Alpha") }).run();
+  expect((await list())[0].books.find((b) => b.title === "My Alpha")?.workId).toBe(alpha);
+  // Without a source, only the typed stories are known.
+  expect(await collectionListing(db, null, c, [s])).toEqual([
+    { seriesId: s.id, seriesName: "Tales Saga", books: [{ key: expect.any(String), title: "Tale Typed", number: 0.1, workId: null }], editable: false },
+  ]);
 });

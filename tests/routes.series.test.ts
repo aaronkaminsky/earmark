@@ -754,6 +754,7 @@ test("the unmatched series page groups books by kind, with a kind select on each
       w(1, "Core One", 1, null), w(2, "Odd Tale", null, "stories"), w(3, "Core Two", null, "main"), w(4, "Wider Thing", 2, "other"),
     ],
     lastReadWorkId: null, nextUnreadWorkId: null, alsoNext: { workId: 2, kind: "stories" },
+    standing: { readUpTo: null, next: { title: "Odd Tale", groupName: "Short stories & novellas" }, waitingFor: null },
     addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, pendingUndo: null, candidates: [],
     nowWatching: false, findError: false, findUnavailable: [], providerNames: [], hardcover: null,
     hardcoverAuthRejected: false, hardcoverError: null, compare: null, compareLoadable: false, compareError: null,
@@ -792,7 +793,7 @@ test("an unmatched series of only unset and main books has no group headings", a
   const data = {
     seriesName: "Plain", mediaType: "book",
     works: [{ workId: 1, title: "Only", position: 1, kind: null, status: null, coverUrl: null }],
-    lastReadWorkId: null, nextUnreadWorkId: 1, alsoNext: null,
+    lastReadWorkId: null, nextUnreadWorkId: 1, alsoNext: null, standing: { readUpTo: null, next: { title: "Only", groupName: null }, waitingFor: null },
     addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, pendingUndo: null, candidates: [],
     nowWatching: false, findError: false, findUnavailable: [], providerNames: [], hardcover: null,
     hardcoverAuthRejected: false, hardcoverError: null, compare: null, compareLoadable: false, compareError: null,

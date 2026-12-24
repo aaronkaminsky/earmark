@@ -5,7 +5,7 @@ import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
 } from "../app/lib/series-groups";
 import { applyContents } from "../app/lib/series-contents";
-import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, rowNumber, seriesStanding, shownGroups, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, entryNumber, groupComparison, groupEntries, groupLabel, readUpTo, rowNumber, rowTitle, seriesStanding, shownGroups, type GroupedComparison } from "../app/lib/series-standing";
 import { GROUP_SERIES_ID, fixtureSeriesSource } from "../app/providers/fixture.server";
 
 async function grouping(): Promise<SeriesGrouping> {
@@ -232,7 +232,7 @@ function contentsGrouping(mainTitles: string[]): SeriesGrouping {
     hidden: [], tagged: [],
   };
 }
-const linked = (title: string, status: string) => w(title, status, { linkedBookId: `B-${title}` });
+const linked = (title: string, status: string, o: Partial<LibraryWork> = {}) => w(title, status, { linkedBookId: `B-${title}`, ...o });
 
 test("next up never names a contained story; an unread collection is named instead", () => {
   const c = linked("CC", "want_to_read");
@@ -433,4 +433,66 @@ test("shownGroups leaves out a group whose books are all dismissed, and keeps on
   expect(gone.groups.map((x) => x.kind)).toEqual(["main", "stories"]);
   expect(kinds(gone)).toEqual(["main"]);
   expect(kinds(applyKinds(compare(g, [w("Stray", "read", { kind: "stories", linkedBookId: null })], [dismissed("Tale", 1)])))).toEqual(["main", "stories"]);
+});
+
+const NOW = new Date("2026-12-24T12:00:00Z");
+/** built() with a release date or year on some of its books. */
+function dated(main: string[], spin: string[], dates: Record<string, { releaseDate?: string | null; releaseYear?: number | null }>): SeriesGrouping {
+  const g = built(main, spin);
+  return { ...g, groups: g.groups.map((x) => ({ ...x, members: x.members.map((m) => ({ ...m, ...dates[m.title] })) })) };
+}
+
+test("next up skips an unpublished main book and moves on to the other groups", () => {
+  const g = built(["One", "Two"], ["Side"]);
+  const works = (unpublished: boolean) => [linked("One", "read"), linked("Two", "want_to_read", { unpublished })];
+  expect(seriesStanding(compare(g, works(true)), NOW)).toEqual({
+    main: null, also: { title: "Side", workId: null, groupName: "Spinoff: Built Spin" }, waiting: { title: "Two", workId: expect.any(Number) },
+  });
+  expect(seriesStanding(compare(g, works(false)), NOW).main?.title).toBe("Two");
+});
+
+test("next up skips an unpublished book for a later main one that is out", () => {
+  const gc = compare(built(["One", "Two", "Three"]), [linked("One", "read"), linked("Two", "want_to_read", { unpublished: true })]);
+  expect(seriesStanding(gc, NOW).main?.title).toBe("Three");
+});
+
+test("a book you don't own is skipped by its Hardcover date, or its year when January 1 stands for one", () => {
+  const next = (d: { releaseDate?: string | null; releaseYear?: number | null }) =>
+    seriesStanding(compare(dated(["One", "Two"], [], { Two: d }), [linked("One", "read")]), NOW);
+  expect(next({ releaseDate: "2026-12-25", releaseYear: 2026 })).toEqual({ main: null, also: null, waiting: { title: "Two", workId: null } });
+  expect(next({ releaseDate: "2027-01-01", releaseYear: 2027 }).main).toBeNull();
+  // Out today, out this year on an unknown day, or with no date at all: readable.
+  expect(next({ releaseDate: "2026-12-24", releaseYear: 2026 }).main?.title).toBe("Two");
+  expect(next({ releaseDate: "2026-01-01", releaseYear: 2026 }).main?.title).toBe("Two");
+  expect(next({ releaseDate: null, releaseYear: null }).main?.title).toBe("Two");
+});
+
+test("your own answer that a book is out beats a later Hardcover date, and a book you are reading is never skipped", () => {
+  const g = dated(["One", "Two"], [], { Two: { releaseDate: "2027-05-05", releaseYear: 2027 } });
+  const next = (status: string, unpublished: boolean | null) =>
+    seriesStanding(compare(g, [linked("One", "read"), linked("Two", status, { unpublished })]), NOW).main?.title ?? null;
+  expect(next("want_to_read", false)).toBe("Two");
+  expect(next("want_to_read", null)).toBeNull();
+  expect(next("in_progress", true)).toBe("Two");
+});
+
+test("in another group, next up is the first unread after the furthest read one, then the gap", () => {
+  const g = built(["One"], ["S1", "S2", "S3"]);
+  const also = (...read: string[]) => seriesStanding(compare(g, [linked("One", "read"), ...read.map((t) => linked(t, "read"))]), NOW).also?.title;
+  expect(also("S2")).toBe("S3");
+  expect(also("S2", "S3")).toBe("S1");
+});
+
+test("read up to is the furthest numbered read main book, whatever was read elsewhere", () => {
+  const g = built(["One", "Two", "Three", "Four"], ["Side"]);
+  const works = [linked("One", "read"), linked("Three", "read"), linked("Four", "abandoned"), linked("Side", "read")];
+  expect(readUpTo(compare(g, works))?.title).toBe("Three");
+  expect(readUpTo(compare(g, [linked("Side", "read")]))).toBeNull();
+});
+
+test("your own title names a book you own; two copies and a book you don't own keep Hardcover's", () => {
+  const own = (title: string, hc: string) => w(title, "want_to_read", { linkedBookId: `B-${hc}` });
+  const gc = compare(built(["One", "Two", "Three"]), [own("My One", "One"), own("Copy A", "Two"), own("Copy B", "Two")]);
+  expect(gc.groups[0].rows.map(rowTitle)).toEqual(["My One", "Two", "Three"]);
+  expect(seriesStanding(gc, NOW).main?.title).toBe("My One");
 });

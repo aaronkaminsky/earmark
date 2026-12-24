@@ -121,7 +121,7 @@ test("the hidden list renders only when something is hidden", () => {
 
 const menuSlices = (html: string) => html.match(/<details data-row-menu[\s\S]*?<\/details>/g) ?? [];
 
-test("an owned row shows one title, linked to its work, with no second title when they match", () => {
+test("an owned row shows one title, the user's, linked to its work", () => {
   const html = render({
     ...base,
     groups: [{
@@ -134,10 +134,10 @@ test("an owned row shows one title, linked to its work, with no second title whe
     }],
   });
   expect(html.match(/href="\/works\/11"/g)).toHaveLength(1);
-  expect(html).toContain(">Same Title</a>");
+  expect(html).toContain(">  same title </a>");
   expect(html).not.toContain("· ");
-  expect(html).not.toContain(">Small Favor (Dresden Files, #10)<");
-  expect(html).toContain(">Small Favor</a>");
+  expect(html).toContain(">Small Favor (Dresden Files, #10)</a>");
+  expect(html).not.toContain(">Small Favor<");
 });
 
 test("row actions live in the row menu, once each", () => {
@@ -571,15 +571,15 @@ test("a clean owned row shows no inline diagnostics", () => {
     { kind: "owned", via: "link", positionDiffers: false, member: mainTwo, work: work(4, "Main Two (Saga, #2)", 2) },
     { kind: "owned", via: "link", positionDiffers: true, member: member("N", "Main Three", { group: "main", position: 3, groupPosition: 3 }), work: work(5, "Main Three Deluxe", 8) },
   ]));
-  expect(html).toContain(">Main Two</a>");
-  expect(html).toContain(">Main Three</a>");
+  expect(html).toContain(">Main Two (Saga, #2)</a>");
+  expect(html).toContain(">Main Three Deluxe</a>");
   expect(html).not.toContain("→");
   expect(html).not.toContain("matched by");
   expect(html).not.toContain("⚠");
   expect(html).not.toContain("✓ ");
   expect(html).not.toContain("· ");
-  expect(html).not.toContain(">Main Three Deluxe<");
-  expect(html).not.toContain(">Main Two (Saga, #2)<");
+  expect(html).not.toContain(">Main Three<");
+  expect(html).not.toContain(">Main Two<");
 });
 
 test("a guessed row has a Problem button and no matched-by text", () => {
@@ -750,4 +750,25 @@ test("Not this book is in the menu of owned and assumed rows, not rescued or mis
   expect(of("Rescued Box")).not.toContain("compare_reject");
   expect(of("Missing Four")).toBeDefined();
   expect(of("Missing Four")).not.toContain("compare_reject");
+});
+
+test("the Contents dialog opens the main series when the collection sits there, and leaves it folded otherwise", () => {
+  const main = (rows: GroupedComparison["groups"][number]["rows"]): GroupedComparison["groups"][number] =>
+    ({ kind: "main", name: null, read: 0, total: 1, unlisted: [], rows });
+  const vol: CompareRow = { kind: "missing", release: null, member: member("V1", "Volume 1", { group: "main", groupPosition: 1 }) };
+  const inMain = dialogHtml({ ...base, groups: [main([...collectionGroups(false)[0].rows, vol])] });
+  expect(inMain).toMatch(/<details[^>]*open=""[^>]*><summary[^>]*>Main series/);
+  const outside = dialogHtml({ ...base, groups: [main([vol]), ...collectionGroups(false)] });
+  expect(outside).toMatch(/<details><summary[^>]*>Main series/);
+});
+
+test("a row you own goes by your title; one you don't keeps Hardcover's", () => {
+  const html = render({ ...base, groups: [{ kind: "main", name: null, read: 1, total: 2, unlisted: [], rows: [
+    { kind: "owned", via: "link", positionDiffers: false, member: member("A", "Morning Glories, Vol. 5: Tests", { group: "main" }), work: work(9, "Morning Glories Volume 5", 5) },
+    { kind: "missing", release: null, member: member("B", "Morning Glories, Vol. 6", { group: "main" }) },
+  ] }] });
+  expect(html).toContain(">Morning Glories Volume 5</a>");
+  expect(html).toContain('aria-label="Actions for Morning Glories Volume 5"');
+  expect(html).not.toContain("Vol. 5: Tests");
+  expect(html).toContain("Morning Glories, Vol. 6");
 });

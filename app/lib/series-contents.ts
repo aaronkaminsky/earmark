@@ -1,6 +1,8 @@
 import type { CompareRow, LibraryWork } from "./series-compare";
 import type { GroupedMember, GroupKind } from "./series-groups";
-import { tally, type GroupedComparison } from "./series-standing";
+import { isCollection, tally, type GroupedComparison } from "./series-standing";
+
+export { isCollection };
 
 /** Collection workId to the Hardcover book ids (series members) it contains. */
 export type CollectionContents = Readonly<Record<number, readonly string[]>>;
@@ -18,8 +20,6 @@ const withTags = (row: CompareRow, titles: string[]): CompareRow => {
   const tagged: GroupedMember = { ...member, tags };
   return { ...row, member: tagged } as CompareRow;
 };
-export const isCollection = (work: LibraryWork, member: GroupedMember): boolean =>
-  work.collection ?? (member.compilation || member.anthology);
 /** The user's answer decides the "collection" tag; without one, Hardcover's stands. */
 const tagCollection = (row: CompareRow): CompareRow => {
   if ((row.kind !== "owned" && row.kind !== "assumed") || row.work.collection == null) return row;
@@ -98,9 +98,9 @@ export function applyContents(
 
   const groups = rewritten.map((g) => tally(g.kind, g.name, g.rows.flatMap((row) => {
     const under = nestedUnder.get(row.member.externalId);
-    const isCollection = row.kind === "owned" || row.kind === "assumed" || row.kind === "duplicate";
-    return isCollection && under ? [row, ...under.sort(byGroupPosition)] : [row];
-  }))).filter((g) => g.rows.length > 0);
+    const canHold = row.kind === "owned" || row.kind === "assumed" || row.kind === "duplicate";
+    return canHold && under ? [row, ...under.sort(byGroupPosition)] : [row];
+  }), [], contents)).filter((g) => g.rows.length > 0);
   return { ...gc, groups, contents, stories };
 }
 

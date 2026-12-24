@@ -64,7 +64,18 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await expect(row("Tale Alpha")).toContainText("in Tales Collected");
   await expect(row("Tale Gamma")).toContainText("in Tales Collected");
   await expect(row("Tale Beta")).toContainText("not in library");
-  await expect(stories.getByRole("heading")).toContainText("3/4");
+  await expect(stories.getByRole("heading")).toContainText("2/3");
+
+  // The book's own page lists them, and its link comes back here with the dialog open.
+  await collected.getByRole("link", { name: "Tales Collected" }).click();
+  await page.waitForURL(/\/works\/\d+/);
+  const held = page.locator("section", { has: page.getByRole("heading", { name: "What's in it" }) });
+  await expect(held.locator("li")).toHaveText([/Tale Alpha/, /Tale Gamma/]);
+  await held.getByRole("link", { name: "Change what's in it" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/Tale Alpha/)).toBeChecked();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
 
   const foldToggle = collected.getByRole("button", { name: /stories$/ });
   await expect(foldToggle).toHaveText("▾ 2 stories");

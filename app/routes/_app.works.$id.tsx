@@ -7,6 +7,7 @@ import { Textarea } from "../components/Textarea";
 import { Button } from "../components/Button";
 import { seriesNeighbours } from "../lib/series-neighbours.server";
 import { isDetailsFillRunning, maybeStartDetailsFill } from "../lib/book-details.server";
+import { CollectionBooks } from "../components/CollectionBooks";
 import { SeriesNeighbours } from "../components/SeriesNeighbours";
 import { BookPlot } from "../components/BookPlot";
 import { ChangeCover } from "../components/ChangeCover";
@@ -24,6 +25,7 @@ import { getDb } from "../db/client.server";
 import { consumptionEvent, creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.server";
+import { collectionListing, type CollectionListing } from "../lib/collection-listing.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { formatReleaseDate, parseReleaseDate } from "../lib/release-date";
@@ -79,12 +81,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   } catch (err) {
     console.error("work page: could not read Hardcover's collection answer", err);
   }
+  let contents: CollectionListing[] = [];
+  if (w.isCollection ?? hardcoverCollection) {
+    try {
+      contents = await collectionListing(db, getSeriesSource(db), id, seriesRows);
+    } catch (err) {
+      console.error("work page: could not list what the collection holds", err);
+    }
+  }
   // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
   maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
   return {
     tags: JSON.parse(w.subjects) as string[],
     lookingUp: w.mediaType === "book" && w.detailsCheckedAt === null && isDetailsFillRunning(),
     neighbours: seriesNeighbours(db, id),
+    contents,
     collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
     w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, events, addableSeries, seriesQ,
     added: addedFrom(db, id),
@@ -360,7 +371,7 @@ function YearLabel({ year, unpublished, releaseDate }: { year: number | null; un
 }
 
 export default function WorkPage() {
-  const { w, tags, lookingUp, neighbours, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, tags, lookingUp, neighbours, contents, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, events, addableSeries, seriesQ, addableCreators, creatorQ, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
@@ -454,6 +465,7 @@ export default function WorkPage() {
       {w.mediaType === "book" || w.description ? (
         <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} />
       ) : null}
+      <CollectionBooks workId={w.id} lists={contents} />
       <SeriesNeighbours lists={neighbours} />
 
       <EditSection

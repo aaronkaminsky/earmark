@@ -8,6 +8,7 @@ import { collectionContents } from "./collection-contents.server";
 import { getSeriesFollow } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
 import { matchKey } from "./normalize";
+import { notOutYet } from "./release-date";
 import { compareSeries, inListLink, type LibraryWork, type ReleaseRef } from "./series-compare";
 import {
   visibleMembers, type GroupedMember, type GroupKind, type SeriesGroup, type SeriesGrouping,
@@ -49,13 +50,15 @@ export async function loadComparison(
             (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
              WHERE wc.work_id = w.id ORDER BY wc.rowid LIMIT 1) author,
             w.is_collection collection, sw.kind,
+            w.unpublished, w.release_date releaseDate, w.first_publication_year year,
             (SELECT COALESCE(e.isbn_13, e.isbn_10) FROM edition e
              WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL ORDER BY e.id LIMIT 1) isbn
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
      LEFT JOIN library_entry le ON le.work_id = w.id
      WHERE sw.series_id = ?`,
-  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection" | "rejected" | "kept" | "unlistedOk" | "alsoIn"> & { isbn: string | null; collection: number })[];
+  ).all(seriesId) as (Omit<LibraryWork, "isbnBookId" | "linkedBookId" | "inHardcoverList" | "collection" | "rejected" | "kept" | "unlistedOk" | "alsoIn" | "unpublished">
+    & { isbn: string | null; collection: number; unpublished: number; releaseDate: string | null; year: number | null })[];
   const answers = answersFor(db, seriesId, rows.map((r) => r.workId));
   const alsoInByWork = new Map<number, NonNullable<LibraryWork["alsoIn"]>>();
   const alsoRows = db.$client.prepare(
@@ -85,10 +88,12 @@ export async function loadComparison(
   const books: Map<string, IsbnBook> = isbns.length ? await source.booksByIsbn(isbns, { cacheOnly: opts.cacheOnly }) : new Map();
   const hardcoverId = String(s.hardcoverSeriesId);
   const works: LibraryWork[] = rows.map((r) => {
-    const { isbn } = r;
+    const { isbn, releaseDate, year, ...rest } = r;
     const book = isbn ? books.get(isbn) : undefined;
     return {
-      ...r, collection: r.collection == null ? null : !!r.collection, linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
+      ...rest, isbn, collection: r.collection == null ? null : !!r.collection,
+      unpublished: r.unpublished || releaseDate || year ? notOutYet({ unpublished: !!r.unpublished, releaseDate, year }) : null,
+      linkedBookId: inListLink(linksByWork.get(r.workId) ?? [], memberIds, fallbackIds), isbnBookId: book?.bookId ?? null,
       inHardcoverList: !!book?.series.some((x) => x.externalId === hardcoverId),
       rejected: [...(answers.rejected.get(r.workId) ?? [])], kept: answers.kept.get(r.workId) ?? null,
       unlistedOk: answers.ok.has(r.workId), alsoIn: alsoInByWork.get(r.workId) ?? [],

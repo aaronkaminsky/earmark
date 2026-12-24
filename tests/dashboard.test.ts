@@ -494,3 +494,13 @@ describe("reading priority", () => {
     expect(view(await nextUpWidget(db, null))).toEqual([["A2", "new"]]);
   });
 });
+
+test("nextUpWidget drops a series with nothing out to read, until its next book is published", async () => {
+  const db = createTestDb();
+  const id = seedSeries(db, "Waiting", ["W1", "W2"], 1);
+  setSeriesFollowStatus(db, id, "active");
+  db.update(work).set({ unpublished: true }).where(eq(work.title, "W2")).run();
+  expect(await nextUpWidget(db, null)).toEqual([]);
+  db.update(work).set({ unpublished: false }).where(eq(work.title, "W2")).run();
+  expect((await nextUpWidget(db, null)).map((r) => r.title)).toEqual(["W2"]);
+});

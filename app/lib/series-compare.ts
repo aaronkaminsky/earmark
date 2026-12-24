@@ -24,6 +24,8 @@ export type LibraryWork = {
   unlistedOk?: boolean;
   /** The work's other series, by name. */
   alsoIn?: { seriesId: number; name: string; position: number | null }[];
+  /** Whether the book is still to come; null when the library has no flag, date or year to say. */
+  unpublished?: boolean | null;
   /** The work's first ISBN. */
   isbn?: string | null;
 };

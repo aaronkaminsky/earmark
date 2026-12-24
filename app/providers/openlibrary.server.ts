@@ -81,11 +81,11 @@ async function workRecord(db: Db, key: string, hops = 1): Promise<OlWork | null>
 export function openLibraryProvider(db: Db): MetadataProvider {
   return {
     name: "openlibrary",
-    async searchWorks({ title, author, backlist }) {
+    async searchWorks({ title, author, backlist, limit }) {
       const t = title?.replace(/"/g, "");
       const a = author?.replace(/"/g, "");
-      if (t && a) return query(db, `title:"${t}" author:"${a}"`);
-      if (t) return query(db, `title:"${t}"`);
+      if (t && a) return query(db, `title:"${t}" author:"${a}"`, { limit });
+      if (t) return query(db, `title:"${t}"`, { limit });
       if (a) {
         // A backlist pass wants the whole catalogue, so it pages. The routine sweep wants the
         // newest few and must stay one request: paging it would multiply every scheduled sweep

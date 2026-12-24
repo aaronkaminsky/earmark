@@ -14,11 +14,13 @@ export interface WorkCandidate {
   mediaType?: "book" | "movie" | "tv" | "podcast";
   /** The raw plot, when a search result carries one. */
   description?: string;
+  /** Found by a looser search than the title as scanned, so it is offered but not ticked. */
+  loose?: boolean;
 }
 
 export interface MetadataProvider {
   name: string;
-  searchWorks(q: { title?: string; author?: string; backlist?: boolean }): Promise<WorkCandidate[]>;
+  searchWorks(q: { title?: string; author?: string; backlist?: boolean; limit?: number }): Promise<WorkCandidate[]>;
   lookupByIsbn(isbn: string): Promise<WorkCandidate | null>;
   /** The raw plot and subjects of one of its own works; null when it has no such work. */
   detailsById?(externalId: string): Promise<{ description: string | null; subjects: string[] } | null>;

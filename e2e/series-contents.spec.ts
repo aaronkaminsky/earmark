@@ -71,7 +71,8 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await page.waitForURL(/\/works\/\d+/);
   const held = page.locator("section", { has: page.getByRole("heading", { name: "What's in it" }) });
   await expect(held.locator("li")).toHaveText([/Tale Alpha/, /Tale Gamma/]);
-  await held.getByRole("link", { name: "Change what's in it" }).click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await held.getByRole("link", { name: "Pick from Tales Saga" }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel(/Tale Alpha/)).toBeChecked();
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -182,6 +183,27 @@ test("Contents: tick stories a collection holds, and they nest under it", async 
   await collected.getByLabel("Actions for Tales Collected").click();
   await expect(contentsButton).toHaveText("Contents… (2)");
   await collected.getByLabel("Actions for Tales Collected").click();
+
+  // A story made a library book from the collection's page is finished with it, from here too, and one Undo restores both.
+  const setStatus = async (status: string) => {
+    await collected.getByLabel("Actions for Tales Collected").click();
+    await collected.getByLabel("Change status of Tales Collected").selectOption(status);
+    await collected.getByRole("button", { name: "Save status of Tales Collected" }).click();
+  };
+  await setStatus("want_to_read");
+  await expect(stories.getByRole("heading")).toContainText("0/3");
+  await collected.getByRole("link", { name: "Tales Collected" }).click();
+  await held.getByRole("button", { name: "Add Tale Alpha to library" }).click();
+  await expect(page.getByText("Tale Alpha added to your library", { exact: true })).toBeVisible();
+  await expect(held.locator("li").filter({ hasText: "Tale Alpha" })).toContainText("Want to read");
+  await held.getByRole("link", { name: "Pick from Tales Saga" }).click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await setStatus("read");
+  await expect(page.getByText("Marked Read, with 1 story in it")).toBeVisible();
+  await expect(stories.getByRole("heading")).toContainText("2/3");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Undone")).toBeVisible();
+  await expect(stories.getByRole("heading")).toContainText("0/3");
 
   // Saving keeps the page where it was: no scroll to the top.
   await page.setViewportSize({ width: 1000, height: 300 });

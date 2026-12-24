@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { useFetcher } from "react-router";
+import { Link, useFetcher } from "react-router";
+import type { CollectedIn } from "../lib/collected-in";
 import { formatReadDate } from "../lib/read-date";
 import type { Reading } from "../lib/read-dates.server";
 import { Button } from "./Button";
@@ -38,11 +39,21 @@ function DateBox({ reading }: { reading?: Reading }) {
   );
 }
 
-/** When a read book was read: its dates, or a way to add the first. */
-export function ReadDates({ readings }: { readings: Reading[] }) {
+/** When a read book was read: its dates, or a way to add the first. `within` are the collections it was read as part of. */
+export function ReadDates({ readings, within = [] }: { readings: Reading[]; within?: CollectedIn[] }) {
   const fetcher = useFetcher<SaveResult>();
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+      {within.length ? (
+        <>
+          <span>
+            Read in {within.map((c, i) => (
+              <span key={c.workId}>{i > 0 ? ", " : ""}<Link to={`/works/${c.workId}`} className="italic hover:text-orange-700 dark:hover:text-orange-400">{c.title}</Link></span>
+            ))}
+          </span>
+          <span aria-hidden="true">·</span>
+        </>
+      ) : null}
       {readings.length ? <span>Read</span> : <DateBox key="new" />}
       {readings.map((r) => <DateBox key={r.id} reading={r} />)}
       <span aria-hidden="true">·</span>

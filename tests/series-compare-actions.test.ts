@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { collectionContent, consumptionEvent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
+import { collectionContent, collectionItem, consumptionEvent, externalId, libraryEntry, release, series, seriesMemberShown, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
 import { localDay } from "../app/lib/read-date";
@@ -290,7 +290,7 @@ test("forged saves are rejected and store nothing", async () => {
   const one = workIdOf(db, "Act One");
   const { workId: outsider } = ingestCandidate(db, { provider: "t", externalId: "out", title: "Outsider", authors: ["X"], isbns: [] });
   db.insert(externalId).values({ entityType: "work", entityId: one, provider: "hardcover", value: "HB1" }).run();
-  const rejected = async (p: Promise<void>) => {
+  const rejected = async (p: Promise<unknown>) => {
     await expect(p).rejects.toBeInstanceOf(CompareError);
     await expect(p).rejects.toMatchObject({ userFacing: false });
   };
@@ -524,7 +524,7 @@ test("setSeriesWorkStatus refuses a work outside the series and leaves its entry
 test("markReadUpToHere changes only unfinished works at or above the anchor, records no event", async () => {
   const db = createTestDb();
   const { id, ids } = await readUpSetup(db);
-  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
+  expect((await markReadUpToHere(db, source, id, "main:", "HB2")).marked).toHaveLength(1);
   expect(entryOf(db, ids[0])).toMatchObject({ status: "read", statusOverridden: true });
   expect(entryOf(db, ids[1])!.status).toBe("abandoned");
   expect(entryOf(db, ids[2])!.status).toBe("want_to_read");
@@ -535,8 +535,8 @@ test("markReadUpToHere with everything up to the anchor already read returns 0 a
   const db = createTestDb();
   const { id, ids } = await readUpSetup(db);
   upsertLibraryEntry(db, ids[0], { status: "read" });
-  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(0);
-  expect(await markReadUpToHere(db, source, id, "main:", "HB3")).toBe(1);
+  expect((await markReadUpToHere(db, source, id, "main:", "HB2")).marked).toHaveLength(0);
+  expect((await markReadUpToHere(db, source, id, "main:", "HB3")).marked).toHaveLength(1);
   expect(entryOf(db, ids[2])!.status).toBe("read");
 });
 
@@ -548,7 +548,7 @@ test("markReadUpToHere on a cold cache throws the user-facing cold-cache error a
   await expect(p).rejects.toMatchObject({ message: COLD_CACHE_MESSAGE, userFacing: true });
   expect(COLD_CACHE_MESSAGE).toContain("Load Hardcover comparison");
   expect(entryOf(db, ids[0])!.status).toBe("want_to_read");
-  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
+  expect((await markReadUpToHere(db, source, id, "main:", "HB2")).marked).toHaveLength(1);
 });
 
 test("markReadUpToHere refuses an unmatched series with the not-matched message", async () => {
@@ -568,7 +568,7 @@ test("markReadUpToHere refuses an unknown group key or anchor, without writing",
     await expect(p).rejects.toMatchObject({ userFacing: true, message: STALE });
   }
   expect(entryOf(db, ids[0])!.status).toBe("want_to_read");
-  expect(await markReadUpToHere(db, source, id, "main:", "HB2")).toBe(1);
+  expect((await markReadUpToHere(db, source, id, "main:", "HB2")).marked).toHaveLength(1);
 });
 
 test("addAllMissing adds every missing member with the status and an undated event, leaving owned works alone", async () => {
@@ -681,4 +681,24 @@ test("finishing a book from its series records a reading today", async () => {
   const workId = await addSeriesMember(db, source, id, "HB2", "want_to_read");
   setSeriesWorkStatus(db, id, workId, "read");
   expect(eventsOf(db, workId).map((e) => e.occurredAt)).toEqual([localDay()]);
+});
+
+test("a read collection finishes the library books newly ticked in it; one added on its own page can be unticked here", async () => {
+  const db = createTestDb();
+  const id = seed(db, [{ title: "Act One", pos: 1 }, { title: "Act Two", pos: 2 }]);
+  const [one, two] = [workIdOf(db, "Act One"), workIdOf(db, "Act Two")];
+  db.insert(externalId).values({ entityType: "work", entityId: two, provider: "hardcover", value: "HB2" }).onConflictDoNothing().run();
+  upsertLibraryEntry(db, two, { status: "want_to_read" });
+  upsertLibraryEntry(db, one, { status: "read" });
+  expect(await saveCollectionContents(db, source, id, one, ["HB2"])).toEqual([{ workId: two, status: "want_to_read", overridden: expect.any(Boolean) }]);
+  expect(statusOf(db, two)).toBe("read");
+  // Saved again with nothing new, a status changed since stays.
+  upsertLibraryEntry(db, two, { status: "want_to_read" });
+  expect(await saveCollectionContents(db, source, id, one, ["HB2"])).toEqual([]);
+  expect(statusOf(db, two)).toBe("want_to_read");
+
+  db.insert(collectionItem).values({ collectionWorkId: one, title: "Act Two", workId: two, createdAt: "x" }).run();
+  await saveCollectionContents(db, source, id, one, []);
+  expect(db.select().from(collectionItem).all()).toEqual([]);
+  expect(stored(db)).toEqual([]);
 });

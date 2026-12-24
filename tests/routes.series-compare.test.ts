@@ -527,3 +527,19 @@ test("compare_reject for a book outside the list is a 400 and changes nothing", 
   expect((await act(id, { intent: "compare_reject", workId: String(wid), bookId: "HC-CMP-2" })).status).toBe(302);
   expect(answerRows(id, wid).rejected).toHaveLength(1);
 });
+
+test("finishing a collection from its series page finishes its stories, and answers with what Undo needs", async () => {
+  const { collectionItem } = await import("../app/db/schema");
+  const { upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const id = seedCompare("Compare Finish");
+  const wid = deluxeId(id);
+  const db = getDb();
+  const story = ingestCandidate(db, { provider: "t", externalId: "finish-story", title: "Finish Story", authors: ["F"], isbns: [] }).workId;
+  upsertLibraryEntry(db, story, { status: "want_to_read" });
+  upsertLibraryEntry(db, wid, { status: "in_progress" });
+  db.insert(collectionItem).values({ collectionWorkId: wid, title: "Finish Story", workId: story, createdAt: "x" }).run();
+  db.update(work).set({ isCollection: true }).where(eq(work.id, wid)).run();
+  const res = await act(id, { intent: "compare_status", workId: String(wid), status: "read" }) as any;
+  expect(res.data.notice).toMatchObject({ workId: String(wid), text: "Marked Read, with 1 story in it", undo: { intent: "restore_statuses" } });
+  expect(JSON.parse(res.data.notice.undo.was).map((w: any) => [w.workId, w.status])).toEqual([[wid, "in_progress"], [story, "want_to_read"]]);
+});

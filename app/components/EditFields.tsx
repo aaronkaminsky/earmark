@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useFetcher } from "react-router";
 import type { EditResult, Fields } from "../lib/book-edits";
 import { cn } from "../lib/cn";
@@ -122,6 +122,18 @@ export function CheckField({ name, label, checked, fields }: { name: string; lab
         <span aria-hidden="true" className={cn("flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border text-[10px] leading-none", on ? "border-orange-600 bg-orange-600 text-white" : "border-gray-400 bg-white dark:border-gray-600 dark:bg-gray-900")}>{on ? "✓" : ""}</span>
         {label}
       </button>
+      <FieldError result={fetcher.data} />
+    </fetcher.Form>
+  );
+}
+
+/** A small button that saves something by itself. */
+export function ActionButton({ label, fields, children }: { label: string; fields: Fields; children: ReactNode }) {
+  const fetcher = useFetcher<EditResult>();
+  return (
+    <fetcher.Form method="post" className="shrink-0">
+      <Hidden fields={fields} />
+      <button type="submit" aria-label={label} disabled={fetcher.state !== "idle"} className="block text-xs leading-5 text-orange-600 hover:underline disabled:opacity-50 dark:text-orange-400">{children}</button>
       <FieldError result={fetcher.data} />
     </fetcher.Form>
   );

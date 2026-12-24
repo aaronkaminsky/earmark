@@ -408,6 +408,42 @@ test("a book held by a collection says which one, with its status", async () => 
   expect(await render(box)).not.toContain("Collected in");
 });
 
+test("a collection lists its stories with their state, changeable in Edit, and a story read as part of it says so", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { collectionItem, work } = await import("../app/db/schema");
+  const { upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const [story, box] = [await makeWork({ authors: ["Bo Writer"] }), await makeWork()];
+  db.update(work).set({ title: "Held Story" }).where(eq(work.id, story)).run();
+  db.update(work).set({ title: "Story Box", isCollection: true }).where(eq(work.id, box)).run();
+  const empty = await render(box);
+  expect(empty).toContain("Nothing listed yet.");
+  expect(empty).toContain('href="/works/' + box + '?edit=1#field-contents"');
+  upsertLibraryEntry(db, box, { status: "in_progress" });
+  upsertLibraryEntry(db, story, { status: "want_to_read" });
+  db.insert(collectionItem).values([
+    { collectionWorkId: box, title: "Held Story", workId: story, position: 1, createdAt: "x" }, { collectionWorkId: box, title: "Loose Tale", position: 2, createdAt: "x" },
+  ]).run();
+  const html = (await render(box)).replaceAll("<!-- -->", "");
+  const list = html.slice(html.indexOf("What&#x27;s in it"));
+  expect(list).toContain("2 stories · 1 also in your library");
+  expect(list).toMatch(new RegExp(`#1</span>.*?href="/works/${story}"[^>]*>Held Story</a>.*?Bo Writer.*?Want to read.*?#2</span>.*?Loose Tale`));
+  expect(list).not.toContain("Take Loose Tale off the list");
+  const edit = await render(box, EDIT);
+  for (const label of ["Take Held Story off the list", "Take Loose Tale off the list", "Add Loose Tale to library"]) expect(edit, label).toContain(`aria-label="${label}"`);
+  expect(edit).not.toContain("Add Held Story to library");
+  expect(fieldTag(edit, "Add a story or book")).toContain('id="field-contents"');
+
+  const res = await act(box, { intent: "set_status", status: "read" });
+  expect(res).toMatchObject({ ok: true, saved: "Marked Read, with 1 story in it" });
+  const readIn = (h: string) => /Read in <span><a[^>]*>Story Box</.test(h.replaceAll("<!-- -->", ""));
+  expect(readIn(await render(story))).toBe(true);
+  expect(readIn(await render(box))).toBe(false);
+  await act(story, { intent: "add_reading", date: "2024" });
+  expect(readIn(await render(story))).toBe(false);
+});
+
 test("a book's tagline, tags, pages, ISBNs and Hardcover match are fields in Edit, and plain while reading", async () => {
   process.env.FIXTURE_PROVIDERS = "1";
   try {

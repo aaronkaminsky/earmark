@@ -1,10 +1,11 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { collectionContent, externalId, libraryEntry, pairingRejection, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
+import { collectionContent, collectionItem, externalId, libraryEntry, pairingRejection, release, series, seriesMemberShown, seriesWork, work } from "../db/schema";
 import type { IsbnBook, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { deleteWork, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { collectionStories } from "./collection-stories.server";
-import { collectionContents } from "./collection-contents.server";
+import { collectionContents, itemBooks, workIdOfBook } from "./collection-contents.server";
+import { finishAdded, finishWorks, type StatusWas } from "./collection-finish.server";
 import { getSeriesFollow } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
 import { matchKey } from "./normalize";
@@ -193,10 +194,10 @@ export const COLD_CACHE_MESSAGE =
   "Hardcover's list for this series isn't loaded, so nothing was changed. Choose Load Hardcover comparison in the Hardcover section, then try again.";
 const STALE_PAGE_MESSAGE = "That part of the page is out of date. Reload and try again.";
 
-/** Sets the user's status on a work in the series; finishing it records a reading. */
-export function setSeriesWorkStatus(db: Db, seriesId: number, workId: number, status: LibraryStatus): void {
+/** Sets the user's status on a work in the series; finishing it records a reading. Returns what setStatus does. */
+export function setSeriesWorkStatus(db: Db, seriesId: number, workId: number, status: LibraryStatus): StatusWas[] {
   if (!inSeries(db, seriesId, workId)) throw new CompareError("That book is not in this series.", false);
-  setStatus(db, workId, status);
+  return setStatus(db, workId, status);
 }
 
 /** A group of the cached comparison; an unmatched series, a cold cache or a stale key is a user-facing error. */
@@ -210,17 +211,19 @@ async function cachedGroup(db: Db, source: SeriesSource, seriesId: number, key: 
   return { s, group };
 }
 
-/** Marks read every unfinished work from the group's first row through bookId, undated: this catches up on the past. Returns how many changed. */
+/** Marks read every unfinished work from the group's first row through bookId, undated: this catches up on the past. Returns them, and the stories elsewhere that collections among them finished. */
 export async function markReadUpToHere(
   db: Db, source: SeriesSource, seriesId: number, key: string, bookId: string,
-): Promise<number> {
+): Promise<{ marked: number[]; stories: StatusWas[] }> {
   const { group } = await cachedGroup(db, source, seriesId, key);
   const works = markReadUpTo(group, bookId);
   if (!works) throw new CompareError(STALE_PAGE_MESSAGE, true);
-  db.transaction(() => {
-    for (const w of works) upsertLibraryEntry(db, w.workId, { status: "read", statusOverridden: true });
+  const marked = works.map((w) => w.workId);
+  const stories = db.transaction(() => {
+    for (const id of marked) upsertLibraryEntry(db, id, { status: "read", statusOverridden: true });
+    return finishWorks(db, marked);
   });
-  return works.length;
+  return { marked, stories };
 }
 
 /** Adds every missing member of the group with the given status; returns how many were added. */
@@ -328,11 +331,12 @@ export async function rejectWorkPairing(db: Db, source: SeriesSource, seriesId: 
  * Stores which of the series' visible members the collection work contains, replacing this series'
  * earlier ticks (ticks for books outside the list stay). Newly ticked members' pending releases on a
  * followed series become added. `alongside` runs in the same transaction, so a failure there saves nothing.
+ * Newly ticked library books of a collection already Read become Read; returns what those were.
  */
 export async function saveCollectionContents(
   db: Db, source: SeriesSource, seriesId: number, workId: number, bookIds: readonly string[],
   alongside?: () => void,
-): Promise<void> {
+): Promise<StatusWas[]> {
   const s = matchedSeries(db, seriesId);
   if (!s) throw new CompareError("This series is not matched on Hardcover.", true);
   if (!inSeries(db, s.id, workId)) throw new CompareError("That book is not in this series.", false);
@@ -346,10 +350,12 @@ export async function saveCollectionContents(
   const own = db.select({ value: externalId.value }).from(externalId).where(and(eq(externalId.provider, "hardcover"),
     eq(externalId.entityType, "work"), eq(externalId.entityId, workId))).all().map((r) => r.value);
   if (ticked.some((id) => own.includes(id))) throw new CompareError("A collection cannot contain itself.", false);
-  db.transaction(() => {
+  return db.transaction(() => {
     alongside?.();
-    const before = new Set(db.select({ id: collectionContent.hardcoverBookId }).from(collectionContent)
-      .where(eq(collectionContent.collectionWorkId, workId)).all().map((r) => r.id));
+    const before = new Set(collectionContents(db, [workId])[workId]);
+    // A book added on the collection's own page shows ticked here, so unticking it takes that away too.
+    const unticked = itemBooks(db).filter((i) => i.collectionWorkId === workId && byId.has(i.hardcoverBookId) && !ticked.includes(i.hardcoverBookId));
+    if (unticked.length) db.delete(collectionItem).where(inArray(collectionItem.id, unticked.map((i) => i.itemId))).run();
     if (visible.length) {
       db.delete(collectionContent).where(and(eq(collectionContent.collectionWorkId, workId),
         inArray(collectionContent.hardcoverBookId, visible.map((m) => m.externalId)))).run();
@@ -357,12 +363,14 @@ export async function saveCollectionContents(
     const now = new Date().toISOString();
     for (const id of ticked) db.insert(collectionContent).values({ collectionWorkId: workId, hardcoverBookId: id, createdAt: now }).run();
     if (ticked.length) db.update(work).set({ isCollection: true }).where(eq(work.id, workId)).run();
+    const added = ticked.filter((id) => !before.has(id));
+    const was = finishAdded(db, workId, added.map((id) => workIdOfBook(db, id)).filter((id) => id !== null));
     const f = getSeriesFollow(db, s.id);
-    if (!f) return;
-    const keys = ticked.filter((id) => !before.has(id)).map((id) => memberKey(byId.get(id)!));
-    if (!keys.length) return;
+    if (!f || !added.length) return was;
+    const keys = added.map((id) => memberKey(byId.get(id)!));
     db.update(release).set({ state: "added", updatedAt: new Date().toISOString() })
       .where(and(eq(release.followId, f.id), inArray(release.matchKey, keys), inArray(release.state, ["new", "seen"]))).run();
+    return was;
   });
 }
 
@@ -383,7 +391,13 @@ export async function keepOnlyInCollection(
   if (snap && snap.eventCount > 0 && !confirmHistory) {
     throw new CompareError("Tick the confirmation to delete read history", true);
   }
-  deleteWork(db, workId);
+  // Collections that hold this very book go on holding its story, by the series' list.
+  db.transaction(() => {
+    for (const { id } of db.select({ id: collectionItem.collectionWorkId }).from(collectionItem).where(eq(collectionItem.workId, workId)).all()) {
+      db.insert(collectionContent).values({ collectionWorkId: id, hardcoverBookId: row.member.externalId, createdAt: new Date().toISOString() }).onConflictDoNothing().run();
+    }
+    deleteWork(db, workId);
+  });
 }
 
 export async function showSeriesMember(db: Db, source: SeriesSource, seriesId: number, bookId: string): Promise<void> {

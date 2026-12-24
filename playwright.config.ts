@@ -42,6 +42,7 @@ export default defineConfig({
       FIXTURE_PROVIDERS: "1",
       FIXTURE_VISION: "1",
       SCANS_DIR: "data/e2e-scans",
+      APP_URL: "https://earmark.example.ts.net",
       // Filename must stay exactly "e2e.db" — scripts/reset-e2e-db.ts allowlists
       // on basename() and refuses to delete anything else.
       DATABASE_PATH: "data/e2e.db",

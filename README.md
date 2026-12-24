@@ -64,6 +64,10 @@ Earmark is a single-user app: one password, one library.
 The app serves on `http://localhost:3000`, both ways. `npm run app` also listens on your local network, so a phone on the same Wi-Fi can open the second address it prints. On Wi-Fi you don't trust, use `HOST=localhost npm run app`, which serves only this machine. If port 3000 is already taken (often an old server still running), it stops with an error rather than moving to another port.
 Log in with the password you hashed in step 2.
 
+**On macOS**, `scripts/install-app-agent.sh` builds the app and serves it from login on, restarting it if it
+stops (`--uninstall` removes it). Use it instead of `npm run app`, not beside it. After updating the code or
+changing `.env`, run it again. The log is `data/app.log`.
+
 To work on the code, use `npm run dev` instead (`npm run dev:local` for this machine only). It picks up edits as you make them, but it reloads the page whenever a browser loses its connection to it. A phone can lose it by opening the camera, which discards the photo you were about to scan.
 
 ### Try it with demo data
@@ -81,13 +85,14 @@ The seed script replaces a file named `demo.db`.
 Everything is set through environment variables; `.env.example` lists them all. Under Docker,
 `docker-compose.yml` passes the ones below through from `.env`, except `DATABASE_PATH`,
 `SCANS_DIR` and the backup settings, which the image fixes to the `appdata` volume, and the
-notification settings, which the image can't use yet.
+notification settings and `APP_URL`, which the image can't use yet.
 
 | Variable | Required | Meaning |
 |---|---|---|
 | `APP_PASSWORD_HASH` | yes | bcrypt hash of the login password (`scripts/hash-password.ts`). |
 | `SESSION_SECRET` | in prod mode | Signs the login cookie. Any long random string. |
 | `DATABASE_PATH` | no | SQLite file. Defaults to `data/app.db`. |
+| `APP_URL` | no | The `https://` address you reach the app at through a proxy. See [Reaching it from your phone anywhere](#reaching-it-from-your-phone-anywhere). |
 | `GOOGLE_BOOKS_API_KEY` | no | Raises the Google Books quota for book lookups. |
 | `HARDCOVER_API_TOKEN` | no | Series lists from Hardcover. See below. |
 | `ANTHROPIC_API_KEY` | no | Enables shelf scanning. See below. |
@@ -176,6 +181,33 @@ npm run fill-details
 ```
 
 Books waiting on Releases and on a creator's backlist get a plot too, looked up when you open the page.
+
+## Reaching it from your phone anywhere
+
+[Tailscale](https://tailscale.com) joins your own devices into a private network, so your phone can open the app
+away from home without putting it on the public internet. The computer has to be on, awake and online.
+
+1. Install Tailscale on the computer and sign in. On a Mac, take the
+   [Standalone version](https://pkgs.tailscale.com/stable/#macos) and install its command-line tool from
+   Settings → CLI integration.
+2. In Tailscale's admin console, give the computer a plain name such as `earmark` **before** the next step:
+   turning on HTTPS publishes the name in a public log, though not access to it.
+3. On the console's DNS page, turn on MagicDNS and HTTPS certificates. On its Machines page, disable key expiry
+   for the computer, or it drops off the network after 180 days.
+4. Run `tailscale serve --bg 3000`. It prints the app's private address and keeps serving it after a restart.
+5. Put that address in `.env`, then rebuild (`npm run app` or `scripts/install-app-agent.sh`). Without it, pages
+   open but logging in and saving are refused:
+
+   ```bash
+   APP_URL=https://earmark.your-network.ts.net
+   ```
+
+6. Install Tailscale on the phone, sign in with the same account, and open the address.
+
+On a Mac, also turn on System Settings → Battery → Options → "Prevent automatic sleeping on power adapter when the
+display is off", and leave it plugged in with the lid open.
+
+Don't use `tailscale funnel`: it puts the app on the public internet, where only its password protects it.
 
 ## Backups
 

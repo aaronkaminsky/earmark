@@ -5,7 +5,7 @@ import {
   collectionContent, consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
   series, seriesWork, work, workCoverImage, workCreator,
 } from "../db/schema";
-import { mergeDetails } from "./book-details.server";
+import { isRefused, mergeDetails } from "./book-details.server";
 import { mergeCovers } from "./covers.server";
 import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
@@ -100,9 +100,11 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
   const existing = findExistingWork(db, c);
   if (existing) {
     if (c.provider === LIBRARY) return { workId: existing, created: false };
-    db.insert(externalId)
-      .values({ entityType: "work", entityId: existing, provider: c.provider, value: c.externalId })
-      .onConflictDoNothing().run();
+    if (c.provider !== "hardcover" || !isRefused(db, existing, c.externalId)) {
+      db.insert(externalId)
+        .values({ entityType: "work", entityId: existing, provider: c.provider, value: c.externalId })
+        .onConflictDoNothing().run();
+    }
     return { workId: existing, created: false };
   }
 

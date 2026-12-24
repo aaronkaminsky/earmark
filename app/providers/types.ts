@@ -67,14 +67,21 @@ export interface SeriesSource {
    *  that a source which only lists members still satisfies the interface. */
   listGrouping?(seriesId: string, opts?: ListOpts): Promise<SeriesGrouping | null | undefined>;
   findSeries(ref: { id: number } | { slug: string }): Promise<SeriesMatch | null>;
+  /** Books by words, best first. Optional. */
+  findBooks?(query: string): Promise<BookHit[]>;
+  /** One book by the source's own id or slug; null when there is none (or, with cacheOnly, it isn't cached). Optional. */
+  bookByRef?(ref: { id: string } | { slug: string }, opts?: CacheOpts): Promise<BookHit | null>;
   /** Release dates for books by the source's own ids; ids it does not know are absent. Optional, like listGrouping. */
   booksById?(ids: string[], opts?: CacheOpts): Promise<Map<string, BookRelease>>;
 }
 
+/** One book of the source's, as a person choosing between several needs it. */
+export interface BookHit { bookId: string; title: string; authors: string[]; year: number | null; slug: string | null; coverUrl: string | null }
+
 /** What a series source says about a book, as it says it: the text is not cleaned yet. */
 export interface SourceDetails {
   bookId: string; description: string | null; headline: string | null; pages: number | null;
-  tags: string[]; rating: number | null; ratingsCount: number;
+  tags: string[]; rating: number | null; ratingsCount: number; coverUrl?: string | null;
 }
 
 export type BookRelease = { releaseDate: string | null; releaseYear: number | null };

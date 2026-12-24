@@ -123,7 +123,7 @@ test("Edit stays on from book to book until Done, and E switches it except while
   await page.keyboard.press("e");
   await expect(field(page, "Title")).toHaveValue("Dune Messiah");
   await field(page, "Title").focus();
-  await page.keyboard.press("End");
+  await field(page, "Title").evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(t.value.length, t.value.length));
   await page.keyboard.press("e");
   await expect(field(page, "Title")).toHaveValue("Dune Messiahe");
   await page.keyboard.press("Escape");

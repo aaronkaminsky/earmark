@@ -87,7 +87,7 @@ test("seriesByIsbn sends nothing for no ISBNs and splits a long list", async () 
 }, 15_000);
 
 const details = (over: object = {}) => ({ id: 5, description: "D", headline: "H", pages: 300, rating: 4.13, ratings_count: 20, cached_tags: {}, ...over });
-const blank = { description: null, headline: null, pages: null, tags: [], rating: null, ratingsCount: 0 };
+const blank = { description: null, headline: null, pages: null, tags: [], rating: null, ratingsCount: 0, coverUrl: null };
 
 test("detailsById reads a book's details, with tags from genres then moods and never content warnings", async () => {
   const fetchMock = vi.fn().mockResolvedValue(ok({ books: [
@@ -98,7 +98,7 @@ test("detailsById reads a book's details, with tags from genres then moods and n
   ] }));
   vi.stubGlobal("fetch", fetchMock);
   const out = await hardcoverSeriesSource(createTestDb()).detailsById!(["5", "6", "7", "8", "not-a-number"]);
-  expect(out.get("5")).toEqual({ bookId: "5", description: "D", headline: "H", pages: 300, tags: ["Fantasy", "War", "dark"], rating: 4.13, ratingsCount: 20 });
+  expect(out.get("5")).toEqual({ bookId: "5", description: "D", headline: "H", pages: 300, tags: ["Fantasy", "War", "dark"], rating: 4.13, ratingsCount: 20, coverUrl: null });
   expect(out.get("6")).toEqual({ bookId: "6", ...blank });
   expect(out.get("7")).toEqual({ bookId: "7", ...blank });
   expect(out.get("8")!.tags).toEqual([]);
@@ -220,6 +220,39 @@ test("seed the cache for the later cooldown test", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ series: [{ id: 42, name: "Cached", slug: "cached-slug" }] })));
   expect(await hardcoverSeriesSource(sharedDb).findSeries({ slug: "cached-slug" }))
     .toEqual({ externalId: "42", name: "Cached", slug: "cached-slug" });
+}, 15_000);
+
+test("findBooks searches, then reads the books found and keeps the search's order", async () => {
+  const gqlBook = (id: number, over = {}) => ({ id, title: `T${id}`, slug: `t-${id}`, release_year: 2001, canonical_id: null, image: { url: "https://x/c.jpg" },
+    contributions: [{ contribution: null, author: { name: "A" } }, { contribution: "Translator", author: { name: "B" } }], ...over });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(ok({ search: { ids: ["7", 5, "9"] } }))
+    .mockResolvedValueOnce(ok({ books: [gqlBook(5, { image: null, release_year: null }), gqlBook(7)] }))
+    .mockResolvedValueOnce(ok({ search: { ids: [] } }));
+  vi.stubGlobal("fetch", fetchMock);
+  const src = hardcoverSeriesSource(createTestDb());
+  expect(await src.findBooks!("t a")).toEqual([
+    { bookId: "7", title: "T7", authors: ["A"], year: 2001, slug: "t-7", coverUrl: "https://x/c.jpg" },
+    { bookId: "5", title: "T5", authors: ["A"], year: null, slug: "t-5", coverUrl: null },
+  ]);
+  expect([body(fetchMock.mock.calls[0]).variables, body(fetchMock.mock.calls[1]).variables]).toEqual([{ q: "t a" }, { ids: [5, 7, 9] }]);
+  expect(await src.findBooks!("nothing")).toEqual([]);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+}, 15_000);
+
+test("bookByRef reads one book by id or slug, and follows a duplicate to the book it stands for", async () => {
+  const b = { id: 5, title: "T", slug: "t", release_year: 2001, canonical_id: null, image: null, contributions: null };
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(ok({ books: [{ ...b, id: 4, canonical_id: 5 }] }))
+    .mockResolvedValueOnce(ok({ books: [b] }))
+    .mockResolvedValueOnce(ok({ books: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  const src = hardcoverSeriesSource(createTestDb());
+  expect(await src.bookByRef!({ id: "5" }, { cacheOnly: true })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(await src.bookByRef!({ slug: "old-t" })).toMatchObject({ bookId: "5", slug: "t", authors: [] });
+  expect(await src.bookByRef!({ id: "5" }, { cacheOnly: true })).toMatchObject({ bookId: "5" });
+  expect(await src.bookByRef!({ id: "99" })).toBeNull();
 }, 15_000);
 
 test("a 401 sets the auth-rejected flag and a success clears it", async () => {

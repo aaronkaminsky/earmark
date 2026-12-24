@@ -407,3 +407,52 @@ test("a book held by a collection says which one, with its status", async () => 
   expect((await render(story)).replaceAll("<!-- -->", "")).toMatch(new RegExp(`Collected in <span><a[^>]*href="/works/${box}"[^>]*>Big Box</a> · Read`));
   expect(await render(box)).not.toContain("Collected in");
 });
+
+test("a book's tagline, tags, pages, ISBNs and Hardcover match are fields in Edit, and plain while reading", async () => {
+  process.env.FIXTURE_PROVIDERS = "1";
+  try {
+    const { getDb } = await import("../app/db/client.server");
+    const { edition, externalId, work } = await import("../app/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = getDb();
+    const id = await makeWork();
+    db.update(work).set({ headline: "A line", subjects: '["Dresden, Harry"]', pageCount: 212, averageRating: 4.2, ratingsCount: 40, detailsCheckedAt: "x" }).where(eq(work.id, id)).run();
+    db.insert(edition).values({ workId: id, isbn13: "9780441013593", format: "ebook" }).run();
+    db.insert(externalId).values({ entityType: "work", entityId: id, provider: "hardcover", value: "HC-PL-2" }).run();
+
+    const read = await render(id);
+    for (const label of ["Tagline", "Add a tag", "Pages", "ISBN 9780441013593"]) expect(fieldTag(read, label), label).toBe("");
+    expect(read).not.toContain("Matched to");
+    expect(read).toMatch(new RegExp(`href="/works/${id}/hardcover"[^>]*>4.2 of 5<`));
+
+    const edit = await render(id, EDIT);
+    expect(fieldTag(edit, "Pages")).toContain('value="212"');
+    expect(fieldTag(edit, "ISBN 9780441013593")).toContain('value="9780441013593"');
+    expect(edit).toMatch(/aria-label="Tagline"[^>]*>A line</);
+    expect(edit).toContain('aria-label="Remove tag Dresden, Harry"');
+    expect(edit).toMatch(/aria-label="Format of 9780441013593"[\s\S]*?<option value="ebook" selected/);
+    expect(edit).toContain("Plot Keeper: Annotated");
+    expect(edit).toContain(`hcQ=Render+Book+${n}+A#field-hardcover`);
+    expect(edit).not.toContain("Match on Hardcover");
+
+    const finding = await render(id, "?edit=1&hcQ=plot+keeper");
+    expect(finding).toContain('aria-label="Match to Plot Keeper, 2019"');
+    expect(finding).toContain("This book&#x27;s match");
+    expect(await render(id, "?hcQ=plot+keeper")).not.toContain("Match on Hardcover");
+  } finally {
+    delete process.env.FIXTURE_PROVIDERS;
+  }
+});
+
+test("without a Hardcover token, Edit says matching isn't available and offers nothing", async () => {
+  const id = await makeWork();
+  const html = await render(id, "?edit=1&hcQ=x");
+  expect(html).toContain("Matching needs a Hardcover token.");
+  expect(html).not.toContain("Find a match");
+  expect(html).not.toContain("Match on Hardcover");
+});
+
+test("films have no pages, ISBN or Hardcover fields", async () => {
+  const html = await render(await makeWork({ mediaType: "movie" }), EDIT);
+  expect([fieldTag(html, "Pages"), fieldTag(html, "Add an ISBN"), html.includes("Not matched")]).toEqual(["", "", false]);
+});

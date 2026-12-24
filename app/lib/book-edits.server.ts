@@ -1,8 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { creator, follow, series, seriesWork, work, workCreator } from "../db/schema";
-import { MEDIA_TYPES, type EditResult, type Fields, type MediaType } from "./book-edits";
+import { EDITION_INTENTS, saveEdition } from "./book-editions.server";
+import { MEDIA_TYPES, Refused, type EditResult, type Fields, type MediaType } from "./book-edits";
 import { addCreatorToWork, deleteCreator, removeCreatorFromWork, setWorkCreatorRole } from "./creators.server";
+import { MATCH_INTENTS, saveMatch } from "./hardcover-match.server";
 import { calendarDate } from "./read-date";
 import { formatReleaseDate, parseReleaseDate } from "./release-date";
 import { isWorkCreatorRole } from "./roles";
@@ -11,9 +13,6 @@ import { addWorkToSeries, createSeries, deleteSeries, removeWorkFromSeries, setS
 import { unpublishedOnSave } from "./unpublished.server";
 
 type Work = typeof work.$inferSelect;
-
-/** Something the user can put right, shown beside the field. */
-class Refused extends Error {}
 
 /** Published as the Edit view shows it, and as `set_published` reads it back. */
 export const publishedText = (w: Pick<Work, "releaseDate" | "firstPublicationYear">): string =>
@@ -57,6 +56,54 @@ function savePlot(db: Db, w: Work, form: FormData): Fields {
       : { description: null, descriptionSource: null, detailsCheckedAt: null }).where(eq(work.id, w.id)).run();
   }
   return { intent: "set_plot", plot: w.description ?? "", ...(w.descriptionSource ? { source: w.descriptionSource } : {}) };
+}
+
+/** What to save for a looked-up field: changed, it is the user's; emptied, it goes back to the lookups, which are asked again. */
+function saveTagline(db: Db, w: Work, form: FormData): Fields {
+  const headline = String(form.get("tagline") ?? "").trim().replace(/\s+/g, " ") || null;
+  if (headline !== w.headline) {
+    db.update(work).set({ headline, headlineOwn: ownOnSave(form, !!headline), ...(headline ? {} : { detailsCheckedAt: null }) }).where(eq(work.id, w.id)).run();
+  }
+  return { intent: "set_tagline", tagline: w.headline ?? "", own: w.headlineOwn ? "1" : "0" };
+}
+
+function savePages(db: Db, w: Work, form: FormData): Fields {
+  const typed = String(form.get("pages") ?? "").trim();
+  if (typed && !/^[1-9]\d{0,4}$/.test(typed)) throw new Refused("Enter a whole number of pages.");
+  const pageCount = typed ? Number(typed) : null;
+  if (pageCount !== w.pageCount) {
+    db.update(work).set({ pageCount, pageCountOwn: ownOnSave(form, pageCount !== null), ...(pageCount ? {} : { detailsCheckedAt: null }) }).where(eq(work.id, w.id)).run();
+  }
+  return { intent: "set_pages", pages: text(w.pageCount), own: w.pageCountOwn ? "1" : "0" };
+}
+
+/** Undo posts whose the value was; anything else the user saves is theirs. */
+const ownOnSave = (form: FormData, filled: boolean) => filled && form.get("own") !== "0";
+
+function saveTags(db: Db, w: Work, form: FormData): EditResult {
+  const before = JSON.parse(w.subjects) as string[];
+  const undo: Fields = { intent: "set_tags", tags: w.subjects, own: w.subjectsOwn ? "1" : "0" };
+  let tags: string[];
+  let saved: string;
+  if (form.get("intent") === "set_tags") {
+    const posted: unknown = JSON.parse(String(form.get("tags")));
+    if (!Array.isArray(posted) || !posted.every((t) => typeof t === "string")) throw new Refused("Those aren't tags.");
+    [tags, saved] = [posted, "Tags saved"];
+  } else if (form.get("intent") === "remove_tag") {
+    const tag = String(form.get("tag"));
+    if (!before.includes(tag)) throw new Refused("That tag is no longer here. Reload the page.");
+    [tags, saved] = [before.filter((t) => t !== tag), `${tag} removed`];
+  } else {
+    const typed = String(form.get("tag") ?? "").split(",").map((t) => t.trim().replace(/\s+/g, " ")).filter(Boolean);
+    if (!typed.length) throw new Refused("Enter a tag.");
+    tags = [...before];
+    for (const t of typed) if (!tags.some((has) => has.toLowerCase() === t.toLowerCase())) tags.push(t);
+    if (tags.length === before.length) throw new Refused("That tag is already here.");
+    saved = `${tags.slice(before.length).join(", ")} added`;
+  }
+  db.update(work).set({ subjects: JSON.stringify(tags), subjectsOwn: ownOnSave(form, tags.length > 0), ...(tags.length ? {} : { detailsCheckedAt: null }) })
+    .where(eq(work.id, w.id)).run();
+  return { ok: true, saved, undo };
 }
 
 function creditOf(db: Db, w: Work, form: FormData, roleField: string) {
@@ -188,7 +235,10 @@ function leaveSeries(db: Db, w: Work, form: FormData): EditResult {
 
 function save(db: Db, w: Work, form: FormData): EditResult {
   const set = (v: Partial<typeof work.$inferInsert>) => db.update(work).set(v).where(eq(work.id, w.id)).run();
-  switch (String(form.get("intent"))) {
+  const intent = String(form.get("intent"));
+  if (EDITION_INTENTS.has(intent)) return saveEdition(db, w.id, form);
+  if (MATCH_INTENTS.has(intent)) return saveMatch(db, w, form);
+  switch (intent) {
     case "set_title": {
       const title = String(form.get("title") ?? "").trim().replace(/\s+/g, " ");
       if (!title) throw new Refused("A book needs a title.");
@@ -203,6 +253,9 @@ function save(db: Db, w: Work, form: FormData): EditResult {
     }
     case "set_published": return { ok: true, saved: "Published saved", undo: savePublished(db, w, form) };
     case "set_plot": return { ok: true, saved: "Plot saved", undo: savePlot(db, w, form) };
+    case "set_tagline": return { ok: true, saved: "Tagline saved", undo: saveTagline(db, w, form) };
+    case "set_pages": return { ok: true, saved: "Pages saved", undo: savePages(db, w, form) };
+    case "add_tag": case "remove_tag": case "set_tags": return saveTags(db, w, form);
     case "set_collection": {
       const answer = String(form.get("collection") ?? "");
       set({ isCollection: answer === "" ? null : answer === "1" });
@@ -227,7 +280,7 @@ export function editBook(db: Db, workId: number, form: FormData): EditResult {
       return save(db, w, form);
     });
   } catch (e) {
-    if (e instanceof Refused) return { error: e.message };
+    if (e instanceof Refused) return { error: e.message, ...(e.book ? { book: e.book } : {}) };
     throw e;
   }
 }

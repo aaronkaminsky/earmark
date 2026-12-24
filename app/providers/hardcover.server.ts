@@ -3,7 +3,7 @@ import { hardcoverApiToken } from "../lib/config.server";
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
 import { cachedPostJson, isCoolingDown, ProviderAuthError } from "./http.server";
-import type { BookRelease, CacheOpts, IsbnBook, IsbnMembership, ListOpts, SeriesMatch, SeriesSource, SourceDetails } from "./types";
+import type { BookHit, BookRelease, CacheOpts, IsbnBook, IsbnMembership, ListOpts, SeriesMatch, SeriesSource, SourceDetails } from "./types";
 
 const ENDPOINT = "https://api.hardcover.app/v1/graphql";
 const PROVIDER = "hardcover";
@@ -25,10 +25,14 @@ const BOOK_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w, limit
 const SERIES_BY_ISBNS = `query ($w: editions_bool_exp!) { editions(where: $w) {
   isbn_13 isbn_10 book { id book_series { position series { id name slug } } } } }`;
 const PER_REQUEST = 50;
-const DETAIL_FIELDS = "id description headline pages rating ratings_count cached_tags";
+const DETAIL_FIELDS = "id description headline pages rating ratings_count cached_tags image { url }";
 const DETAILS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { ${DETAIL_FIELDS} } }`;
 const DETAILS_BY_ISBN = `query ($w: editions_bool_exp!) { editions(where: $w) { isbn_13 isbn_10 book { ${DETAIL_FIELDS} } } }`;
 const BOOKS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { id release_date release_year } }`;
+const HIT_FIELDS = "id title slug release_year canonical_id image { url } contributions { contribution author { name } }";
+const SEARCH_BOOKS = `query ($q: String!) { search(query: $q, query_type: "Book", per_page: 8, page: 1) { ids } }`;
+const HITS_BY_ID = `query ($ids: [Int!]) { books(where: {id: {_in: $ids}}) { ${HIT_FIELDS} } }`;
+const HIT_BY_SLUG = `query ($slug: String!) { books(where: {slug: {_eq: $slug}}, limit: 1) { ${HIT_FIELDS} } }`;
 const SERIES_MEMBERS = `query ($id: Int!) { series_by_pk(id: $id) { id book_series {
   position book { id title release_year release_date compilation users_count image { url }
     contributions { contribution author { name } }
@@ -74,7 +78,7 @@ async function gql<T>(db: Db, query: string, variables: Record<string, unknown>,
 
 type GqlDetails = {
   id: number; description: string | null; headline: string | null; pages: number | null;
-  rating: number | null; ratings_count: number | null; cached_tags: unknown;
+  rating: number | null; ratings_count: number | null; cached_tags: unknown; image?: { url: string | null } | null;
 };
 
 /** Genres, then moods. The format is undocumented, so anything unexpected is no tag. Content warnings give plots away. */
@@ -87,17 +91,31 @@ function tagsOf(cached: unknown): string[] {
 const toDetails = (b: GqlDetails): SourceDetails => ({
   bookId: String(b.id), description: b.description || null, headline: b.headline || null, pages: b.pages || null,
   tags: tagsOf(b.cached_tags), rating: b.rating ? Number(b.rating) : null, ratingsCount: b.ratings_count ?? 0,
+  coverUrl: b.image?.url ?? null,
 });
 
 const batches = <T>(all: T[]) => Array.from({ length: Math.ceil(all.length / PER_REQUEST) }, (_, i) => all.slice(i * PER_REQUEST, (i + 1) * PER_REQUEST));
 const isbnFilter = (batch: string[]) => ({ _or: [
   { isbn_13: { _in: batch.filter((x) => x.length === 13) } }, { isbn_10: { _in: batch.filter((x) => x.length === 10) } }] });
 
+type GqlContributions = { contribution: string | null; author: { name: string } | null }[] | null;
+/** contributions also lists translators and illustrators; only authors identify the book. */
+const authorsOf = (all: GqlContributions) => (all ?? []).filter((c) => c.contribution == null || c.contribution === "Author")
+  .map((c) => c.author?.name).filter((n): n is string => !!n);
+
+type GqlHit = {
+  id: number; title: string; slug: string | null; release_year: number | null; canonical_id: number | null;
+  image: { url: string | null } | null; contributions: GqlContributions;
+};
+const toHit = (b: GqlHit): BookHit => ({
+  bookId: String(b.id), title: b.title, authors: authorsOf(b.contributions), year: b.release_year, slug: b.slug, coverUrl: b.image?.url ?? null,
+});
+
 type GqlSeriesBook = {
   id: number; title: string; release_year: number | null; release_date: string | null;
   compilation: boolean | null; users_count: number | null;
   image?: { url: string | null } | null;
-  contributions: { contribution: string | null; author: { name: string } | null }[] | null;
+  contributions: GqlContributions;
   book_series: { position: number | null; series: { id: number; name: string } | null }[] | null;
 };
 type GqlSeriesMembers = { book_series: { position: number | null; book: GqlSeriesBook | null }[] | null };
@@ -112,10 +130,7 @@ export function parseSeriesEntries(seriesId: string, data: { series_by_pk: unkno
       id: bs.book.id, title: bs.book.title, releaseYear: bs.book.release_year, releaseDate: bs.book.release_date,
       compilation: !!bs.book.compilation, usersCount: bs.book.users_count ?? 0,
       coverUrl: bs.book.image?.url ?? null,
-      // contributions also lists translators and illustrators; only authors identify the book.
-      authors: (bs.book.contributions ?? [])
-        .filter((c) => c.contribution == null || c.contribution === "Author")
-        .map((c) => c.author?.name).filter((n): n is string => !!n),
+      authors: authorsOf(bs.book.contributions),
       memberships: (bs.book.book_series ?? []).flatMap((m) => !m.series || String(m.series.id) === seriesId ? [] : [{
         seriesId: String(m.series.id), name: m.series.name, position: m.position,
       }]),
@@ -133,8 +148,31 @@ export function hardcoverSeriesSource(db: Db): SeriesSource {
     return entries === null ? null : groupSeries(seriesId, entries, opts.mode ?? "volumes", opts.shown);
   }
 
+  /** Kept as long as an ISBN's book: which book a match is hardly changes. */
+  async function hitById(id: number, opts: CacheOpts = {}): Promise<GqlHit | null> {
+    const data = await request<{ books: GqlHit[] }>(db, HITS_BY_ID, { ids: [id] }, 30 * DAY_S, !!opts.cacheOnly);
+    return data?.books[0] ?? null;
+  }
+
   return {
     name: PROVIDER,
+
+    async findBooks(query) {
+      const found = await gql<{ search: { ids: (number | string)[] | null } | null }>(db, SEARCH_BOOKS, { q: query }, DAY_S);
+      const ids = (found.search?.ids ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+      if (!ids.length) return [];
+      const { books } = await gql<{ books: GqlHit[] }>(db, HITS_BY_ID, { ids: [...ids].sort((a, b) => a - b) }, DAY_S);
+      return ids.flatMap((id) => books.find((b) => b.id === id) ?? []).map(toHit);
+    },
+
+    async bookByRef(ref, opts = {}) {
+      let book: GqlHit | null;
+      if ("id" in ref) book = Number.isInteger(Number(ref.id)) ? await hitById(Number(ref.id), opts) : null;
+      else book = (await request<{ books: GqlHit[] }>(db, HIT_BY_SLUG, { slug: ref.slug }, DAY_S, !!opts.cacheOnly))?.books[0] ?? null;
+      // A duplicate stands for another book, which is the one to match.
+      if (book?.canonical_id && book.canonical_id !== book.id) book = await hitById(book.canonical_id, opts);
+      return book && toHit(book);
+    },
 
     async booksByIsbn(isbns, opts: CacheOpts = {}) {
       const out = new Map<string, IsbnBook>();

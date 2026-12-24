@@ -1,4 +1,4 @@
-import { and, eq, ne, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { pairingRejection, work } from "../db/schema";
 import type { MetadataProvider, SeriesSource, SourceDetails } from "../providers/types";
@@ -18,19 +18,26 @@ export type FillResult = {
   samples: { title: string; plot: string; source: "hardcover" | "openlibrary" }[];
 };
 
+const linkedTo = (provider: string) =>
+  `(SELECT x.value FROM external_id x WHERE x.entity_type = 'work' AND x.entity_id = w.id AND x.provider = '${provider}' ORDER BY x.id LIMIT 1)`;
+/** A \`DueBook\` from a \`work\` row aliased \`w\`. A book with several ISBNs or Hardcover links is looked up by the first. */
+const LOOKUP = `w.id, w.title,
+  (SELECT COALESCE(e.isbn_13, e.isbn_10) FROM edition e
+   WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL ORDER BY e.id LIMIT 1) isbn,
+  ${linkedTo("hardcover")} hardcoverId, ${linkedTo("openlibrary")} openLibraryId`;
+
+/** What a book would be looked up by. */
+export const lookupKeys = (db: Db, workId: number) =>
+  db.$client.prepare(`SELECT ${LOOKUP} FROM work w WHERE w.id = ?`).get(workId) as DueBook | undefined;
+
 /**
  * Books to look up: those never looked up, then those still without a plot 30 days after the last look (`retryAll`
  * ignores the wait). A book with no ISBN and no id at a source can't be looked up and is never due.
  */
 export function dueForDetails(db: Db, o: { now: Date; retryAll?: boolean; limit?: number }): DueBook[] {
-  const linked = (provider: string) =>
-    `(SELECT x.value FROM external_id x WHERE x.entity_type = 'work' AND x.entity_id = w.id AND x.provider = '${provider}' ORDER BY x.id LIMIT 1)`;
   return db.$client.prepare(
     `SELECT * FROM (
-       SELECT w.id, w.title, w.details_checked_at checkedAt,
-         (SELECT COALESCE(e.isbn_13, e.isbn_10) FROM edition e
-          WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL ORDER BY e.id LIMIT 1) isbn,
-         ${linked("hardcover")} hardcoverId, ${linked("openlibrary")} openLibraryId
+       SELECT ${LOOKUP}, w.details_checked_at checkedAt
        FROM work w
        WHERE w.media_type = 'book'
          AND (w.details_checked_at IS NULL OR (w.description IS NULL AND w.details_checked_at < ?)))
@@ -45,6 +52,10 @@ export function dueForDetails(db: Db, o: { now: Date; retryAll?: boolean; limit?
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** The user said this Hardcover book is not this work. */
+export const isRefused = (db: Db, workId: number, bookId: string): boolean => !!db.select().from(pairingRejection)
+  .where(and(eq(pairingRejection.workId, workId), eq(pairingRejection.hardcoverBookId, bookId))).get();
+
 async function askHardcover(db: Db, source: SeriesSource | null, books: DueBook[]): Promise<Map<number, SourceDetails>> {
   const out = new Map<number, SourceDetails>();
   if (!source?.detailsById || !source.detailsByIsbn) return out;
@@ -54,17 +65,37 @@ async function askHardcover(db: Db, source: SeriesSource | null, books: DueBook[
   for (const b of books) {
     const hit = b.hardcoverId ? byId.get(b.hardcoverId) : b.isbn ? byIsbn.get(b.isbn) : undefined;
     if (!hit) continue;
-    const rejected = db.select().from(pairingRejection)
-      .where(and(eq(pairingRejection.workId, b.id), eq(pairingRejection.hardcoverBookId, hit.bookId))).get();
-    if (!rejected) out.set(b.id, hit);
+    if (!isRefused(db, b.id, hit.bookId)) out.set(b.id, hit);
   }
   return out;
+}
+
+type Found = Partial<Pick<typeof work.$inferInsert, "description" | "descriptionSource" | "headline" | "pageCount" | "subjects"
+  | "averageRating" | "ratingsCount" | "hardcoverCoverUrl" | "detailsCheckedAt">>;
+
+/** Saves what a lookup gave. The user's own are checked in the write itself: they may have been saved while it ran. */
+export function writeDetails(db: Db, workId: number, found: Found): void {
+  const { description, descriptionSource, headline, pageCount, subjects, ...facts } = found;
+  const unlessOwn = (own: typeof work.headlineOwn | typeof work.pageCountOwn | typeof work.subjectsOwn, column: typeof work.headline | typeof work.pageCount | typeof work.subjects, value: string | number | null) =>
+    sql`CASE WHEN ${own} THEN ${column} ELSE ${value} END`;
+  const set = {
+    ...facts,
+    ...(headline !== undefined ? { headline: unlessOwn(work.headlineOwn, work.headline, headline) } : {}),
+    ...(pageCount !== undefined ? { pageCount: unlessOwn(work.pageCountOwn, work.pageCount, pageCount) } : {}),
+    ...(subjects !== undefined ? { subjects: unlessOwn(work.subjectsOwn, work.subjects, subjects) } : {}),
+  };
+  if (Object.keys(set).length) db.update(work).set(set).where(eq(work.id, workId)).run();
+  if (description !== undefined) {
+    db.update(work).set({ description, descriptionSource })
+      .where(and(eq(work.id, workId), or(isNull(work.descriptionSource), ne(work.descriptionSource, "user")))).run();
+  }
 }
 
 /**
  * Looks the books up, Hardcover first and Open Library for a plot or tags it lacks, and saves what they give. Only
  * finds are written, so an empty answer never clears a field. A book counts as looked up once every source it needed
- * has answered; when one is down, the rest of the run stops and those books stay due.
+ * has answered; when one is down, the rest of the run stops and those books stay due. So does a book whose ISBN or
+ * match the user changed in the meantime: what was found may belong to another book.
  */
 export async function fillDetails(
   db: Db, sources: DetailSources, books: DueBook[], o: { now: Date; dryRun?: boolean },
@@ -99,6 +130,8 @@ export async function fillDetails(
           }
         }
       }
+      const now = lookupKeys(db, b.id);
+      if (now?.isbn !== b.isbn || now?.hardcoverId !== b.hardcoverId || (hc && isRefused(db, b.id, hc.bookId))) continue;
       const headline = hc?.headline?.replace(/\s+/g, " ").trim() || null;
       if (answered) result.looked++;
       if (plot) {
@@ -110,18 +143,16 @@ export async function fillDetails(
       if (hc?.rating) result.ratings++;
       if (o.dryRun) continue;
       db.transaction(() => {
-        const facts = {
+        writeDetails(db, b.id, {
           ...(tags.length ? { subjects: JSON.stringify(tags) } : {}),
           ...(headline ? { headline } : {}),
           ...(hc?.pages ? { pageCount: hc.pages } : {}),
           ...(hc?.rating ? { averageRating: hc.rating, ratingsCount: hc.ratingsCount } : {}),
+          ...(plot ? { description: plot, descriptionSource: source } : {}),
           ...(answered ? { detailsCheckedAt: o.now.toISOString() } : {}),
-        };
-        if (Object.keys(facts).length) db.update(work).set(facts).where(eq(work.id, b.id)).run();
-        // Checked in the write itself: the user may have saved their own while the lookup ran.
-        if (plot) {
-          db.update(work).set({ description: plot, descriptionSource: source })
-            .where(and(eq(work.id, b.id), or(isNull(work.descriptionSource), ne(work.descriptionSource, "user")))).run();
+        });
+        if (hc?.coverUrl) {
+          db.update(work).set({ hardcoverCoverUrl: hc.coverUrl }).where(and(eq(work.id, b.id), isNull(work.hardcoverCoverUrl))).run();
         }
       });
     }
@@ -129,17 +160,18 @@ export async function fillDetails(
   return result;
 }
 
-/** On merge, before the dropped work goes: a plot the user wrote wins, then the kept work's; empty fields are filled. */
+/** On merge, before the dropped work goes: a plot, tagline, tags or page count of the user's wins, then the kept work's; empty fields are filled. */
 export function mergeDetails(db: Db, keptId: number, droppedId: number): void {
   const get = (id: number) => db.select().from(work).where(eq(work.id, id)).get()!;
   const [kept, dropped] = [get(keptId), get(droppedId)];
   const useDropped = dropped.description !== null
     && (kept.description === null || (dropped.descriptionSource === "user" && kept.descriptionSource !== "user"));
+  const [ownLine, ownTags, ownPages] = (["headlineOwn", "subjectsOwn", "pageCountOwn"] as const).map((k) => dropped[k] && !kept[k]);
   db.update(work).set({
     ...(useDropped ? { description: dropped.description, descriptionSource: dropped.descriptionSource } : {}),
-    ...(kept.subjects === "[]" ? { subjects: dropped.subjects } : {}),
-    headline: kept.headline ?? dropped.headline,
-    pageCount: kept.pageCount ?? dropped.pageCount,
+    ...(ownTags || kept.subjects === "[]" ? { subjects: dropped.subjects, subjectsOwn: dropped.subjectsOwn } : {}),
+    ...(ownLine || kept.headline === null ? { headline: dropped.headline, headlineOwn: dropped.headlineOwn } : {}),
+    ...(ownPages || kept.pageCount === null ? { pageCount: dropped.pageCount, pageCountOwn: dropped.pageCountOwn } : {}),
     ...(kept.averageRating === null ? { averageRating: dropped.averageRating, ratingsCount: dropped.ratingsCount } : {}),
     detailsCheckedAt: kept.detailsCheckedAt ?? dropped.detailsCheckedAt,
   }).where(eq(work.id, keptId)).run();

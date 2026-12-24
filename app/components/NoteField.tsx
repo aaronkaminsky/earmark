@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useFetcher } from "react-router";
+import type { Fields } from "../lib/book-edits";
 
-export type SaveResult = { ok: true } | { error: string };
+/** `undo` posts back what a save changed beyond the field itself. */
+export type SaveResult = { ok: true; undo?: Fields } | { error: string };
 
 /** "Saved" or the error, once a fetcher's save has come back. */
 export function SaveFeedback({ fetcher }: { fetcher: { state: string; data?: SaveResult } }) {

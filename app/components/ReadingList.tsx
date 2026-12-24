@@ -4,6 +4,7 @@ import type { ReadingRow } from "../lib/dashboard.server";
 import { keepFinished } from "../lib/now";
 import { Button } from "./Button";
 import { CoverThumb } from "./CoverThumb";
+import { Hidden } from "./EditFields";
 import { NoteField, SaveFeedback, type SaveResult } from "./NoteField";
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
@@ -12,6 +13,7 @@ function ReadingItem({ row }: { row: ReadingRow & { finished: boolean } }) {
   const status = useFetcher<SaveResult>();
   const pending = status.formData?.get("status");
   const finished = pending ? pending === "read" : row.finished;
+  const undo = finished && status.data && "ok" in status.data ? status.data.undo : undefined;
   return (
     <li className="flex gap-3 py-3">
       <CoverThumb coverUrl={row.coverUrl} mediaType={row.mediaType} />
@@ -26,7 +28,8 @@ function ReadingItem({ row }: { row: ReadingRow & { finished: boolean } }) {
             ) : null}
           </div>
           <status.Form method="post" action={`/works/${row.workId}`} className="flex items-center gap-2">
-            <input type="hidden" name="intent" value="set_status" />
+            {/* Finishing a collection finished its stories too: Undo then puts them all back. */}
+            <Hidden fields={undo ?? { intent: "set_status" }} />
             {finished ? (
               <>
                 <span className="text-sm text-gray-600 dark:text-gray-300">Marked read</span>

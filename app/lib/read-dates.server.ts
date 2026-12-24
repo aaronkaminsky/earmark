@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { consumptionEvent, libraryEntry } from "../db/schema";
 import { addConsumptionEvent, upsertLibraryEntry } from "./catalog.server";
+import { finishStories, type StatusWas } from "./collection-finish.server";
 import type { LibraryStatus } from "./import.server";
 import { localDay, readDay } from "./read-date";
 
@@ -45,18 +46,40 @@ export function removeReading(db: Db, workId: number, eventId: number): boolean 
 /**
  * The user's own choice of status. Finishing a book already in the library is a reading today, and taking that back
  * the same day removes it. A book with no status yet is being added, which says nothing about when it was read.
+ * Finishing a collection finishes the stories in it. Returns what they and the book were, or nothing if no story changed.
  */
-export function setStatus(db: Db, workId: number, status: LibraryStatus): void {
-  db.transaction(() => {
-    const before = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get()?.status;
+export function setStatus(db: Db, workId: number, status: LibraryStatus): StatusWas[] {
+  return db.transaction(() => {
+    const entry = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
+    const before = entry?.status;
     upsertLibraryEntry(db, workId, { status, statusOverridden: true });
-    if (!before || before === status) return;
-    if (status === "read") addReading(db, workId, localDay());
+    if (before === status) return [];
+    if (before && status === "read") addReading(db, workId, localDay());
     else if (before === "read") {
       const today = readingsOf(db, workId).filter((r) => r.date === localDay());
       const manual = new Set(eventsOf(db, workId).filter((e) => e.source === "manual").map((e) => e.id));
       const last = today.filter((r) => manual.has(r.id)).at(-1) ?? today.at(-1);
       if (last) removeReading(db, workId, last.id);
+    }
+    const stories = status === "read" ? finishStories(db, workId) : [];
+    return stories.length ? [{ workId, status: before ?? null, overridden: !!entry?.statusOverridden }, ...stories] : [];
+  });
+}
+
+/** Puts back statuses that finishing `collectionId` changed. A book given another status since keeps it. */
+export function undoStatuses(db: Db, collectionId: number, was: readonly StatusWas[]): void {
+  db.transaction(() => {
+    for (const { workId, status, overridden } of was) {
+      const mine = eq(libraryEntry.workId, workId);
+      const now = db.select().from(libraryEntry).where(mine).get();
+      if (now?.status !== "read") continue;
+      if (status === null) {
+        if (now.rating === null && !now.notes) db.delete(libraryEntry).where(mine).run();
+        continue;
+      }
+      // Taking back the collection's own Read also takes back today's reading.
+      if (workId === collectionId) setStatus(db, workId, status);
+      upsertLibraryEntry(db, workId, { status, statusOverridden: overridden });
     }
   });
 }

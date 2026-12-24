@@ -28,6 +28,8 @@ import {
   CompareError, addAllMissing, addSeriesMember, applyMemberPosition, dismissSeriesMember, keepMemberPosition, keepOnlyInCollection, linkWorkToMember,
   loadComparison, markReadUpToHere, markWorkUnlistedOk, rejectWorkPairing, saveCollectionContents, setSeriesWorkStatus, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
+import { storyCount, undoFields, type StatusWas } from "../lib/collection-finish.server";
+import { publishNotice, type Notice } from "../lib/save-notice";
 import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
 import { groupLabel, readUpTo, seriesStanding, shownGroups, type GroupedComparison } from "../lib/series-standing";
 import type { TrackMode } from "../lib/series-groups";
@@ -301,6 +303,8 @@ export async function action({ request, params }: Route.ActionArgs) {
     const needWork = () => {
       if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
     };
+    // Statuses of stories elsewhere that this changed too, and the text that says so.
+    let also: { was: StatusWas[]; bookId: number; text: string } | null = null;
     try {
       if (intent === "compare_load") {
         await loadComparison(db, source, seriesId, { cacheOnly: false });
@@ -334,8 +338,9 @@ export async function action({ request, params }: Route.ActionArgs) {
         });
         const storyRemove = form.getAll("storyRemove").map((v) => Number(v));
         if (storyRemove.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad story", { status: 400 });
-        await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String),
+        const was = await saveCollectionContents(db, source, seriesId, workId, form.getAll("bookId").map(String),
           () => saveCollectionStories(db, seriesId, workId, { remove: storyRemove, add }));
+        also = { was, bookId: workId, text: `${storyCount(was.length)} marked Read, as this collection is` };
       } else if (intent === "compare_collection") {
         needWork();
         const on = form.get("on");
@@ -361,9 +366,11 @@ export async function action({ request, params }: Route.ActionArgs) {
         needWork();
         const status = String(form.get("status"));
         if (!isLibraryStatus(status)) throw new Response("bad status", { status: 400 });
-        setSeriesWorkStatus(db, seriesId, workId, status);
+        const was = setSeriesWorkStatus(db, seriesId, workId, status);
+        also = { was, bookId: workId, text: `Marked Read, with ${storyCount(was.length - 1)} in it` };
       } else if (intent === "compare_mark_read") {
-        await markReadUpToHere(db, source, seriesId, String(form.get("group") ?? ""), bookId);
+        const { marked, stories } = await markReadUpToHere(db, source, seriesId, String(form.get("group") ?? ""), bookId);
+        also = { was: stories, bookId: marked[0], text: `${storyCount(stories.length)} in collections marked Read too` };
       } else if (intent === "compare_add_all") {
         const status = String(form.get("status"));
         if (!["want_to_read", "in_progress", "read"].includes(status)) throw new Response("bad status", { status: 400 });
@@ -380,6 +387,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       console.error(`${intent} failed:`, e);
       return back(hardcoverErrorMessage(e));
     }
+    if (also?.was.length) return data({ notice: { workId: String(also.bookId), text: also.text, undo: undoFields(also.was) } satisfies Notice });
     return back();
   }
   if (intent !== "merge") throw new Response("bad intent", { status: 400 });
@@ -395,6 +403,14 @@ export async function action({ request, params }: Route.ActionArgs) {
     throw new Response("series not found", { status: 404 });
   }
   return redirect(`/series/${targetId}`);
+}
+
+/** A save that also changed the status of stories says so, with Undo, then goes on as any other save does. */
+export async function clientAction({ params, serverAction }: Route.ClientActionArgs) {
+  const result = await serverAction();
+  if (!result || !("notice" in result)) return result;
+  publishNotice(result.notice);
+  return redirect(`/series/${params.id}`);
 }
 
 const TRACK_MODES = ["volumes", "issues"] as const satisfies readonly TrackMode[];
@@ -438,7 +454,8 @@ function kindGroups<T extends KindedWork>(works: T[]): { kind: SeriesKind; headi
 
 export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
-  const rename = useActionData<typeof action>()?.rename;
+  const acted = useActionData<typeof action>();
+  const rename = acted && "rename" in acted ? acted.rename : undefined;
   const { readUpTo: upTo, next, waitingFor } = p.standing;
   const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const visibleIds = p.addableWorks.map((w) => w.id);

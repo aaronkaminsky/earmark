@@ -15,8 +15,8 @@ function Token({ children }: { children: ReactNode }) {
 const sameText = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Type a name and press Enter. The library's own names are suggested, and the button says when a name is new. */
-function AddBox({ id, intent, label, known, gap, children }: {
-  id: string; intent: string; label: string; known: string[]; gap?: boolean; children?: ReactNode;
+export function AddBox({ id, intent, label, known, gap, newLabel = "Add as new", knownLabel = "Add", boxClass = "w-44", children }: {
+  id: string; intent: string; label: string; known: string[]; gap?: boolean; newLabel?: string; knownLabel?: string; boxClass?: string; children?: ReactNode;
 }) {
   const fetcher = useFetcher<EditResult>();
   const form = useRef<HTMLFormElement>(null);
@@ -33,13 +33,13 @@ function AddBox({ id, intent, label, known, gap, children }: {
         <input
           id={id} name="name" list={list} value={name} onChange={(e) => setName(e.currentTarget.value)} required autoComplete="off"
           aria-label={label} placeholder={`+ ${label}`}
-          className={cn("w-44 rounded-lg border border-dashed border-gray-300 bg-transparent px-2.5 py-1 text-sm placeholder:text-gray-500 hover:border-gray-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:placeholder:text-gray-400", gap && FIELD_GAP)}
+          className={cn(boxClass, "rounded-lg border border-dashed border-gray-300 bg-transparent px-2.5 py-1 text-sm placeholder:text-gray-500 hover:border-gray-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/30 dark:border-gray-700 dark:placeholder:text-gray-400", gap && FIELD_GAP)}
         />
         <datalist id={list}>{known.map((k) => <option key={k} value={k} />)}</datalist>
         <span className={cn("items-center gap-1.5", name ? "inline-flex" : "hidden group-focus-within:inline-flex")}>
           {children}
           <button type="submit" className="rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs font-medium dark:border-gray-700 dark:bg-gray-900">
-            {isNew ? "Add as new" : "Add"}
+            {isNew ? newLabel : knownLabel}
           </button>
         </span>
         <FieldError result={fetcher.data} />

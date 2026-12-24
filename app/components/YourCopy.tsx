@@ -1,5 +1,6 @@
 import { useFetcher } from "react-router";
 import { cn } from "../lib/cn";
+import type { CollectedIn } from "../lib/collected-in";
 import type { LibraryStatus } from "../lib/import.server";
 import { PRIORITIES, PRIORITY_LABEL, type Priority } from "../lib/priority";
 import type { Reading } from "../lib/read-dates.server";
@@ -18,7 +19,7 @@ const CHIP_ON = "border-gray-800 bg-gray-800 font-semibold text-white dark:borde
  * of a field supersedes an earlier one. Every control is a real form, so it works without JS.
  * Render it with `key={workId}`: fetcher state must not carry over to another book.
  */
-export function YourCopy({ entry, readings }: { entry: Entry | null; readings: Reading[] }) {
+export function YourCopy({ entry, readings, readWithin }: { entry: Entry | null; readings: Reading[]; readWithin: CollectedIn[] }) {
   const status = useFetcher<SaveResult>();
   const rating = useFetcher<SaveResult>();
   const priority = useFetcher<SaveResult>();
@@ -88,7 +89,7 @@ export function YourCopy({ entry, readings }: { entry: Entry | null; readings: R
                 <SaveFeedback fetcher={priority} />
               </priority.Form>
             ) : null}
-            {shownStatus === "read" ? <ReadDates readings={readings} /> : null}
+            {shownStatus === "read" ? <ReadDates readings={readings} within={readWithin} /> : null}
           </div>
 
           <NoteField notes={entry.notes} />

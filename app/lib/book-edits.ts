@@ -19,6 +19,7 @@ export const EDIT_INTENTS: ReadonlySet<string> = new Set([
   "set_match", "unlink_match", "restore_match",
   "add_creator", "remove_creator", "set_creator_role",
   "add_to_series", "set_series_membership", "remove_from_series",
+  "add_story", "remove_story", "restore_stories", "add_story_to_library", "undo_story_book", "restore_statuses",
 ]);
 
 export const FORMATS = ["print", "ebook", "audiobook", "other"] as const;

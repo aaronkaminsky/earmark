@@ -408,12 +408,13 @@ test("a collection's own page can list what it holds: ticked books and typed sto
     authors: ["Tales Testauthor"], isbns: isbn, seriesName: "Tales Saga", seriesPosition: pos }).workId;
   const c = add("Tales Collected", [TALES_ISBN], 2.5);
   const s = db.select().from(series).all().find((x) => x.name === "Tales Saga")!;
-  const list = () => collectionListing(db, getSeriesSource(db), c, [s]);
+  const list = () => collectionListing(db, getSeriesSource(db), c);
+  const lists = [{ seriesId: s.id, seriesName: "Tales Saga" }];
   // Not matched yet, and nothing ticked: nothing to say.
-  expect(await list()).toEqual([]);
+  expect(await list()).toEqual({ stories: [], unlisted: 0, lists: [] });
   await act(s.id, { intent: "hardcover_match" });
   await act(s.id, { intent: "compare_load" });
-  expect(await list()).toEqual([{ seriesId: s.id, seriesName: "Tales Saga", books: [], editable: true }]);
+  expect(await list()).toEqual({ stories: [], unlisted: 0, lists });
 
   const rows = (await load(s.id)).compare.groups.flatMap((g: any) => g.rows);
   const id = (title: string) => rows.find((r: any) => r.member.title === title).member.externalId;
@@ -421,17 +422,17 @@ test("a collection's own page can list what it holds: ticked books and typed sto
   for (const t of ["Tale Gamma", "Tale Alpha"]) body.append("bookId", id(t));
   const { action } = await import("../app/routes/_app.series_.$id");
   await (action as any)({ request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body }), params: { id: String(s.id) } });
-  expect((await list())[0].books.map((b) => b.title)).toEqual(["Tale Typed", "Tale Alpha", "Tale Gamma"]);
+  expect((await list()).stories.map((b) => b.title)).toEqual(["Tale Typed", "Tale Alpha", "Tale Gamma"]);
 
   // A held book that is in the library goes by the user's title and links to its page.
   const alpha = add("Tale Alpha", [], 1.5);
   db.update(work).set({ title: "My Alpha" }).where(eq(work.id, alpha)).run();
   db.insert(externalId).values({ entityType: "work", entityId: alpha, provider: "hardcover", value: id("Tale Alpha") }).run();
-  expect((await list())[0].books.find((b) => b.title === "My Alpha")?.workId).toBe(alpha);
-  // Without a source, only the typed stories are known.
-  expect(await collectionListing(db, null, c, [s])).toEqual([
-    { seriesId: s.id, seriesName: "Tales Saga", books: [{ key: expect.any(String), title: "Tale Typed", number: 0.1, workId: null, listTitle: "Tale Typed", authors: [] }], editable: false },
-  ]);
+  expect((await list()).stories.find((b) => b.title === "My Alpha")?.workId).toBe(alpha);
+  // Without a source, only the typed stories and the library's own books are known.
+  const bare = await collectionListing(db, null, c);
+  expect(bare.stories.map((b) => [b.title, b.number])).toEqual([["Tale Typed", 0.1], ["My Alpha", 1.5]]);
+  expect([bare.unlisted, bare.lists]).toEqual([1, []]);
 });
 
 test("a book finds the collections that hold it, by its Hardcover link or, for a backlist row, by title and author", async () => {

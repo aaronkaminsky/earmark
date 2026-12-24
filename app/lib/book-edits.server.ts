@@ -161,7 +161,7 @@ function saveRole(db: Db, w: Work, form: FormData): EditResult {
   };
 }
 
-function positionFrom(raw: FormDataEntryValue | null): number | null {
+export function positionFrom(raw: FormDataEntryValue | null): number | null {
   const text = String(raw ?? "").trim();
   if (!text) return null;
   const n = Number(text);

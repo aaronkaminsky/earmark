@@ -30,6 +30,8 @@ import { deleteWork, mergeWorks, upsertLibraryEntry } from "../lib/catalog.serve
 import type { CollectedIn } from "../lib/collected-in";
 import { collectionsHolding } from "../lib/collected-in.server";
 import { collectionListing, type CollectionListing } from "../lib/collection-listing.server";
+import { bookLabels, COLLECTION_INTENTS, saveStoryEdit } from "../lib/collection-edit.server";
+import { statusSaved } from "../lib/collection-finish.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { formatReleaseDate } from "../lib/release-date";
@@ -88,10 +90,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   } catch (err) {
     console.error("work page: could not read Hardcover's collection answer", err);
   }
-  let contents: CollectionListing[] = [];
+  let contents: CollectionListing | null = null;
   if (w.isCollection ?? hardcoverCollection) {
     try {
-      contents = await collectionListing(db, getSeriesSource(db), id, seriesRows);
+      contents = await collectionListing(db, getSeriesSource(db), id);
     } catch (err) {
       console.error("work page: could not list what the collection holds", err);
     }
@@ -102,6 +104,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   } catch (err) {
     console.error("work page: could not read which collections hold the book", err);
   }
+  const snapshot = workSnapshot(db, id)!;
+  // Finishing a collection records no reading on its stories; any reading of its own says when it was read instead.
+  const readWithin = entry?.status === "read" && snapshot.eventCount === 0 ? collectedIn.filter((c) => c.status === "read") : [];
   // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
   maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
   const isBook = w.mediaType === "book";
@@ -118,11 +123,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     tags: JSON.parse(w.subjects) as string[],
     lookingUp: w.mediaType === "book" && w.detailsCheckedAt === null && isDetailsFillRunning(),
     neighbours: seriesNeighbours(db, id),
-    contents, collectedIn,
+    contents, collectedIn, readWithin,
+    bookNames: mode.editing && contents ? bookLabels(db, id).map((b) => b.label) : [],
     collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
     w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, readings: readingsOf(db, id),
     added: addedFrom(db, id),
-    snapshot: workSnapshot(db, id)!,
+    snapshot,
     mergeQ,
     mergeResults,
     mergePreview: preview,
@@ -142,7 +148,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   if (EDIT_INTENTS.has(intent)) {
     const db = getDb();
-    const result = await saveBookEdit(db, getSeriesSource(db), Number(params.id), form);
+    const result = await (COLLECTION_INTENTS.has(intent) ? saveStoryEdit : saveBookEdit)(db, getSeriesSource(db), Number(params.id), form);
     return "error" in result ? data(result, { status: 400 }) : result;
   }
 
@@ -181,8 +187,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (intent === "set_status") {
     const status = String(form.get("status"));
     if (!isLibraryStatus(status)) return data({ error: "That isn't a status." }, { status: 400 });
-    setStatus(getDb(), id, status);
-    return { ok: true as const };
+    return statusSaved(setStatus(getDb(), id, status));
   }
 
   if (intent === "add_reading" || intent === "set_reading" || intent === "remove_reading") {
@@ -258,7 +263,8 @@ const AUTO_SAVE_INTENTS = new Set([...EDIT_INTENTS, "set_status", "set_rating", 
  * The auto-saving fields post through fetchers. A dropped connection or a server error there
  * would otherwise reach the root error boundary, replacing the page and discarding a typed
  * note; return it as the field's error instead, so the note box stays open with its text.
- * Every other intent keeps its existing behaviour. A field of the Edit view also announces its result here, not in its
+ * Every other intent keeps its existing behaviour. A field of the Edit view, or a status that changed more than the
+ * book itself (a finished collection), also announces its result here, not in its
  * component, which may be gone: following a link out of a field saves it on the way.
  */
 export async function clientAction({ request, params, serverAction }: Route.ClientActionArgs) {
@@ -271,7 +277,7 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
   } catch {
     result = { error: "Couldn't save. Check your connection and try again." };
   }
-  if (EDIT_INTENTS.has(intent)) {
+  if (EDIT_INTENTS.has(intent) || "saved" in (result as object)) {
     const saved = result as EditResult;
     const posted = Object.fromEntries([...form].map(([k, v]) => [k, String(v)]));
     const undoing = posted.undoing === "1";
@@ -307,7 +313,7 @@ function useEditShortcut(editing: boolean) {
 }
 
 export default function WorkPage() {
-  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
@@ -365,7 +371,7 @@ export default function WorkPage() {
 
       {/* Without JavaScript a refused save comes back as the page's own answer. */}
       {failed && "error" in failed ? <div className="mb-4 [&_span]:text-sm"><FieldError result={failed as EditResult} /></div> : null}
-      {failed && "saved" in failed ? <MatchOffer result={failed} matchId={match?.bookId ?? null} /> : null}
+      {failed && "saved" in failed ? <MatchOffer result={failed as EditResult} matchId={match?.bookId ?? null} /> : null}
 
       <div className="relative mb-8 md:grid md:grid-cols-[184px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
         <ChangeCover workId={w.id} coverSource={w.coverSource}>
@@ -410,12 +416,12 @@ export default function WorkPage() {
               <CollectedInLine collections={collectedIn} />
             </div>
             {finder ? <MatchFinder key={`match-${w.id}`} workId={w.id} {...finder} /> : null}
-            <YourCopy key={w.id} entry={entry} readings={readings} />
+            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} />
           </div>
           {isBook || w.description || editing ? (
             <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook, own: w.headlineOwn || w.subjectsOwn || w.pageCountOwn } : undefined} />
           ) : null}
-          <CollectionBooks workId={w.id} lists={contents} />
+          {contents ? <CollectionBooks key={`contents-${w.id}`} workId={w.id} listing={contents} editing={editing} bookNames={bookNames} /> : null}
           <SeriesNeighbours lists={neighbours} />
         </div>
         <BookFacts

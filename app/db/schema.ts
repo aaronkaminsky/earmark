@@ -121,6 +121,16 @@ export const collectionStory = sqliteTable("collection_story", {
   createdAt: text("created_at").notNull(),
 });
 
+/** Something in a collection that no series list supplied; workId is the library book it is, if any. */
+export const collectionItem = sqliteTable("collection_item", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  collectionWorkId: integer("collection_work_id").notNull().references(() => work.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  position: real("position"),
+  workId: integer("work_id").references(() => work.id, { onDelete: "set null" }),
+  createdAt: text("created_at").notNull(),
+});
+
 export const seriesMemberShown = sqliteTable("series_member_shown", {
   seriesId: integer("series_id").notNull().references(() => series.id, { onDelete: "cascade" }),
   hardcoverBookId: text("hardcover_book_id").notNull(),

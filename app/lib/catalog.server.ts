@@ -348,6 +348,9 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
       WHERE id = ${targetId} AND unpublished = 1 AND release_date IS NULL`);
     // Undoing a merge does not move typed stories back.
     db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
+    db.run(sql`UPDATE collection_item SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
+    db.run(sql`UPDATE collection_item SET work_id = ${targetId} WHERE work_id = ${sourceId}`);
+    db.run(sql`DELETE FROM collection_item WHERE work_id = collection_work_id`);
     mergeCovers(db, targetId, sourceId);
     mergeDetails(db, targetId, sourceId);
 

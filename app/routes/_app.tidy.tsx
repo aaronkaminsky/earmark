@@ -247,7 +247,7 @@ export default function Tidy() {
               <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
                 {gaps.waiting.map((g) => (
                   <li key={g.workId} className="flex flex-wrap items-center gap-2 py-2">
-                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    <Link to={`/works/${g.workId}?edit=1#field-published`} className={`font-medium ${LINK}`}>{g.title}</Link>
                     {g.releaseDate || g.year != null ? (
                       <span className="text-gray-500 dark:text-gray-400">expected {g.releaseDate ? formatReleaseDate(g.releaseDate) : g.year}</span>
                     ) : null}
@@ -264,7 +264,7 @@ export default function Tidy() {
               {gaps.seriesPosition.map((g) => (
                 <li key={`${g.seriesId}-${g.workId}`} className="flex items-center justify-between gap-2 py-2">
                   <span>
-                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    <Link to={`/works/${g.workId}?edit=1#field-series-${g.seriesId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
                     {" in "}
                     <Link to={`/series/${g.seriesId}`} className={LINK}>{g.seriesName}</Link>
                   </span>
@@ -294,7 +294,7 @@ export default function Tidy() {
                     {g.books.map((b, i) => (
                       <span key={b.workId}>
                         {i > 0 ? " · " : null}
-                        <Link to={`/works/${b.workId}`} className={LINK}>{b.title}</Link>
+                        <Link to={`/works/${b.workId}?edit=1#field-series-${g.seriesId}`} className={LINK}>{b.title}</Link>
                       </span>
                     ))}
                   </span>
@@ -329,7 +329,7 @@ export default function Tidy() {
             <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
               {gaps.noCreators.map((g) => (
                 <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
-                  <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                  <Link to={`/works/${g.workId}?edit=1#field-creators`} className={`font-medium ${LINK}`}>{g.title}</Link>
                   <IgnoreForm kind="no_creators" workId={g.workId} />
                 </li>
               ))}
@@ -340,7 +340,7 @@ export default function Tidy() {
               {gaps.newlyPublished.map((g) => (
                 <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
                   <span className="flex flex-wrap items-center gap-2">
-                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    <Link to={`/works/${g.workId}?edit=1#field-published`} className={`font-medium ${LINK}`}>{g.title}</Link>
                     {g.year != null ? <span className="text-gray-500 dark:text-gray-400">{g.year}</span> : null}
                   </span>
                   <Form method="post" preventScrollReset>
@@ -357,7 +357,7 @@ export default function Tidy() {
               {gaps.noYear.map((g) => (
                 <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
                   <span className="flex flex-wrap items-center gap-2">
-                    <Link to={`/works/${g.workId}`} className={`font-medium ${LINK}`}>{g.title}</Link>
+                    <Link to={`/works/${g.workId}?edit=1#field-published`} className={`font-medium ${LINK}`}>{g.title}</Link>
                     {g.mediaType !== "book" ? (
                       <span className="rounded bg-gray-100 px-1.5 py-px text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">{mediaTypeLabel(g.mediaType)}</span>
                     ) : null}

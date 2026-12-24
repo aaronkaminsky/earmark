@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test("browse creators, open one, rename it", async ({ page }) => {
   await page.goto("/");
@@ -37,6 +37,15 @@ test("browse creators, open one, rename it", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Frank Herbert", exact: true })).toBeVisible();
 });
 
+/** Turns the book page's Edit view on; once on, it stays on from page to page. */
+async function openEdit(page: Page) {
+  const edit = page.getByRole("link", { name: "Edit", exact: true });
+  const done = page.getByRole("link", { name: "Done", exact: true });
+  await expect(edit.or(done)).toBeVisible();
+  if (await edit.count()) await edit.click();
+  await expect(done).toBeVisible();
+}
+
 test("attach a creator to a work, then re-role and remove it", async ({ page }) => {
   await page.goto("/");
   await page.fill('input[name="password"]', "e2e-password");
@@ -48,21 +57,18 @@ test("attach a creator to a work, then re-role and remove it", async ({ page }) 
   await page.click("table >> text=Dune Messiah");
   await page.waitForURL(/\/works\/\d+/);
 
-  // The creator forms sit behind the Creators section's Edit; its rows are the `details li`s
-  // (the read view above lists the same names in plain `li`s).
-  await page.getByLabel("Edit Creators").click();
+  await openEdit(page);
   try {
-    await page.fill('input[name="name"]', "E2E Test Illustrator");
-    await page.selectOption('select[aria-label="Role"]', "illustrator");
-    await page.click("button:has-text('Add creator')");
+    await page.getByLabel("Add a creator").fill("E2E Test Illustrator");
+    await page.getByLabel("Role of the new creator").selectOption("illustrator");
+    await page.getByLabel("Add a creator").press("Enter");
 
-    const row = page.locator("details li", { hasText: "E2E Test Illustrator" });
+    const row = page.locator("section li", { hasText: "E2E Test Illustrator" });
     await expect(row).toBeVisible();
     await expect(row.locator("select")).toHaveValue("illustrator");
 
     await row.locator("select").selectOption("colorist");
-    await row.locator("button", { hasText: "Set role" }).click();
-    const rerolled = page.locator("details li", { hasText: "E2E Test Illustrator" });
+    const rerolled = page.locator("section li", { hasText: "E2E Test Illustrator" });
     await expect(rerolled.locator("select")).toHaveValue("colorist");
   } finally {
     // Remove it again: this spec runs before releases.spec.ts on a shared database, and a
@@ -70,8 +76,8 @@ test("attach a creator to a work, then re-role and remove it", async ({ page }) 
     // poisoning the rest of this run. Cleanup in finally so removal happens regardless of
     // assertion failures above.
     try {
-      const rerolled = page.locator("details li", { hasText: "E2E Test Illustrator" });
-      await rerolled.locator("button", { hasText: "Remove" }).click();
+      const rerolled = page.locator("section li", { hasText: "E2E Test Illustrator" });
+      await rerolled.getByRole("button", { name: /^Remove/ }).click();
     } catch {
       // Cleanup-only failure (e.g. the row never existed because the Add step above failed) —
       // don't let it mask the original assertion error from the try block above.
@@ -93,11 +99,11 @@ test("merge one creator into another", async ({ page }) => {
   await page.waitForURL(/\/works\/\d+/);
   const workUrl = page.url();
 
-  await page.getByLabel("Edit Creators").click();
+  await openEdit(page);
   for (const name of ["Merge Keeper", "Merge Absorbed"]) {
-    await page.fill('input[name="name"]', name);
-    await page.click("button:has-text('Add creator')");
-    await expect(page.locator("details li", { hasText: name })).toBeVisible();
+    await page.getByLabel("Add a creator").fill(name);
+    await page.getByLabel("Add a creator").press("Enter");
+    await expect(page.locator("section li", { hasText: name })).toBeVisible();
   }
 
   try {
@@ -123,15 +129,15 @@ test("merge one creator into another", async ({ page }) => {
     ).toHaveCount(0);
 
     await page.goto(workUrl);
-    await expect(page.locator("details li", { hasText: "Merge Absorbed" })).toHaveCount(0);
-    await expect(page.locator("details li", { hasText: "Merge Keeper" })).toHaveCount(1);
+    await expect(page.locator("section li", { hasText: "Merge Absorbed" })).toHaveCount(0);
+    await expect(page.locator("section li", { hasText: "Merge Keeper" })).toHaveCount(1);
   } finally {
     // Leave the work as this spec found it: releases.spec.ts runs later in the same shared
     // database and seriesAuthors reads creator names straight from it.
     try {
       await page.goto(workUrl);
-      await page.getByLabel("Edit Creators").click();
-      await page.locator("details li", { hasText: "Merge Keeper" }).locator("button", { hasText: "Remove" }).click();
+      await openEdit(page);
+      await page.locator("section li", { hasText: "Merge Keeper" }).getByRole("button", { name: /^Remove/ }).click();
     } catch {
       // Cleanup-only failure must not replace the real assertion error above.
     }
@@ -151,11 +157,11 @@ test("renaming to a taken name says so and offers to merge into the other creato
   await page.click("table >> text=Dune Messiah");
   await page.waitForURL(/\/works\/\d+/);
   const workUrl = page.url();
-  await page.getByLabel("Edit Creators").click();
+  await openEdit(page);
   for (const name of ["Rename Keeper", "Rename Double"]) {
-    await page.fill('input[name="name"]', name);
-    await page.click("button:has-text('Add creator')");
-    await expect(page.locator("details li", { hasText: name })).toBeVisible();
+    await page.getByLabel("Add a creator").fill(name);
+    await page.getByLabel("Add a creator").press("Enter");
+    await expect(page.locator("section li", { hasText: name })).toBeVisible();
   }
 
   try {
@@ -177,14 +183,14 @@ test("renaming to a taken name says so and offers to merge into the other creato
     await expect(page.getByRole("alert")).toHaveCount(0);
 
     await page.goto(workUrl);
-    await expect(page.locator("details li", { hasText: "Rename Double" })).toHaveCount(0);
+    await expect(page.locator("section li", { hasText: "Rename Double" })).toHaveCount(0);
   } finally {
     try {
       await page.goto(workUrl);
-      await page.getByLabel("Edit Creators").click();
+      await openEdit(page);
       for (const name of ["Rename Keeper", "Rename Double"]) {
-        const row = page.locator("details li", { hasText: name });
-        if (await row.count()) await row.locator("button", { hasText: "Remove" }).click();
+        const row = page.locator("section li", { hasText: name });
+        if (await row.count()) await row.getByRole("button", { name: /^Remove/ }).click();
       }
     } catch {
       // Cleanup-only failure must not replace the real assertion error above.

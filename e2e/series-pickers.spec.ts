@@ -124,19 +124,12 @@ test("add a book to a series by author search, and filter both series pickers", 
   await expect(page.locator("select[name=targetId] option")).toHaveCount(1);
   await expect(page.locator("select[name=targetId]")).toContainText(TARGET);
 
-  // The work page's series picker filters by name too. Dune is now in OWN, so TARGET is
-  // the series it can still be added to.
-  // The work page now has two "Filter" buttons (creator and series pickers), so the click
-  // must be scoped to the form holding seriesQ or it can hit the wrong one.
+  // The book page suggests series by name, leaving out the one Dune is already in.
   await page.goto(ownUrl);
   await page.locator("ol").getByRole("link", { name: "Dune", exact: true }).click();
   await page.waitForURL(/\/works\/\d+/);
-  // The series picker sits behind the Series section's Edit; the filter's GET keeps it open.
-  await page.getByLabel("Edit Series").click();
-  const seriesFilterForm = page.locator("form", { has: page.locator('input[name="seriesQ"]') });
-  await seriesFilterForm.locator('input[name="seriesQ"]').fill(TARGET);
-  await seriesFilterForm.getByRole("button", { name: "Filter" }).click();
-  await expect(page.locator("select[name=seriesId] option")).toHaveCount(1);
-  await expect(page.locator("select[name=seriesId]")).toContainText(TARGET);
-  await expect(page.locator("select[name=seriesId]")).toBeVisible();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  const suggested = page.locator("li", { has: page.getByLabel("Add to a series") }).locator("datalist option");
+  await expect(suggested.and(page.locator(`[value="${TARGET}"]`))).toHaveCount(1);
+  await expect(suggested.and(page.locator(`[value="${OWN}"]`))).toHaveCount(0);
 });

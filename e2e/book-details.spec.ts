@@ -18,9 +18,11 @@ test("a new book gets its plot by itself, and an edited plot stays", async ({ pa
   await expect(page.getByRole("region", { name: "About this book" }).getByText("212", { exact: true })).toBeVisible();
   await expect(page.getByText("4.2 of 5")).toBeVisible();
 
-  await page.getByLabel("Edit Details").click();
-  await page.locator('textarea[name="description"]').fill("My own words about it.");
-  await page.getByRole("button", { name: "Save", exact: true }).last().click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.getByRole("textbox", { name: "Plot" }).fill("My own words about it.");
+  await page.getByRole("textbox", { name: "Plot" }).press("Tab");
+  await expect(page.getByText("Plot saved")).toBeVisible();
+  await page.getByRole("link", { name: "Done", exact: true }).click();
   await expect(about).toContainText("My own words about it.");
   await page.reload();
   await expect(about).toContainText("My own words about it.");

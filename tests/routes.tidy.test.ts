@@ -215,17 +215,18 @@ test("the page renders the four sections in order, with linked, ignorable gap it
   expect([...at].sort((a, b) => a - b)).toEqual(at);
 
   const gapSection = html.slice(html.indexOf("Data gaps"));
-  expect(gapSection).toContain('href="/works/21"');
+  // A book opens in Edit, at the field to fix.
+  expect(gapSection).toContain('href="/works/21?edit=1#field-series-11"');
   expect(gapSection).toContain('href="/series/11"');
-  expect(gapSection).toContain('href="/works/22"');
-  expect(gapSection).toContain('href="/works/23"');
+  expect(gapSection).toContain('href="/works/22?edit=1#field-creators"');
+  expect(gapSection).toContain('href="/works/23?edit=1#field-published"');
   const ignores = gapSection.match(/<button[^>]*>Ignore<\/button>/g) ?? [];
   expect(ignores).toHaveLength(4);
   expect(gapSection).toMatch(/<summary[^>]*>No year\s/);
   expect(gapSection).not.toContain("Books with no year");
-  const row = (id: number) => gapSection.match(new RegExp(`<li[^>]*>(?:(?!</li>)[\\s\\S])*href="/works/${id}"[\\s\\S]*?</li>`))?.[0] ?? "";
+  const row = (id: number) => gapSection.match(new RegExp(`<li[^>]*>(?:(?!</li>)[\\s\\S])*href="/works/${id}\\?edit=1#[^"]*"[\\s\\S]*?</li>`))?.[0] ?? "";
   expect(row(24)).toContain(">Movie<");
-  expect(row(23)).toContain('href="/works/23"');
+  expect(row(23)).toContain("Undated");
   expect(row(23)).not.toMatch(/>(Book|Movie|TV|Podcast)</);
   const seriesForm = gapSection.match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*value="series_position"[\s\S]*?<\/form>/)?.[0] ?? "";
   expect(seriesForm).toContain('name="seriesId" value="11"');
@@ -387,8 +388,8 @@ test("the page lists a same-number clash with links to the series and both books
   expect(gapSection).toMatch(/<summary[^>]*>Same number twice\s/);
   const row = gapSection.match(/<li[^>]*>(?:(?!<\/li>)[\s\S])*href="\/series\/31"[\s\S]*?<\/li>/)?.[0] ?? "";
   expect(row).toMatch(/href="\/series\/31"[^>]*>Hellblazer #11\.5</);
-  expect(row).toContain('href="/works/41"');
-  expect(row).toContain('href="/works/42"');
+  expect(row).toContain('href="/works/41?edit=1#field-series-31"');
+  expect(row).toContain('href="/works/42?edit=1#field-series-31"');
   expect(row).toContain('name="intent" value="ignore_same_number"');
   expect(row).toContain('name="seriesId" value="31"');
   expect(row).toContain('name="position" value="11.5"');

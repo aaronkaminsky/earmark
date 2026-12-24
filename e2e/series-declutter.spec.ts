@@ -69,7 +69,7 @@ test("declutter: series menu, row menus, folding, dismissed and hidden lists, ke
   await checklist.getByRole("button", { name: "Save", exact: true }).click();
   await expect(checklist).toBeHidden();
 
-  await expect(stories.getByRole("heading")).toContainText("/4");
+  await expect(stories.getByRole("heading")).toContainText("3/3");
   await expect(row(stories, "Fold Typed")).toContainText("not in Hardcover's list");
   await expect(row(stories, "Fold Alpha").filter({ hasText: "also in Fold Collected" })).toHaveCount(1);
   await expect(row(stories, "Fold Alpha")).toHaveCount(1);

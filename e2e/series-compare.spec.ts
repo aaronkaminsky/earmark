@@ -36,8 +36,8 @@ test("compare a series with Hardcover: pair an extra, use or keep its position, 
   await expect(row("Compare Dawn")).toContainText(/read|in progress/);
   await expect(row("Compare Fall")).toContainText("not in library");
 
-  // Add book 3 as read while the (read) Deluxe copy still sits at #9: only a dated read event can
-  // make book 3 the last read, since undated reads tie-break to the later position.
+  // Add book 3 as read while the (read) Deluxe copy still sits at #9: read up to is the furthest number,
+  // not the latest read, so it moves to book 3 only once the copy takes its real number below.
   const menu = async (title: string, within = row(title)) => {
     const details = within.locator("details[data-row-menu]").first();
     if (await details.evaluate((d: HTMLDetailsElement) => d.open)) return;
@@ -47,7 +47,8 @@ test("compare a series with Hardcover: pair an extra, use or keep its position, 
   await row("Compare Fall").getByLabel("Status for Compare Fall").selectOption("read");
   await row("Compare Fall").getByRole("button", { name: "Add" }).click();
   await expect(row("Compare Fall")).toContainText("read");
-  await expect(page.locator("p", { hasText: "Last read:" })).toContainText("Compare Fall");
+  await expect(page.locator("p", { hasText: "Read up to:" })).toContainText(
+    "Compare Rising Deluxe Edition");
 
   // The Deluxe copy is really book 2: it sits in the list flagged as not in Hardcover's list. Pair it,
   // then take Hardcover's number from the paired row's panel.
@@ -56,25 +57,28 @@ test("compare a series with Hardcover: pair an extra, use or keep its position, 
   await page.getByRole("button", { name: `Problem with ${deluxe}` }).click();
   await page.locator("[id^=panel-]").getByLabel(`Hardcover book that ${deluxe} is`).selectOption({ label: "2 · Compare Rising" });
   await page.locator("[id^=panel-]").getByRole("button", { name: `Pair ${deluxe}` }).click();
-  await expect(page.getByRole("button", { name: `Problem with ${deluxe}` })).toHaveCount(0);
-  const rising = table.locator("tr", { has: page.getByRole("link", { name: "Compare Rising", exact: true }) });
+  // Paired, it takes Hardcover's row and keeps its own title there.
+  await expect(row(deluxe)).toHaveCount(1);
+  await expect(page.locator("[id^=panel-]")).toHaveCount(0);
+  const rising = row(deluxe);
   await expect(rising).toContainText("read");
   await expect(rising).not.toContainText("→");
-  await page.getByRole("button", { name: "Problem with Compare Rising" }).click();
+  await page.getByRole("button", { name: `Problem with ${deluxe}` }).click();
   await expect(table.getByText("You have this at #9; Hardcover numbers it #2.")).toBeVisible();
   await expect(table.getByRole("button", { name: "Keep #9" })).toBeVisible();
   await expect(table.getByRole("button", { name: "Not this book" })).toBeVisible();
   await table.getByRole("button", { name: "Use #2" }).click();
-  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Problem with ${deluxe}` })).toHaveCount(0);
   await expect(table.getByRole("button", { name: "Use #2" })).toHaveCount(0);
+  await expect(page.locator("p", { hasText: "Read up to:" })).toContainText("Compare Fall");
 
   // Give the book a number Hardcover doesn't have, so the row is flagged again, and keep it.
   await menu("Compare Rising");
   await rising.getByLabel("Position of Compare Rising Deluxe Edition", { exact: true }).fill("7");
   await rising.getByRole("button", { name: "Set position of Compare Rising Deluxe Edition", exact: true }).click();
-  await page.getByRole("button", { name: "Problem with Compare Rising" }).click();
+  await page.getByRole("button", { name: `Problem with ${deluxe}` }).click();
   await table.getByRole("button", { name: "Keep #7" }).click();
-  await expect(page.getByRole("button", { name: "Problem with Compare Rising" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Problem with ${deluxe}` })).toHaveCount(0);
   await expect(table.getByRole("button", { name: "Keep #7" })).toHaveCount(0);
   await expect(rising.locator("td").first()).toHaveText("7");
   await page.keyboard.press("Escape");

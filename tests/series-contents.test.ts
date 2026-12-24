@@ -3,7 +3,7 @@ import { matchKey } from "../app/lib/normalize";
 import { compareSeries, type CompareRow, type LibraryWork, type ReleaseRef } from "../app/lib/series-compare";
 import { visibleMembers, type GroupedMember, type GroupKind, type SeriesGrouping } from "../app/lib/series-groups";
 import { applyContents, contentsWork, holdingCollections } from "../app/lib/series-contents";
-import { applyKinds, groupComparison, type GroupedComparison } from "../app/lib/series-standing";
+import { applyKinds, groupComparison, readUpTo, seriesStanding, type GroupedComparison } from "../app/lib/series-standing";
 
 let nextId = 100;
 const w = (title: string, status: string, o: Partial<LibraryWork> = {}): LibraryWork => ({
@@ -114,10 +114,11 @@ test("tallies count contained rows as done only when the collection is done", ()
   const stories = (gc: GroupedComparison) => gc.groups.find((g) => g.kind === "stories")!;
   const c = w("C", "read");
   const done = stories(compare([c], { [c.workId]: ["B-S1", "B-S2"] }));
-  expect([done.read, done.total]).toEqual([3, 5]);
+  // C itself is not counted: the two stories it holds stand in for it.
+  expect([done.read, done.total]).toEqual([2, 4]);
   const c2 = w("C", "want_to_read");
   const undone = stories(compare([c2], { [c2.workId]: ["B-S1", "B-S2"] }));
-  expect([undone.read, undone.total]).toEqual([0, 5]);
+  expect([undone.read, undone.total]).toEqual([0, 4]);
 });
 
 test("contentsWork: owned compilation outside main yes; main-group, missing, duplicate, and non-compilation rows no", () => {
@@ -244,10 +245,10 @@ test("a typed story of an unread collection is not done", () => {
   const stories = (gc: GroupedComparison) => gc.groups.find((g) => g.kind === "stories")!;
   const c = w("C", "want_to_read");
   const unread = stories(withStories([c], {}, { [c.workId]: [typed(1, "Typed", 1)] }));
-  expect([unread.read, unread.total]).toEqual([0, 6]);
+  expect([unread.read, unread.total]).toEqual([0, 5]);
   const r = w("C", "read");
   const done = stories(withStories([r], {}, { [r.workId]: [typed(1, "Typed", 1)] }));
-  expect([done.read, done.total]).toEqual([2, 6]);
+  expect([done.read, done.total]).toEqual([1, 5]);
 });
 
 test("holdingCollections names the other collections that hold the row's member, in page order", () => {
@@ -373,4 +374,50 @@ test("a book set to not a collection loses Hardcover's 'collection' tag and keep
   expect(tags(false)).toEqual(["in the anthology X"]);
   expect(tags(null)).toEqual(["collection", "in the anthology X"]);
   expect(tags(true)).toEqual(["collection", "in the anthology X"]);
+});
+
+const countOf = (gc: GroupedComparison, kind: GroupKind) => {
+  const g = gc.groups.find((x) => x.kind === kind)!;
+  return [g.read, g.total];
+};
+
+test("a collection placed in the main series is counted as the books it holds, not as one more", () => {
+  const c = w("C", "read", { kind: "main", position: 0.5 });
+  expect(countOf(applyKinds(compare([c], { [c.workId]: ["B-M1", "B-M2"] })), "main")).toEqual([2, 2]);
+  // Positive control: with nothing ticked it is a book like any other.
+  expect(countOf(applyKinds(compare([c])), "main")).toEqual([1, 3]);
+});
+
+test("a collection still counts when the books it holds are in another group", () => {
+  const c = w("C", "read");
+  expect(countOf(compare([c], { [c.workId]: ["B-M1", "B-M2"] }), "stories")).toEqual([1, 5]);
+});
+
+test("ticks of a book that is not a collection do not drop it from the count", () => {
+  const c = w("C", "read", { collection: false });
+  expect(countOf(compare([c], { [c.workId]: ["B-S1"] }), "stories")).toEqual([1, 5]);
+});
+
+test("two collections that hold each other are still counted, so their group never empties", () => {
+  const g: SeriesGrouping = {
+    groups: [{ kind: "stories", name: null, members: [gm("C", "stories", 1, { compilation: true }), gm("D", "stories", 2, { compilation: true })] }],
+    hidden: [], tagged: [],
+  };
+  const c = w("C", "read");
+  const d = w("D", "want_to_read");
+  expect(countOf(compare([c, d], { [c.workId]: ["B-D"], [d.workId]: ["B-C"] }, [], g), "stories")).toEqual([1, 2]);
+});
+
+test("an unread collection whose books are all read is not next up", () => {
+  const c = w("C", "want_to_read", { kind: "main", position: 0.5 });
+  const works = [c, w("M1", "read"), w("M2", "read")];
+  const next = (contents: Record<number, string[]>) => seriesStanding(applyKinds(compare(works, contents)));
+  expect(next({ [c.workId]: ["B-M1", "B-M2"] }).main).toBeNull();
+  // Positive control: with one book it holds still outside the ticks, it is next.
+  expect(next({}).main?.workId).toBe(c.workId);
+});
+
+test("read up to names the collection when the furthest read book was read in it", () => {
+  const c = w("C", "read", { kind: "main", position: 0.5, title: "My Deluxe" });
+  expect(readUpTo(applyKinds(compare([c], { [c.workId]: ["B-M1"] })))).toEqual({ title: "My Deluxe", workId: c.workId });
 });

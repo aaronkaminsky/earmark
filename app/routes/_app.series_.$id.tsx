@@ -29,7 +29,7 @@ import {
   loadComparison, markReadUpToHere, markWorkUnlistedOk, rejectWorkPairing, saveCollectionContents, setSeriesWorkStatus, setTreatAsCollection, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../lib/series-compare.server";
 import { removeCollectionStory, saveCollectionStories } from "../lib/collection-stories.server";
-import { groupLabel, seriesStanding, shownGroups, type GroupedComparison } from "../lib/series-standing";
+import { groupLabel, readUpTo, seriesStanding, shownGroups, type GroupedComparison } from "../lib/series-standing";
 import type { TrackMode } from "../lib/series-groups";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "../lib/follows.server";
 import {
@@ -73,8 +73,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       console.error("loading the Hardcover comparison failed:", e);
     }
   }
+  const progress = seriesProgress(db, seriesId);
   return {
-    ...seriesProgress(db, seriesId),
+    ...progress,
+    standing: pageStanding(progress, compare),
     addAuthor,
     mergeQ,
     otherSeries: seriesOtherThan(db, seriesId, mergeQ),
@@ -94,6 +96,26 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     compare,
     compareLoadable: !!source && matched && compare === null,
     compareError: url.searchParams.get("compareError"),
+  };
+}
+
+/** What the header card says: from the Hardcover comparison when there is one, else from the library's own books. */
+function pageStanding(p: ReturnType<typeof seriesProgress>, compare: GroupedComparison | null) {
+  const titleOf = (workId: number | null | undefined) => p.works.find((w) => w.workId === workId)?.title ?? null;
+  if (compare) {
+    const { main, also, waiting } = seriesStanding(compare);
+    return {
+      readUpTo: readUpTo(compare)?.title ?? titleOf(p.lastReadWorkId),
+      next: main ? { title: main.title, groupName: null } : also, waitingFor: waiting?.title ?? null,
+    };
+  }
+  const next = titleOf(p.nextUnreadWorkId);
+  const also = titleOf(p.alsoNext?.workId);
+  return {
+    readUpTo: titleOf(p.readUpToWorkId),
+    next: next != null ? { title: next, groupName: null }
+      : also != null ? { title: also, groupName: groupLabel({ kind: p.alsoNext!.kind, name: null }) } : null,
+    waitingFor: titleOf(p.waitingWorkId),
   };
 }
 
@@ -378,16 +400,12 @@ export async function action({ request, params }: Route.ActionArgs) {
 const TRACK_MODES = ["volumes", "issues"] as const satisfies readonly TrackMode[];
 
 function ComparisonSummary({ compare }: { compare: GroupedComparison }) {
-  const { main, also } = seriesStanding(compare);
   const groups = shownGroups(compare);
   return (
     <div className="mb-3 space-y-1 text-sm">
       {groups.length ? (
         <p>Progress: {groups.map((g) => `${groupLabel(g)} ${g.read}/${g.total}`).join(" · ")}</p>
       ) : null}
-      {main ? <p>Next up: {main.title}</p>
-        : also ? <p>Main series done; also unread: {also.title} ({also.groupName})</p>
-        : null}
     </div>
   );
 }
@@ -421,9 +439,7 @@ function kindGroups<T extends KindedWork>(works: T[]): { kind: SeriesKind; headi
 export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
   const rename = useActionData<typeof action>()?.rename;
-  const last = p.works.find((w) => w.workId === p.lastReadWorkId);
-  const next = p.works.find((w) => w.workId === p.nextUnreadWorkId);
-  const also = p.works.find((w) => w.workId === p.alsoNext?.workId);
+  const { readUpTo: upTo, next, waitingFor } = p.standing;
   const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const visibleIds = p.addableWorks.map((w) => w.id);
   const selected = new Set([...selectedRaw].filter((id) => visibleIds.includes(id)));
@@ -499,12 +515,10 @@ export default function SeriesPage() {
         )}
       />
       <Card className="mb-6 space-y-1 text-sm">
-        <p><strong className="font-semibold">Last read:</strong> {last ? last.title : "none"}</p>
-        {p.compare ? null : (
-          <p><strong className="font-semibold">Next up:</strong> {next
-            ? next.title
-            : also && p.alsoNext ? `${also.title} (${groupLabel({ kind: p.alsoNext.kind, name: null })})` : "caught up (or nothing tracked)"}</p>
-        )}
+        <p><strong className="font-semibold">Read up to:</strong> {upTo ?? "none"}</p>
+        <p><strong className="font-semibold">Next up:</strong> {next
+          ? `${next.title}${next.groupName ? ` (${next.groupName})` : ""}`
+          : waitingFor ? `nothing to read yet. Waiting for ${waitingFor}` : "caught up (or nothing tracked)"}</p>
       </Card>
 
       <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">

@@ -13,6 +13,16 @@ export function providerReleaseDate(raw: string | null | undefined): string | nu
   return d?.endsWith("-01-01") ? null : d;
 }
 
+/**
+ * Whether a book is still to come: flagged unpublished, dated after today, or, with no exact date, due in a later year.
+ */
+export function notOutYet(
+  b: { unpublished?: boolean; releaseDate: string | null | undefined; year: number | null | undefined }, now = new Date(),
+): boolean {
+  const date = providerReleaseDate(b.releaseDate);
+  return !!b.unpublished || (date ? date > now.toISOString().slice(0, 10) : b.year != null && b.year > now.getUTCFullYear());
+}
+
 /** "May 4, 2027". UTC on both sides, so the day never shifts with the timezone. */
 export function formatReleaseDate(d: string): string {
   return new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });

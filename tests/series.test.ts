@@ -1123,3 +1123,36 @@ test("seriesProgress offers an also-next book, stories before other, only when t
   expect(p.nextUnreadWorkId).toBeNull();
   expect(p.alsoNext).toEqual({ workId: ids[2], kind: "stories" });
 });
+
+test("read up to and next up go by the furthest numbered main book read, not the latest date", () => {
+  const db = createTestDb();
+  const { sid, ids } = seedKinds(db, [
+    { t: "A", pos: 1, status: "read" },
+    { t: "B", pos: 2, status: "read" },
+    { t: "C", pos: 3 },
+    { t: "Story", pos: 9, status: "read", kind: "stories" },
+  ]);
+  addConsumptionEvent(db, ids[0], { source: "manual", occurredAt: "2026-02-01T00:00:00Z" });
+  const p = seriesProgress(db, sid);
+  expect(p.lastReadWorkId).toBe(ids[0]);
+  expect(p.readUpToWorkId).toBe(ids[1]);
+  expect(p.nextUnreadWorkId).toBe(ids[2]);
+});
+
+test("read up to falls back to the latest read when no numbered main book is read", () => {
+  const db = createTestDb();
+  const { sid, ids } = seedKinds(db, [{ t: "A", pos: 1 }, { t: "Story", pos: 2, status: "read", kind: "stories" }]);
+  expect(seriesProgress(db, sid).readUpToWorkId).toBe(ids[1]);
+});
+
+test("seriesProgress skips books that aren't out yet and names the first as waiting", () => {
+  const db = createTestDb();
+  const { sid, ids } = seedKinds(db, [{ t: "A", pos: 1, status: "read" }, { t: "B", pos: 2, status: "want_to_read" }, { t: "Story", pos: 3, kind: "stories" }]);
+  db.update(work).set({ unpublished: true }).where(eq(work.id, ids[1])).run();
+  const p = seriesProgress(db, sid);
+  expect([p.nextUnreadWorkId, p.alsoNext, p.waitingWorkId]).toEqual([null, { workId: ids[2], kind: "stories" }, ids[1]]);
+  // Positive control: out, it is next and nothing is waited for.
+  db.update(work).set({ unpublished: false }).where(eq(work.id, ids[1])).run();
+  const out = seriesProgress(db, sid);
+  expect([out.nextUnreadWorkId, out.alsoNext, out.waitingWorkId]).toEqual([ids[1], null, null]);
+});

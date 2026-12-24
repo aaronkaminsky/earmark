@@ -15,8 +15,10 @@ import { addedFrom } from "../lib/added-from.server";
 import { expectsCreators } from "../lib/media";
 import { GAP } from "../lib/ui";
 import { BookFacts, IsbnList, type Fact } from "../components/BookFacts";
-import { EditPublished, EditType } from "../components/EditFacts";
-import { FIELD, TextField } from "../components/EditFields";
+import { EditPages, EditPublished, EditType } from "../components/EditFacts";
+import { FIELD, FieldError, TextField } from "../components/EditFields";
+import { EditEditions, FORMAT_LABEL, MatchOffer } from "../components/EditEditions";
+import { EditMatch, HardcoverRating, MatchFinder } from "../components/HardcoverMatch";
 import { EditNames } from "../components/EditNames";
 import { Credits } from "../components/Credits";
 import { RowMenu } from "../components/RowMenu";
@@ -36,7 +38,8 @@ import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
 import { EDIT_INTENTS, MEDIA_TYPES, type EditResult } from "../lib/book-edits";
-import { editBook, publishedText } from "../lib/book-edits.server";
+import { publishedText } from "../lib/book-edits.server";
+import { findMatches, matchState, saveBookEdit } from "../lib/hardcover-match.server";
 import { creatorNames } from "../lib/creators.server";
 import { editMode } from "../lib/edit-mode.server";
 import { isEditShortcut } from "../lib/nav";
@@ -101,8 +104,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
   // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
   maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
+  const isBook = w.mediaType === "book";
+  const source = getSeriesSource(db);
+  const hcQ = url.searchParams.get("hcQ")?.trim();
+  const searching = mode.editing && isBook && hcQ !== undefined && !!source?.findBooks;
   const page = {
     editing: mode.editing,
+    match: mode.editing && isBook ? await matchState(db, source, id) : null,
+    finder: searching ? { query: hcQ, ...(hcQ ? await findMatches(db, source, hcQ) : { books: [], error: null }) } : null,
     publishedText: publishedText(w),
     creatorNames: mode.editing ? creatorNames(db) : [],
     seriesNames: mode.editing ? seriesNotContainingWork(db, id, w.mediaType).map((s) => s.name) : [],
@@ -132,7 +141,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   const intent = String(form.get("intent"));
 
   if (EDIT_INTENTS.has(intent)) {
-    const result = editBook(getDb(), Number(params.id), form);
+    const db = getDb();
+    const result = await saveBookEdit(db, getSeriesSource(db), Number(params.id), form);
     return "error" in result ? data(result, { status: 400 }) : result;
   }
 
@@ -274,7 +284,6 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 const TYPE_LABEL = { book: "Book", movie: "Movie", tv: "TV", podcast: "Podcast" } as const;
-const FORMAT_LABEL = { print: "Print", ebook: "Ebook", audiobook: "Audiobook", other: "Other" } as const;
 
 /** The year, or "Unpublished" with its expected date or year, if any. */
 function YearLabel({ year, unpublished, releaseDate }: { year: number | null; unpublished: boolean; releaseDate: string | null }) {
@@ -298,7 +307,7 @@ function useEditShortcut(editing: boolean) {
 }
 
 export default function WorkPage() {
-  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, tags, lookingUp, neighbours, contents, collectedIn, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const merged = sp.get("merged");
@@ -327,12 +336,21 @@ export default function WorkPage() {
   const known: (Fact | false)[] = [
     editing ? { label: "Published", value: <EditPublished text={published} unpublished={unpublished} /> }
       : (unpublished || w.firstPublicationYear != null) && { label: "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /> },
-    isBook && !!w.pageCount && { label: "Pages", value: w.pageCount },
+    isBook && (editing ? { label: "Pages", value: <EditPages pages={w.pageCount} /> } : !!w.pageCount && { label: "Pages", value: w.pageCount }),
     editing ? { label: "Type", value: <EditType mediaType={w.mediaType} types={MEDIA_TYPES.map((t) => [t, TYPE_LABEL[t]] as const)} answer={collectionAnswer} hardcoverSays={hcCollection} /> }
       : { label: "Type", value: `${TYPE_LABEL[w.mediaType]}${collectionIsOn ? " · collection" : ""}` },
-    isBook && editions.length > 0 && { label: "Format", value: [...new Set(editions.map((e) => FORMAT_LABEL[e.format]))].join(", ") },
-    isBook && isbns.length > 0 && { label: "ISBN", value: <IsbnList isbns={isbns} /> },
-    isBook && !!rated && { label: "Hardcover", value: <span title={`${w.ratingsCount} ratings`}>{w.averageRating!.toFixed(1)} of 5</span> },
+    isBook && !editing && editions.length > 0 && { label: "Format", value: [...new Set(editions.map((e) => FORMAT_LABEL[e.format]))].join(", ") },
+    isBook && editing && { label: "ISBN and format", value: <EditEditions editions={editions} matchId={match?.bookId ?? null} /> },
+    isBook && !editing && isbns.length > 0 && { label: "ISBN", value: <IsbnList isbns={isbns} /> },
+    isBook && (!!rated || editing) && {
+      label: "Hardcover",
+      value: (
+        <>
+          {rated ? <HardcoverRating workId={w.id} rating={w.averageRating!} count={w.ratingsCount!} /> : null}
+          {match ? <EditMatch key={match.bookId} workId={w.id} match={match} query={[w.title, creators.find((c) => c.role === "author")?.name].filter(Boolean).join(" ")} /> : null}
+        </>
+      ),
+    },
     !!added.at && { label: "Added", value: <>{formatReleaseDate(added.at!)}{added.from ? <span className="block text-xs text-gray-500 dark:text-gray-400">{added.from}</span> : null}</> },
   ];
   const facts = known.filter((f): f is Fact => !!f);
@@ -346,7 +364,8 @@ export default function WorkPage() {
       ) : null}
 
       {/* Without JavaScript a refused save comes back as the page's own answer. */}
-      {failed && "error" in failed ? <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-400">{String(failed.error)}</p> : null}
+      {failed && "error" in failed ? <div className="mb-4 [&_span]:text-sm"><FieldError result={failed as EditResult} /></div> : null}
+      {failed && "saved" in failed ? <MatchOffer result={failed} matchId={match?.bookId ?? null} /> : null}
 
       <div className="relative mb-8 md:grid md:grid-cols-[184px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-10">
         <ChangeCover workId={w.id} coverSource={w.coverSource}>
@@ -390,10 +409,11 @@ export default function WorkPage() {
               )}
               <CollectedInLine collections={collectedIn} />
             </div>
+            {finder ? <MatchFinder key={`match-${w.id}`} workId={w.id} {...finder} /> : null}
             <YourCopy key={w.id} entry={entry} readings={readings} />
           </div>
           {isBook || w.description || editing ? (
-            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook } : undefined} />
+            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook, own: w.headlineOwn || w.subjectsOwn || w.pageCountOwn } : undefined} />
           ) : null}
           <CollectionBooks workId={w.id} lists={contents} />
           <SeriesNeighbours lists={neighbours} />

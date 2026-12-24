@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { externalId, pairingRejection, work } from "../app/db/schema";
+import { edition, externalId, pairingRejection, work } from "../app/db/schema";
 import { dueForDetails, fillDailyDetails, fillDetails, isDetailsFillRunning, maybeStartDetailsFill } from "../app/lib/book-details.server";
 import { ingestCandidate, mergeWorks } from "../app/lib/catalog.server";
 import type { MetadataProvider, SeriesSource, SourceDetails } from "../app/providers/types";
@@ -198,4 +198,55 @@ test("automatic runs wait while a whole library still needs its first run", asyn
   expect(await fillDailyDetails(db, s.sources, NOW)).toBe("50");
   expect(s.asked.ol).toHaveLength(50);
   expect(await fillDailyDetails(db, sources({ olFails: true }).sources, NOW)).toBe("failed (open library down)");
+});
+
+test("a lookup leaves the user's own tagline, tags and pages alone, even ones saved while it runs", async () => {
+  const db = createTestDb();
+  const a = book(db, { hardcover: "11" });
+  const b = book(db, { hardcover: "12" });
+  set(db, a.id, { headline: "Mine", headlineOwn: true, subjects: '["Mine"]', subjectsOwn: true });
+  const found = { headline: "Theirs", pages: 300, tags: ["Horror"], rating: 4, ratingsCount: 12 };
+  await run(db, sources({
+    byId: { 11: hc("11", found), 12: hc("12", found) },
+    during: () => set(db, b.id, { pageCount: 7, pageCountOwn: true }),
+  }));
+  expect(row(db, a.id)).toMatchObject({ headline: "Mine", subjects: '["Mine"]', pageCount: 300, averageRating: 4 });
+  expect(row(db, b.id)).toMatchObject({ headline: "Theirs", subjects: '["Horror"]', pageCount: 7 });
+});
+
+test("a match dropped, or an ISBN changed, while the lookup runs saves nothing and leaves the book due", async () => {
+  const db = createTestDb();
+  const dropped = book(db, { hardcover: "11" });
+  const refused = book(db, { isbn: "9780451457813" });
+  const changed = book(db, { isbn: "9780451458124" });
+  const found = { headline: "Theirs", description: plot("Someone") };
+  const s = sources({
+    byId: { 11: hc("11", found) }, byIsbn: { "9780451457813": hc("12", found), "9780451458124": hc("13", found) },
+    during: () => {
+      db.delete(externalId).where(eq(externalId.value, "11")).run();
+      db.insert(pairingRejection).values({ workId: refused.id, hardcoverBookId: "12" }).onConflictDoNothing().run();
+      db.update(edition).set({ isbn13: "9780451458445" }).where(eq(edition.workId, changed.id)).run();
+    },
+  });
+  await run(db, s);
+  for (const { id } of [dropped, refused, changed]) expect(row(db, id)).toMatchObject({ headline: null, description: null });
+  for (const { id } of [dropped, changed]) expect(row(db, id).detailsCheckedAt).toBeNull();
+});
+
+test("a looked-up cover fills only an empty Hardcover cover", async () => {
+  const db = createTestDb();
+  const a = book(db, { hardcover: "11" });
+  const b = book(db, { hardcover: "12" });
+  set(db, b.id, { hardcoverCoverUrl: "https://x/old.jpg" });
+  await run(db, sources({ byId: { 11: hc("11", { coverUrl: "https://x/11.jpg" }), 12: hc("12", { coverUrl: "https://x/12.jpg" }) } }));
+  expect([row(db, a.id).hardcoverCoverUrl, row(db, b.id).hardcoverCoverUrl]).toEqual(["https://x/11.jpg", "https://x/old.jpg"]);
+});
+
+test("a merge keeps either book's own tagline, tags and pages over found ones", () => {
+  const db = createTestDb();
+  const [kept, dropped] = [book(db).id, book(db).id];
+  set(db, kept, { headline: "Found", subjects: '["Found"]', pageCount: 5, pageCountOwn: true });
+  set(db, dropped, { headline: "Mine", headlineOwn: true, subjects: '["Mine"]', subjectsOwn: true, pageCount: 6, pageCountOwn: true });
+  mergeWorks(db, kept, dropped);
+  expect(row(db, kept)).toMatchObject({ headline: "Mine", headlineOwn: true, subjects: '["Mine"]', subjectsOwn: true, pageCount: 5, pageCountOwn: true });
 });

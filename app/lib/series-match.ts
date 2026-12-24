@@ -45,6 +45,12 @@ export function chooseSeries(name: string, votes: SeriesVote[]): SeriesVote | nu
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** A pasted hardcover.app/books/<slug> link. */
+export function parseHardcoverBookRef(input: string): { slug: string } | null {
+  const m = input.trim().match(/^(?:https?:\/\/)?(?:www\.)?hardcover\.app\/books\/([^/?#]+)/i);
+  return m && SLUG.test(m[1]) ? { slug: m[1] } : null;
+}
+
 /** A pasted series reference: a positive id, a hardcover.app/series/<slug> URL, or a bare slug. */
 export function parseHardcoverSeriesRef(input: string): { id: number } | { slug: string } | null {
   const s = input.trim();

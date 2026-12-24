@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { useFetcher } from "react-router";
+import { Link, useFetcher } from "react-router";
 import type { EditResult, Fields } from "../lib/book-edits";
 import { cn } from "../lib/cn";
 import { clearNotice } from "../lib/save-notice";
@@ -19,7 +19,11 @@ export function Hidden({ fields }: { fields: Fields }) {
 
 /** What went wrong, beside the field. A good save is announced by the toast instead. */
 export function FieldError({ result }: { result: EditResult | undefined }) {
-  return result && "error" in result ? <span role="alert" className="block text-xs text-red-700 dark:text-red-400">{result.error}</span> : null;
+  return result && "error" in result ? (
+    <span role="alert" className="block text-xs text-red-700 dark:text-red-400">{result.error}
+      {result.book ? <> <Link to={`/works/${result.book.id}`} className="underline underline-offset-2">Open it</Link></> : null}
+    </span>
+  ) : null;
 }
 
 /** Only without JavaScript, where nothing saves by itself. */
@@ -34,7 +38,7 @@ export function PlainSave({ label }: { label: string }) {
  */
 export function TextField({ id, name, label, value, fields, multiline, wrap, gap, placeholder, inputMode, className }: {
   id?: string; name: string; label: string; value: string; fields: Fields; multiline?: boolean; wrap?: boolean; gap?: boolean;
-  placeholder?: string; inputMode?: "decimal"; className?: string;
+  placeholder?: string; inputMode?: "decimal" | "numeric"; className?: string;
 }) {
   const fetcher = useFetcher<EditResult>();
   const [draft, setDraft] = useState(value);

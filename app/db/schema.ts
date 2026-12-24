@@ -17,10 +17,14 @@ export const work = sqliteTable("work", {
   description: text("description"),
   /** Where the plot came from. A user's own is never overwritten. */
   descriptionSource: text("description_source", { enum: ["user", "hardcover", "openlibrary", "googlebooks"] }),
-  /** A JSON array of up to six tags. */
+  /** A JSON array of tags: up to six when found. */
   subjects: text("subjects").notNull().default("[]"),
   headline: text("headline"),
   pageCount: integer("page_count"),
+  /** The user's own tags, tagline and page count, which nothing found replaces. */
+  subjectsOwn: integer("subjects_own", { mode: "boolean" }).notNull().default(false),
+  headlineOwn: integer("headline_own", { mode: "boolean" }).notNull().default(false),
+  pageCountOwn: integer("page_count_own", { mode: "boolean" }).notNull().default(false),
   /** Hardcover's average, 0 to 5, and how many ratings it rests on. */
   averageRating: real("average_rating"),
   ratingsCount: integer("ratings_count"),

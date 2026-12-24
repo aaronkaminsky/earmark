@@ -236,3 +236,49 @@ test("series: bad numbers, kinds and series are refused and change nothing", () 
 test("a book that is gone says so", () => {
   expect(save({ intent: "set_title", title: "X" }, 999)).toEqual({ error: "This book is no longer in your library." });
 });
+
+test("tagline and pages: a change is the user's, an unchanged save isn't, and Undo restores both", () => {
+  patch({ headline: "Found", pageCount: 200, detailsCheckedAt: "x" });
+  saved({ intent: "set_tagline", tagline: "Found" });
+  saved({ intent: "set_pages", pages: "200" });
+  expect(row()).toMatchObject({ headlineOwn: false, pageCountOwn: false });
+  const [line, pages] = [saved({ intent: "set_tagline", tagline: " My  line " }), saved({ intent: "set_pages", pages: "212" })];
+  expect(row()).toMatchObject({ headline: "My line", headlineOwn: true, pageCount: 212, pageCountOwn: true, detailsCheckedAt: "x" });
+  undo(line);
+  undo(pages);
+  expect(row()).toMatchObject({ headline: "Found", headlineOwn: false, pageCount: 200, pageCountOwn: false });
+});
+
+test("tagline and pages: emptied, they go back to the lookups, and Undo makes them the user's again", () => {
+  patch({ headline: "Mine", headlineOwn: true, pageCount: 9, pageCountOwn: true, detailsCheckedAt: "x" });
+  const line = saved({ intent: "set_tagline", tagline: "" });
+  expect(row()).toMatchObject({ headline: null, headlineOwn: false, detailsCheckedAt: null });
+  patch({ detailsCheckedAt: "x" });
+  const pages = saved({ intent: "set_pages", pages: "" });
+  expect(row()).toMatchObject({ pageCount: null, pageCountOwn: false, detailsCheckedAt: null });
+  undo(line);
+  undo(pages);
+  expect(row()).toMatchObject({ headline: "Mine", headlineOwn: true, pageCount: 9, pageCountOwn: true });
+});
+
+test("pages: a whole number from 1", () => {
+  for (const pages of ["0", "-3", "12.5", "lots", "1000000"]) expect(save({ intent: "set_pages", pages })).toEqual({ error: "Enter a whole number of pages." });
+  expect(row().pageCount).toBeNull();
+});
+
+test("tags: added, several at once, and removed without disturbing one that has a comma", () => {
+  const tags = () => [JSON.parse(row().subjects), row().subjectsOwn];
+  patch({ subjects: '["Dresden, Harry","Magic"]', detailsCheckedAt: "x" });
+  const added = saved({ intent: "add_tag", tag: " Noir , chicago,magic" });
+  expect(tags()).toEqual([["Dresden, Harry", "Magic", "Noir", "chicago"], true]);
+  undo(added);
+  expect(tags()).toEqual([["Dresden, Harry", "Magic"], false]);
+  const removed = saved({ intent: "remove_tag", tag: "Magic" });
+  expect([tags(), removed.saved]).toEqual([[["Dresden, Harry"], true], "Magic removed"]);
+  saved({ intent: "remove_tag", tag: "Dresden, Harry" });
+  expect([tags(), row().detailsCheckedAt]).toEqual([[[], false], null]);
+  expect(save({ intent: "add_tag", tag: " , " })).toEqual({ error: "Enter a tag." });
+  undo(removed);
+  expect(save({ intent: "add_tag", tag: "MAGIC" })).toEqual({ error: "That tag is already here." });
+  expect(save({ intent: "remove_tag", tag: "Gone" })).toHaveProperty("error");
+});

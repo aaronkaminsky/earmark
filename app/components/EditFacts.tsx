@@ -15,6 +15,14 @@ export function EditPublished({ text, unpublished }: { text: string; unpublished
   );
 }
 
+export function EditPages({ pages }: { pages: number | null }) {
+  return (
+    <div className="pt-1">
+      <TextField id="field-pages" name="pages" label="Pages" value={String(pages ?? "")} fields={{ intent: "set_pages" }} placeholder="Pages" inputMode="numeric" className={`${FIELD} min-w-14`} />
+    </div>
+  );
+}
+
 /** The type, and whether the book is a collection. `answer` is the user's own; null leaves it to Hardcover. */
 export function EditType({ mediaType, types, answer, hardcoverSays }: {
   mediaType: MediaType; types: readonly (readonly [string, string])[]; answer: boolean | null; hardcoverSays: boolean;

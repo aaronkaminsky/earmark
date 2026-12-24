@@ -1,6 +1,6 @@
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
-import type { CacheOpts, IsbnMembership, ListOpts, SourceDetails, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
+import type { BookHit, CacheOpts, IsbnMembership, ListOpts, SourceDetails, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -239,6 +239,16 @@ const rowDetails: SourceDetails = {
   ...plotDetails, bookId: "HC-RW-2", tags: ["Adventure"],
   description: `A cartographer walks the edge of the map to see who keeps moving it. ${"Every night the border shifts a little closer to home. ".repeat(6)}`,
 };
+// Plot Keeper's two books on Hardcover: its ISBN is the first's, and this other ISBN the second's.
+const annotatedDetails: SourceDetails = {
+  bookId: "HC-PL-2", headline: "Now with notes.", pages: 340, tags: ["Reference"], rating: 3.5, ratingsCount: 12,
+  description: "<p>The plots are still going missing, and this time the footnotes have something to say about it.</p>",
+};
+const PLOT_BOOKS: BookHit[] = [["HC-PL-1", "Plot Keeper", 2019], ["HC-PL-2", "Plot Keeper: Annotated", 2021]].map(([bookId, title, year]) => ({
+  bookId: String(bookId), title: String(title), authors: ["Plot Testauthor"], year: Number(year), slug: String(title).toLowerCase().replace(/\W+/g, "-"), coverUrl: null,
+}));
+const ANNOTATED_ISBN = "9780000000514";
+
 const detailsFound = new Map([[PLOT_ISBN, plotDetails], [rowBooks[1].isbns[0], rowDetails]]);
 
 const seriesEntries = new Map([[CANON_SERIES_ID, canonEntries], [COMPARE_SERIES_ID, compareEntries], [GROUP_SERIES_ID, groupEntries], [TALES_SERIES_ID, talesEntries], [FOLD_SERIES_ID, foldEntries], [FLAG_SERIES_ID, flagEntries], [BULK_SERIES_ID, bulkEntries]]);
@@ -334,9 +344,13 @@ export function fixtureSeriesSource(): SeriesSource {
       if (isbns.includes(FOLD_ISBN)) found.set(FOLD_ISBN, { bookId: "HC-FLD-COL", series: [foldMatch] });
       if (isbns.includes(FLAG_ISBN)) found.set(FLAG_ISBN, { bookId: "HC-FLG-V", series: [flagMatch] });
       if (isbns.includes(BULK_ISBN)) found.set(BULK_ISBN, { bookId: "HC-BLK-3", series: [bulkMatch] });
+      if (isbns.includes(PLOT_ISBN)) found.set(PLOT_ISBN, { bookId: "HC-PL-1", series: [] });
+      if (isbns.includes(ANNOTATED_ISBN)) found.set(ANNOTATED_ISBN, { bookId: "HC-PL-2", series: [] });
       return found;
     },
-    async detailsById() { return new Map(); },
+    async detailsById(ids) { return new Map([plotDetails, annotatedDetails].filter((d) => ids.includes(d.bookId)).map((d) => [d.bookId, d])); },
+    async findBooks(query) { return query.toLowerCase().includes("plot keeper") ? PLOT_BOOKS : []; },
+    async bookByRef(ref) { return PLOT_BOOKS.find((b) => ("id" in ref ? b.bookId === ref.id : b.slug === ref.slug)) ?? null; },
     async detailsByIsbn(isbns) { return new Map([...detailsFound].filter(([isbn]) => isbns.includes(isbn))); },
     async seriesByIsbn(isbns) {
       return new Map([...suggestFound].filter(([isbn]) => isbns.includes(isbn)));

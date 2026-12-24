@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Form } from "react-router";
 import { otherAuthors, splitBacklist, type BacklistRow } from "../lib/backlist";
 import { cn } from "../lib/cn";
+import type { CollectedIn } from "../lib/collected-in";
 import { LIBRARY_STATUSES } from "../lib/library-status";
 import { useRefreshWhile } from "../lib/use-refresh-while";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { CollectedInLine } from "./CollectedInLine";
 import { Input } from "./Input";
 import { LookUpLink } from "./LookUpLink";
 import { RowPlot } from "./RowPlot";
@@ -14,8 +16,10 @@ import { Select } from "./Select";
 const BULK_ID = "backlist-bulk";
 
 /** A creator's books that aren't in the library yet, to add or dismiss one at a time or together. */
-export function Backlist({ candidates, backlistQ, creatorName, looking }: {
+export function Backlist({ candidates, backlistQ, creatorName, looking, collectedIn }: {
   candidates: BacklistRow[]; backlistQ: string; creatorName: string; looking: boolean;
+  /** By row id, the collections in the library that hold the book. */
+  collectedIn: Record<number, CollectedIn[]>;
 }) {
   useRefreshWhile(looking && candidates.some((c) => !c.plotChecked));
   // Only rows on screen count: one added, dismissed or filtered away drops out of the selection.
@@ -61,6 +65,7 @@ export function Backlist({ candidates, backlistQ, creatorName, looking }: {
                   {others ? (
                     <span className="block text-xs text-gray-500 dark:text-gray-400" title={r.authors.join(", ")}>{others}</span>
                   ) : null}
+                  <CollectedInLine collections={collectedIn[r.id] ?? []} />
                   <RowPlot title={r.title} plot={r.plot} plotTags={r.plotTags} plotChecked={r.plotChecked} looking={looking} />
                 </div>
                 <Form method="post" className="flex items-center gap-1">

@@ -6,6 +6,7 @@ import { Backlist } from "../app/components/Backlist";
 import { createTestDb } from "../app/db/client.server";
 import { creator, follow, release } from "../app/db/schema";
 import { otherAuthors, splitBacklist, type BacklistRow } from "../app/lib/backlist";
+import type { CollectedIn } from "../app/lib/collected-in";
 import { creatorCandidates } from "../app/lib/releases.server";
 
 const row = (id: number, title: string, authors: string[]): BacklistRow => ({ id, title, publicationDate: "2020", authors, plot: null, plotTags: [], plotChecked: true });
@@ -41,8 +42,8 @@ test("other authors are named up to three, then counted", () => {
   expect(otherAuthors(["A. Penname"], "Ann Author")).toBe("by A. Penname");
 });
 
-function render(candidates: BacklistRow[], looking = false) {
-  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(Backlist, { candidates, backlistQ: "", creatorName: "Ann Author", looking }) }]);
+function render(candidates: BacklistRow[], looking = false, collectedIn: Record<number, CollectedIn[]> = {}) {
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(Backlist, { candidates, backlistQ: "", creatorName: "Ann Author", looking, collectedIn }) }]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/"] }));
 }
 
@@ -77,4 +78,12 @@ test("a row waiting for its plot says so only while a lookup runs", () => {
   expect(render([waiting], true)).toContain("Looking up the plot…");
   expect(render([waiting])).not.toContain("Looking up the plot…");
   expect(render([row(1, "Far Ship", ["Ann Author"])], true)).not.toContain("Looking up the plot…");
+});
+
+test("a row held by a collection names it, links to it and says what you did with it", () => {
+  const rows = [row(1, "Inside", ["Ann Author"]), row(2, "Outside", ["Ann Author"])];
+  const html = render(rows, false, { 1: [{ workId: 7, title: "Big Box", status: "read" }] }).replaceAll("<!-- -->", "");
+  expect(html).toMatch(/Collected in <span><a[^>]*href="\/works\/7"[^>]*>Big Box<\/a> · Read/);
+  expect(html.match(/Collected in/g)).toHaveLength(1);
+  expect(html.indexOf("Collected in")).toBeLessThan(html.indexOf("Select Outside"));
 });

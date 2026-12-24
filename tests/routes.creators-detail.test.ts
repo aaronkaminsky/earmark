@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { getDb } from "../app/db/client.server";
-import { creator, follow, libraryEntry, release, work, workCreator } from "../app/db/schema";
+import { collectionStory, creator, follow, libraryEntry, release, series, work, workCreator } from "../app/db/schema";
 import { ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { creatorDetail } from "../app/lib/creators.server";
 import { getCreatorFollow } from "../app/lib/follows.server";
@@ -336,4 +336,23 @@ test("add_selected adds every picked row as want to read, keeps a status already
     .innerJoin(work, eq(work.id, libraryEntry.workId)).where(eq(work.title, title)).all();
   expect(statusOf("Bulk One")).toEqual([{ s: "want_to_read" }]);
   expect(statusOf("Bulk Two")).toEqual([{ s: "read" }]);
+});
+
+test("the backlist says which row a collection in the library already holds", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: "BOX", title: "Story Box", authors: ["Box Author"], isbns: [], seriesName: "Box Saga" });
+  upsertLibraryEntry(db, workId, { status: "want_to_read" });
+  db.update(work).set({ isCollection: true }).where(eq(work.id, workId)).run();
+  const s = db.select().from(series).where(eq(series.name, "Box Saga")).get()!;
+  db.insert(collectionStory).values({ collectionWorkId: workId, seriesId: s.id, title: "Held Story", position: 1, createdAt: "2026-12-24" }).run();
+  const c = db.select().from(creator).where(eq(creator.name, "Box Author")).get()!;
+  const f = db.insert(follow).values({ targetType: "creator", targetId: c.id }).returning().get();
+  const add = (title: string) => db.insert(release).values({ followId: f.id, title, provider: "p", providerRef: title,
+    matchKey: matchKey(title, "Box Author"), state: "seen", rawData: JSON.stringify({ title, authors: ["Box Author"] }) }).returning().get().id;
+  const held = add("Held Story");
+  add("Loose Story");
+  const { loader } = await import("../app/routes/_app.creators_.$id");
+  const data = await (loader as any)({ request: await authedRequest(`http://x/creators/${c.id}`), params: { id: String(c.id) } });
+  expect(data.candidates).toHaveLength(2);
+  expect(data.collectedIn).toEqual({ [held]: [{ workId, title: "Story Box", status: "want_to_read" }] });
 });

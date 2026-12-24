@@ -374,3 +374,19 @@ test("saving Details keeps an untouched plot automatic, marks a changed one as y
   await save(" ");
   expect(read()).toMatchObject({ description: null, descriptionSource: null, detailsCheckedAt: null });
 });
+
+test("a book held by a collection says which one, with its status", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { collectionContent, externalId, work } = await import("../app/db/schema");
+  const { upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const [story, box] = [await makeWork(), await makeWork()];
+  expect(await render(story)).not.toContain("Collected in");
+  db.insert(externalId).values({ entityType: "work", entityId: story, provider: "hardcover", value: "HELD-1" }).run();
+  db.insert(collectionContent).values({ collectionWorkId: box, hardcoverBookId: "HELD-1", createdAt: "2026-12-24" }).run();
+  db.update(work).set({ title: "Big Box", isCollection: true }).where(eq(work.id, box)).run();
+  upsertLibraryEntry(db, box, { status: "read" });
+  expect((await render(story)).replaceAll("<!-- -->", "")).toMatch(new RegExp(`Collected in <span><a[^>]*href="/works/${box}"[^>]*>Big Box</a> · Read`));
+  expect(await render(box)).not.toContain("Collected in");
+});

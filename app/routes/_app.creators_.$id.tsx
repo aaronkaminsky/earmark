@@ -12,6 +12,8 @@ import { SeriesSuggestions } from "../components/SeriesSuggestions";
 import { getDb } from "../db/client.server";
 import { creator } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import type { CollectedIn } from "../lib/collected-in";
+import { collectionsForRows } from "../lib/collected-in.server";
 import { creatorDetail, CreatorNameTakenError, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
 import { FOLLOW_STATUSES, getCreatorFollow, setCreatorFollowStatus, type FollowStatus } from "../lib/follows.server";
 import { isLibraryStatus } from "../lib/library-status";
@@ -57,10 +59,16 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const candidates = needle
     ? allCandidates.filter((c) => c.title.toLowerCase().includes(needle))
     : allCandidates;
+  let collectedIn: Record<number, CollectedIn[]> = {};
+  try {
+    collectedIn = await collectionsForRows(db, getSeriesSource(db), candidates);
+  } catch (e) {
+    console.error("creator page: could not match the backlist with collections", e);
+  }
   return {
     creator: detail, mergeCandidates: creatorsOtherThan(db, id, mergeQ), mergeQ,
     follow: getCreatorFollow(db, id),
-    candidates, backlistQ, looking: isReleasePlotsRunning(),
+    candidates, collectedIn, backlistQ, looking: isReleasePlotsRunning(),
     suggest: await loadSuggestions(db, id, url.searchParams.get("suggest") === "1"),
   };
 }
@@ -179,7 +187,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function CreatorPage() {
-  const { creator, mergeCandidates, mergeQ, follow, candidates, backlistQ, looking, suggest } = useLoaderData<typeof loader>();
+  const { creator, mergeCandidates, mergeQ, follow, candidates, collectedIn, backlistQ, looking, suggest } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const rename = result && "rename" in result ? result.rename : undefined;
   const suggestError = result && "suggestError" in result ? result.suggestError : null;
@@ -241,7 +249,7 @@ export default function CreatorPage() {
 
       {suggest ? <SeriesSuggestions key={`suggest-${creator.id}`} {...suggest} error={suggestError ?? suggest.error} /> : null}
 
-      <Backlist key={creator.id} candidates={candidates} backlistQ={backlistQ} creatorName={creator.name} looking={looking} />
+      <Backlist key={creator.id} candidates={candidates} backlistQ={backlistQ} creatorName={creator.name} looking={looking} collectedIn={collectedIn} />
 
       <Card>
         <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">

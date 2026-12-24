@@ -430,6 +430,36 @@ test("a collection's own page can list what it holds: ticked books and typed sto
   expect((await list())[0].books.find((b) => b.title === "My Alpha")?.workId).toBe(alpha);
   // Without a source, only the typed stories are known.
   expect(await collectionListing(db, null, c, [s])).toEqual([
-    { seriesId: s.id, seriesName: "Tales Saga", books: [{ key: expect.any(String), title: "Tale Typed", number: 0.1, workId: null }], editable: false },
+    { seriesId: s.id, seriesName: "Tales Saga", books: [{ key: expect.any(String), title: "Tale Typed", number: 0.1, workId: null, listTitle: "Tale Typed", authors: [] }], editable: false },
   ]);
+});
+
+test("a book finds the collections that hold it, by its Hardcover link or, for a backlist row, by title and author", async () => {
+  const { collectionsHolding, collectionsForRows } = await import("../app/lib/collected-in.server");
+  const { getSeriesSource } = await import("../app/providers/index.server");
+  // Follows on from the test above: Tales Collected holds Alpha (in the library as My Alpha), Gamma and a typed story.
+  const db = getDb();
+  const source = getSeriesSource(db);
+  const workId = (title: string) => db.select().from(work).all().find((w) => w.title === title)!.id;
+  const [c, alpha] = [workId("Tales Collected"), workId("My Alpha")];
+  upsertLibraryEntry(db, c, { status: "read" });
+  const held = { workId: c, title: "Tales Collected", status: "read" };
+  expect(await collectionsHolding(db, source, alpha)).toEqual([held]);
+  expect(await collectionsHolding(db, source, c)).toEqual([]);
+
+  const row = (id: number, title: string, author: string) => ({ id, title, authors: [author] });
+  const rows = [
+    row(1, "Tale Gamma", "Tales Testauthor"), row(2, "tale typed (a story)", "Tales Testauthor"),
+    row(3, "Tale Beta", "Tales Testauthor"), row(4, "Tale Gamma", "Someone Else"),
+  ];
+  expect(await collectionsForRows(db, source, rows)).toEqual({ 1: [held], 2: [held] });
+  // Without the Hardcover list only the typed story has a title to match.
+  expect(await collectionsForRows(db, null, rows)).toEqual({ 2: [held] });
+
+  // Told it isn't a collection, it holds nothing, though its ticks are kept.
+  db.update(work).set({ isCollection: false }).where(eq(work.id, c)).run();
+  expect(await collectionsHolding(db, source, alpha)).toEqual([]);
+  expect(await collectionsForRows(db, source, rows)).toEqual({});
+  db.update(work).set({ isCollection: null }).where(eq(work.id, c)).run();
+  expect(await collectionsHolding(db, source, alpha)).toEqual([held]);
 });

@@ -6,7 +6,11 @@ import { loadComparison } from "./series-compare.server";
 import { contentsWork } from "./series-contents";
 import { allRows, rowNumber, rowTitle } from "./series-standing";
 
-export type ListedBook = { key: string; title: string; number: number | null; workId: number | null };
+export type ListedBook = {
+  key: string; title: string; number: number | null; workId: number | null;
+  /** Hardcover's title and authors, for matching; a typed story has its own title and no authors. */
+  listTitle: string; authors: string[];
+};
 export type CollectionListing = {
   seriesId: number; seriesName: string; books: ListedBook[];
   /** The series page offers its Contents dialog for this book. */
@@ -28,9 +32,10 @@ export async function collectionListing(
     const books = rows.filter((r) => ticked.has(r.member.externalId)).map((r): ListedBook => ({
       key: r.member.externalId, title: rowTitle(r), number: rowNumber(r),
       workId: r.kind === "owned" || r.kind === "assumed" ? r.work.workId : r.kind === "duplicate" ? r.works[0].workId : null,
+      listTitle: r.member.title, authors: r.member.authors,
     }));
     for (const st of collectionStories(db, s.id, [workId])[workId] ?? []) {
-      books.push({ key: `typed:${st.id}`, title: st.title, number: st.position, workId: null });
+      books.push({ key: `typed:${st.id}`, title: st.title, number: st.position, workId: null, listTitle: st.title, authors: [] });
     }
     books.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.title.localeCompare(b.title));
     const editable = rows.some((r) => contentsWork(r)?.workId === workId);

@@ -267,7 +267,7 @@ test("the margin lists what is known about a book, and leaves out what isn't", a
 
 test("up to five names show; more show four and a count", async () => {
   const names = ["Ann", "Bob", "Cy", "Di", "Ed", "Flo"].map((x) => `${x} Credit`);
-  const line = (html: string) => strip(html).match(/<p data-credits[^>]*>(.*?)<\/p>/s)?.[1].replace(/<[^>]*>/g, "").replaceAll("&amp;", "&") ?? null;
+  const line = (html: string) => strip(html).match(/<p data-credits[^>]*>(.*?)<\/p>/s)?.[1].split(/<[^>]*>/).join("").replaceAll("&amp;", "&") ?? null;
   expect(line(await render(await makeWork({ authors: names.slice(0, 5) })))).toBe("by Ann Credit, Bob Credit, Cy Credit, Di Credit & Ed Credit");
   expect(line(await render(await makeWork({ authors: names })))).toBe("by Ann Credit, Bob Credit, Cy Credit, Di Credit and 2 others");
   expect(line(await render(await makeWork({ authors: [] })))).toBeNull();

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the app and installs a launchd agent that serves it from login on, restarting it if it stops.
-# Run it again after updating the code or changing .env.
+# After updating the code or changing .env, use bounce.sh, which runs this when needed.
 #   --print      write the plist to stdout and change nothing
 #   --uninstall  unload the agent and remove its plist
 set -euo pipefail

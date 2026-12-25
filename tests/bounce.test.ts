@@ -2,7 +2,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+// Each test runs dozens of git commands, which can pass the usual 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 // The script runs against a throwaway clone, with stand-ins for npm, launchctl and the install script that log their calls.
 let root: string, origin: string, clone: string, env: NodeJS.ProcessEnv;

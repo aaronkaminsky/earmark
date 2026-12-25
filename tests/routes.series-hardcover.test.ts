@@ -49,6 +49,10 @@ function setHardcover(id: number, status: "matched" | "manual") {
 
 const row = (id: number) => getDb().select().from(series).where(eq(series.id, id)).get()!;
 
+/** The series page and the sections it is made of. */
+const pageSource = () => ["routes/_app.series_.$id", "components/SeriesHardcover", "components/SeriesBooks", "components/SeriesCandidates", "components/SeriesMaintenance"]
+  .map((f) => readFileSync(new URL(`../app/${f}.tsx`, import.meta.url), "utf8")).join("\n");
+
 test("the loader exposes a fresh series' Hardcover state, and hides it with no source", async () => {
   const id = seedSeries("Loader Saga", "9780000000202");
   expect((await load(id)).hardcover).toEqual({ status: null, name: null, slug: null });
@@ -272,12 +276,12 @@ test("Series maintenance appears only when asked for, with the right form open",
 test("Delete series… keeps its confirmation text", async () => {
   const id = seedSeries("Delete Menu Saga", "9780000000314");
   expect(menu(await renderPage(id))).toContain('value="delete_series"');
-  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  const src = pageSource();
   expect(src).toContain("Its books will stay in your library, just no longer grouped into this series.");
 });
 
 test("Find missing books and Rename keep the scroll position", () => {
-  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  const src = pageSource();
   for (const intent of ["find_missing", "rename"]) {
     const forms = [...src.matchAll(new RegExp(`<Form\\b[^>]*>\\s*<input type="hidden" name="intent" value="${intent}"`, "g"))];
     expect(forms.length).toBe(1);
@@ -366,7 +370,7 @@ test("no Hardcover section without a token or with a rejected token, but the not
 });
 
 test("Hardcover and Books forms that redirect back keep the scroll position", () => {
-  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  const src = pageSource();
   const intents = ["compare_load", "hardcover_unlink", "hardcover_match", "hardcover_set", "set_track_mode",
     "set_position", "remove_work", "add_works"];
   for (const intent of intents) {
@@ -377,7 +381,7 @@ test("Hardcover and Books forms that redirect back keep the scroll position", ()
 });
 
 test("the Books search and merge Filter GET forms keep the scroll position", () => {
-  const src = readFileSync(new URL("../app/routes/_app.series_.$id.tsx", import.meta.url), "utf8");
+  const src = pageSource();
   for (const label of ["Search works by author or title", "Filter merge targets by name"]) {
     const m = src.match(new RegExp(`<Form\\b[^>]*>(?:(?!</Form>)[\\s\\S])*aria-label="${label}"`));
     expect(m, label).not.toBeNull();

@@ -67,7 +67,7 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
         >
           <Search className="h-3.5 w-3.5" aria-hidden="true" />
           Search…
-          <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-500 dark:border-gray-700 dark:text-gray-400">⌘K</kbd>
+          <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-600 dark:border-gray-700 dark:text-gray-400">⌘K</kbd>
         </Link>
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {SIDEBAR_ITEMS.map((item) => (
@@ -81,7 +81,7 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
         <div className="mt-auto flex flex-col gap-0.5">
           <Link to="/add" className={cn(ITEM, "font-semibold text-gray-900 hover:bg-gray-200/60 dark:text-gray-100 dark:hover:bg-gray-800")}>
             <Plus className="h-4 w-4" aria-hidden="true" />Add book
-            <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-500 dark:border-gray-700">A</kbd>
+            <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-600 dark:border-gray-700 dark:text-gray-400">A</kbd>
           </Link>
           <RowMenu label="More" placement="above-left">
             <MenuRows items={MENU_ITEMS} />

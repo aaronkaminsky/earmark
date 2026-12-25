@@ -130,13 +130,13 @@ test("merge_duplicate_work rolls back the whole batch if a later sourceId in the
 });
 
 
-test("the library loader returns only rows", async () => {
+test("the library loader returns only rows and their total", async () => {
   const { loader } = await import("../app/routes/_app.library");
   const data = (await (loader as any)({
     request: await authedRequest("http://x/library"),
     params: {},
   })) as Record<string, unknown>;
-  expect(Object.keys(data)).toEqual(["rows"]);
+  expect(Object.keys(data)).toEqual(["rows", "total"]);
 });
 
 test("merge_duplicate_work leaves out a book already marked not a duplicate of the kept one", async () => {

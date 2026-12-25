@@ -10,6 +10,9 @@ import { SortLink } from "../components/SortLink";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { listAllCreators } from "../lib/creators.server";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = () => pageTitle("Creators");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -32,7 +35,7 @@ export default function CreatorsList() {
     <div>
       <PageHeader title="Creators" />
       <Form method="get" action="/creators" className="mb-6 flex flex-wrap gap-2">
-        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search creators" className="min-w-48 flex-1" />
+        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search creators" aria-label="Search creators" className="min-w-48 flex-1" />
         <Select name="works" defaultValue={sp.get("works") ?? ""} aria-label="Filter by works">
           <option value="">any</option>
           <option value="none">no works</option>

@@ -19,8 +19,11 @@ import { getProviders } from "../providers/index.server";
 import { UnavailableProviders } from "../providers/http.server";
 import { outageNotice, type UnavailableProvider } from "../providers/outage";
 import type { WorkCandidate } from "../providers/types";
+import { pageTitle } from "../lib/page-title";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
+
+export const meta = () => pageTitle("Add");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -162,8 +165,8 @@ export default function AddPage() {
     <div>
       <PageHeader title="Add" />
       <Form method="get" action="/add" className="mb-6 flex flex-wrap gap-2">
-        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" className="min-w-48 flex-1" />
-        <Input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" className="min-w-48 flex-1" />
+        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" aria-label="Title" className="min-w-48 flex-1" />
+        <Input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" aria-label="Author (optional)" className="min-w-48 flex-1" />
         <Button type="submit">Search</Button>
       </Form>
       <p className="mb-6 -mt-4 text-sm text-gray-500 dark:text-gray-400">

@@ -41,6 +41,7 @@ export function CoverThumb({
         <img
           src={coverUrl}
           alt=""
+          loading={size === "sm" ? "lazy" : undefined}
           className="h-full w-full object-cover"
           onError={() => setFailedUrl(coverUrl)}
         />

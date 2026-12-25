@@ -9,6 +9,9 @@ import { requireAuth } from "../lib/auth.server";
 import { setSeriesFollowStatus } from "../lib/follows.server";
 import { isMediaType, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { addWorkToSeries, createSeries, worksMatchingSearch } from "../lib/series.server";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = () => pageTitle("New series");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

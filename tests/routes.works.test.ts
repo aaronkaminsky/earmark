@@ -214,11 +214,11 @@ test("remove_work refuses to delete read history without the confirmation", asyn
   expect(await workExists(id)).toBe(true);
 });
 
-test("remove_work with the confirmation deletes the work and redirects with a notice", async () => {
+test("remove_work with the confirmation deletes the work and redirects to the Library", async () => {
   const id = await seedWork("RM2", "Remove Confirmed", { events: 1 });
   const res = await postWork(id, { intent: "remove_work", confirmHistory: "1" });
   expect(res.status).toBe(302);
-  expect(res.headers.get("location")).toBe("/library?removed=Remove%20Confirmed");
+  expect(res.headers.get("location")).toBe("/library");
   expect(await workExists(id)).toBe(false);
 });
 
@@ -260,7 +260,7 @@ test("merge_work merges the pair and redirects to the kept work, even when kept 
   const keep = await seedWork("MG7", "Merge Keeper", { status: "read" });
   const res = await postWork(page, { intent: "merge_work", keepId: String(keep), otherId: String(page) });
   expect(res.status).toBe(302);
-  expect(res.headers.get("location")).toBe(`/works/${keep}?merged=Merge%20Page%20Copy`);
+  expect(res.headers.get("location")).toBe(`/works/${keep}`);
   expect(await workExists(page)).toBe(false);
   expect(await workExists(keep)).toBe(true);
 });

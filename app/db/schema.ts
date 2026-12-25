@@ -302,3 +302,13 @@ export const gapIgnore = sqliteTable("gap_ignore", {
   seriesId: integer("series_id").notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 }, (t) => [primaryKey({ columns: [t.kind, t.workId, t.seriesId] })]);
+
+/** What a removal or merge changed, for an hour, so it can be undone. See undo.server.ts. */
+export const undoAction = sqliteTable("undo_action", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  label: text("label").notNull(),
+  /** The page to open once it is undone. */
+  path: text("path").notNull(),
+  changes: text("changes").notNull(),
+  createdAt: text("created_at").notNull(),
+});

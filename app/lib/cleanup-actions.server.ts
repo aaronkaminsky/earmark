@@ -1,10 +1,11 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { redirect } from "react-router";
-import { throwAsResponse } from "./action-error";
+import { notFound, throwAsResponse } from "./action-error";
 import type { Db } from "../db/client.server";
-import { series } from "../db/schema";
+import { series, work } from "../db/schema";
 import { mergeWorks, notDuplicatesOf } from "./catalog.server";
 import { setSeriesFollowStatus, suppressSeriesSuggestion } from "./follows.server";
+import { mergedBooks, recordUndo } from "./undo.server";
 
 export function handleCleanupAction(db: Db, form: FormData, redirectTarget: string): Response | null {
   const intent = String(form.get("intent"));
@@ -19,8 +20,12 @@ export function handleCleanupAction(db: Db, form: FormData, redirectTarget: stri
     // a later arrival puts both back in one group.
     const notDuplicates = notDuplicatesOf(db, targetId);
     try {
-      db.transaction(() => {
-        for (const sourceId of sourceIds) if (!notDuplicates.has(sourceId)) mergeWorks(db, targetId, sourceId);
+      const merging = sourceIds.filter((id) => !notDuplicates.has(id));
+      const kept = db.select().from(work).where(eq(work.id, targetId)).get();
+      if (!kept) throw notFound("work");
+      const dropped = db.select().from(work).where(inArray(work.id, merging)).all();
+      recordUndo(db, mergedBooks(dropped, kept), () => {
+        for (const sourceId of merging) mergeWorks(db, targetId, sourceId);
       });
     } catch (e) {
       throwAsResponse(e);

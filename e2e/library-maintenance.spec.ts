@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // Reserved fixture books (app/providers/fixture.server.ts): Maint Original, Maint Copy, Maint Omnibus.
 // Imported rows land as "read" with one read event each.
@@ -7,6 +7,9 @@ const jsonl = [
   '{"title":"Maint Copy / Maint Testauthor.","authors":["Testauthor, Maint."],"isbns":[],"series":[]}',
   '{"title":"Maint Omnibus / Maint Testauthor.","authors":["Testauthor, Maint."],"isbns":[],"series":[]}',
 ].join("\n");
+
+/** The message that floats over the page. */
+const toast = (page: Page) => page.locator("div.fixed[aria-live=polite]");
 
 test("remove a mistaken book, then merge a duplicate through search and preview", async ({ page }) => {
   await page.goto("/");
@@ -45,9 +48,19 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   await maintenance().getByLabel("I understand this book's read history will be deleted").check();
   await expect(remove).toBeEnabled();
   await remove.click();
-  await page.waitForURL(/\?removed=/);
-  await expect(page.getByRole("status")).toContainText('Removed "Maint Omnibus"');
+  await page.waitForURL(/\/library$/);
+  await expect(toast(page)).toContainText('Removed "Maint Omnibus"');
   expect((await page.goto(omnibusUrl))?.status()).toBe(404);
+
+  // The message has gone with the reload, but the sidebar still offers it, and it leads back to the book.
+  await page.goto("/series");
+  await expect(toast(page)).toBeEmpty();
+  await page.getByRole("link", { name: "Undo (1)" }).click();
+  await page.getByRole("button", { name: 'Undo: Removed "Maint Omnibus"' }).click();
+  await page.waitForURL(omnibusUrl);
+  await expect(toast(page)).toContainText('Undone: Removed "Maint Omnibus"');
+  await expect(page.locator("main").getByRole("button", { name: "Read", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: /^Undo \(/ })).toHaveCount(0);
 
   // Set up the merge: Original drops to want-to-read, Copy (read) gets a rating of 4.
   // Status and rating save in place; wait for the save itself, not just the pressed state.
@@ -80,9 +93,38 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   await expect(combined).toContainText("Rating: 4");
   await maintenance().getByRole("button", { name: "Confirm merge" }).click();
 
-  await page.waitForURL(new RegExp(`${new URL(originalUrl).pathname}\\?merged=`));
-  await expect(page.getByRole("status")).toContainText('Merged "Maint Copy" into this book.');
+  await page.waitForURL(originalUrl);
+  await expect(toast(page)).toContainText('Merged "Maint Copy" into "Maint Original"');
   await expect(page.locator("main").getByRole("button", { name: "Read", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("main").getByRole("button", { name: "4 stars" })).toHaveAttribute("aria-pressed", "true");
-  expect((await page.goto(copyUrl))?.status()).toBe(404);
+
+  // Undo from the message takes the merge apart: the copy opens, and the kept book is as it was.
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await page.waitForURL(copyUrl);
+  await expect(page.locator("main").getByRole("button", { name: "4 stars" })).toHaveAttribute("aria-pressed", "true");
+  await page.goto(originalUrl);
+  await expect(page.locator("main").getByRole("button", { name: "Want to read", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("main").getByRole("button", { name: "4 stars" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("on a phone, Undo sits in the top bar and its page fits", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+  await page.goto("/library?q=Maint+Omnibus");
+  await page.locator("main").getByRole("link", { name: "Maint Omnibus" }).first().click();
+  await page.waitForURL(/\/works\/\d+$/);
+  const url = page.url();
+  await page.goto(`${url}?manage=remove`);
+  await page.getByLabel("I understand this book's read history will be deleted").check();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.waitForURL(/\/library$/);
+  await page.getByRole("link", { name: "Undo (1)" }).click();
+  await expect(page.getByRole("heading", { name: "Undo" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "test-results/undo-phone.png" });
+  await page.getByRole("button", { name: 'Undo: Removed "Maint Omnibus"' }).click();
+  await page.waitForURL(url);
 });

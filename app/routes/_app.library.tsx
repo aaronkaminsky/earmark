@@ -49,18 +49,12 @@ export default function Library() {
   const [sp] = useSearchParams();
   const showing = (show: string) => {
     const next = new URLSearchParams(sp);
-    next.delete("removed");
     next.set("show", show);
     return `/library?${next}`;
   };
   return (
     <div>
       <PageHeader title="Library" />
-      {sp.get("removed") ? (
-        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
-          Removed "{sp.get("removed")}"
-        </p>
-      ) : null}
       <Form method="get" action="/library" className="mb-6 flex flex-wrap gap-2">
         <Input
           name="q" defaultValue={sp.get("q") ?? ""}

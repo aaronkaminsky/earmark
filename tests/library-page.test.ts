@@ -31,7 +31,7 @@ async function page(query: string) {
 const rowCount = (html: string) => html.match(/Shelf \d{3}/g)?.length ?? 0;
 
 test("the library shows 100 books at first, says so, and links to more", async () => {
-  const html = await page("?sort=title&type=book&removed=Gone");
+  const html = await page("?sort=title&type=book");
   expect(rowCount(html)).toBe(100);
   expect(html).toContain("Showing 100 of 230");
   expect(html).toContain('href="/library?sort=title&amp;type=book&amp;show=200"');

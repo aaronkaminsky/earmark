@@ -1,3 +1,4 @@
+import { ActionError, notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import { and, eq, ne } from "drizzle-orm";
 import { creator, externalId, follow, followSuppression, release, work, workCreator } from "../db/schema";
@@ -81,9 +82,9 @@ export class CreatorNameTakenError extends Error {
 
 export function renameCreator(db: Db, id: number, name: string): void {
   const next = name.trim().replace(/\s+/g, " ");
-  if (!next) throw new Error("a creator needs a name");
+  if (!next) throw new ActionError("a creator needs a name");
   const [row] = db.select().from(creator).where(eq(creator.id, id)).all();
-  if (!row) throw new Error("creator not found");
+  if (!row) throw notFound("creator");
   const collision = db.select().from(creator).where(ne(creator.id, id)).all()
     .find((c) => sameName(c.name, next));
   if (collision) {
@@ -96,9 +97,9 @@ export function renameCreator(db: Db, id: number, name: string): void {
 export function deleteCreator(db: Db, id: number): void {
   db.transaction(() => {
     const [row] = db.select().from(creator).where(eq(creator.id, id)).all();
-    if (!row) throw new Error("creator not found");
+    if (!row) throw notFound("creator");
     const links = db.select().from(workCreator).where(eq(workCreator.creatorId, id)).all();
-    if (links.length) throw new Error("this creator still has works");
+    if (links.length) throw new ActionError("this creator still has works");
     db.delete(externalId)
       .where(and(eq(externalId.entityType, "creator"), eq(externalId.entityId, id))).run();
     const [f] = db.select().from(follow)
@@ -155,9 +156,9 @@ export function addCreatorToWork(
   db: Db, workId: number, name: string, role: WorkCreatorRole,
 ): number {
   const next = name.trim().replace(/\s+/g, " ");
-  if (!next) throw new Error("a creator needs a name");
+  if (!next) throw new ActionError("a creator needs a name");
   const [w] = db.select().from(work).where(eq(work.id, workId)).all();
-  if (!w) throw new Error("work not found");
+  if (!w) throw notFound("work");
   return db.transaction(() => {
     const existing = db.select().from(creator).all().find((c) => sameName(c.name, next));
     const creatorId = existing
@@ -176,7 +177,7 @@ function creditExists(db: Db, workId: number, creatorId: number, role: string): 
 export function removeCreatorFromWork(
   db: Db, workId: number, creatorId: number, role: string,
 ): void {
-  if (!creditExists(db, workId, creatorId, role)) throw new Error("credit not found");
+  if (!creditExists(db, workId, creatorId, role)) throw notFound("credit");
   db.delete(workCreator).where(and(
     eq(workCreator.workId, workId),
     eq(workCreator.creatorId, creatorId),
@@ -192,7 +193,7 @@ export function removeCreatorFromWork(
 export function setWorkCreatorRole(
   db: Db, workId: number, creatorId: number, fromRole: string, toRole: WorkCreatorRole,
 ): void {
-  if (!creditExists(db, workId, creatorId, fromRole)) throw new Error("credit not found");
+  if (!creditExists(db, workId, creatorId, fromRole)) throw notFound("credit");
   if (fromRole === toRole) return;
   db.transaction(() => {
     db.insert(workCreator).values({ workId, creatorId, role: toRole }).onConflictDoNothing().run();
@@ -217,7 +218,7 @@ export function mergeCreators(db: Db, targetId: number, sourceId: number): void 
   if (targetId === sourceId) return;
   const [target] = db.select().from(creator).where(eq(creator.id, targetId)).all();
   const [source] = db.select().from(creator).where(eq(creator.id, sourceId)).all();
-  if (!target || !source) throw new Error("creator not found");
+  if (!target || !source) throw notFound("creator");
 
   db.transaction(() => {
     // 1-2. Repoint the source's credits one row at a time. A bulk UPDATE would hit the

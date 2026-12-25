@@ -1,4 +1,5 @@
 import { redirect } from "react-router";
+import { throwAsResponse } from "./action-error";
 import type { Db } from "../db/client.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import type { LibraryStatus } from "./import.server";
@@ -39,8 +40,8 @@ export function handleReleaseAction(db: Db, form: FormData, redirectTarget: stri
   let workId: number;
   try {
     workId = addReleaseToLibrary(db, releaseId, { status: status as LibraryStatus, linkSeries });
-  } catch {
-    throw new Response("release not found", { status: 404 });
+  } catch (e) {
+    throwAsResponse(e);
   }
   return redirect(intent === "add_elsewhere" ? `/works/${workId}` : redirectTarget);
 }

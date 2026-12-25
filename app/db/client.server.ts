@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { databasePath } from "../lib/config.server";
 import { matchKey } from "../lib/normalize";
+import { purgeProviderCache } from "../lib/provider-cache.server";
 import { mergeDuplicateSeries } from "../lib/series.server";
 import * as schema from "./schema";
 
@@ -27,6 +28,7 @@ function create(path: string) {
   migrate(db, { migrationsFolder: "drizzle" });
   const mergedCount = mergeDuplicateSeries(db);
   if (mergedCount > 0) console.log(`merged ${mergedCount} duplicate series`);
+  purgeProviderCache(db);
   return db;
 }
 

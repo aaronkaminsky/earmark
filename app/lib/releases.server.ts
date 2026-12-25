@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import { creator, externalId, follow, jobRun, libraryEntry, release, series, work } from "../db/schema";
 import type { PlotFields } from "./backlist";
@@ -473,10 +474,10 @@ export function addReleaseToLibrary(
   opts: { status: LibraryStatus; linkSeries: boolean; preserveExistingStatus?: boolean },
 ): number {
   const [r] = db.select().from(release).where(eq(release.id, releaseId)).all();
-  if (!r) throw new Error("release not found");
+  if (!r) throw notFound("release");
   if (!r.rawData) throw new Error("release has no payload");
   const [f] = db.select().from(follow).where(eq(follow.id, r.followId)).all();
-  if (!f) throw new Error("release not found");
+  if (!f) throw notFound("release");
   const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
   return db.transaction(() => {
     const { workId, created } = ingestCandidate(db, bare as WorkCandidate);
@@ -515,7 +516,7 @@ export async function checkSeriesNow(
   seriesSource: SeriesSource | null = null,
 ): Promise<CheckResult & { followCreated: boolean }> {
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
-  if (!s) throw new Error("series not found");
+  if (!s) throw notFound("series");
   let f = getSeriesFollow(db, seriesId);
   let followCreated = false;
   if (!f) {
@@ -538,7 +539,7 @@ export async function checkCreatorNow(
   providers: MetadataProvider[],
 ): Promise<CheckResult & { followCreated: boolean }> {
   const [c] = db.select().from(creator).where(eq(creator.id, creatorId)).all();
-  if (!c) throw new Error("creator not found");
+  if (!c) throw notFound("creator");
   let f = getCreatorFollow(db, creatorId);
   let followCreated = false;
   if (!f) {
@@ -611,7 +612,7 @@ export function dismissReleases(db: Db, releaseIds: number[]): void {
       const res = db.update(release)
         .set({ state: "dismissed", updatedAt: new Date().toISOString() })
         .where(eq(release.id, id)).run();
-      if (res.changes === 0) throw new Error("release not found");
+      if (res.changes === 0) throw notFound("release");
     }
   });
 }

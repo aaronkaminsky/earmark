@@ -20,7 +20,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   // resolve intent defaults to source "sjpl" / status "read", which would misrecord
   // an owned-but-unread book as read from library history.
   const [batch] = db.select().from(importBatch).where(eq(importBatch.id, Number(params.batchId))).all();
-  if (batch?.source === "photo") throw new Response("not found", { status: 404 });
+  if (!batch || batch.source === "photo") throw new Response("not found", { status: 404 });
   const items = db.select().from(importItem)
     .where(eq(importItem.batchId, Number(params.batchId))).all()
     .map((i) => {
@@ -69,7 +69,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   // this is the only thing standing in the way. Self-contained on purpose — it must
   // not depend on processBatch's !isPhoto gate in another file.
   const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
-  if (batch?.source === "photo") throw new Response("not found", { status: 404 });
+  if (!batch || batch.source === "photo") throw new Response("not found", { status: 404 });
 
   const form = await request.formData();
   const intent = String(form.get("intent"));

@@ -149,6 +149,16 @@ test("mergeWorks moves editions, creators, consumption events, and deletes the s
   expect(creators).toEqual([{ name: "Some Author" }]);
 });
 
+test("mergeWorks keeps the creators of both works", () => {
+  const db = createTestDb();
+  const { workId: targetId } = ingestCandidate(db, { provider: "t", externalId: "C1", title: "Alpha", authors: ["Writer One"], isbns: [] });
+  const { workId: sourceId } = ingestCandidate(db, { provider: "t", externalId: "C2", title: "Beta", authors: ["Artist Two"], isbns: [] });
+  mergeWorks(db, targetId, sourceId);
+  const names = db.select({ name: creator.name }).from(workCreator)
+    .innerJoin(creator, eq(creator.id, workCreator.creatorId)).where(eq(workCreator.workId, targetId)).all().map((c) => c.name);
+  expect(names.sort()).toEqual(["Artist Two", "Writer One"]);
+});
+
 test("mergeWorks keeps the target's series link and drops the source's when both are linked", () => {
   const db = createTestDb();
   const { workId: targetId } = ingestCandidate(db, {

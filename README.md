@@ -229,7 +229,7 @@ there hasn't been a good one for 36 hours.
 | Variable | Default | Meaning |
 |---|---|---|
 | `BACKUP_DIR` | `data/backups` | Where snapshots go. Point it at a synced folder (Dropbox, etc.) for an off-machine copy. |
-| `BACKUP_KEEP_DAILY` | `14` | The newest N snapshots are kept. |
+| `BACKUP_KEEP_DAILY` | `14` | The last snapshot of each of the newest N days is kept, and every one from the newest two. |
 | `BACKUP_KEEP_MONTHLY` | `12` | The earliest snapshot of each of the newest N months is also kept. |
 
 Pruning only deletes files named like `app-YYYYMMDD-HHMMSS.db`.

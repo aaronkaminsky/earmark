@@ -80,11 +80,16 @@ if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
 fi
 launchctl bootstrap "$DOMAIN" "$PLIST"
 for _ in $(seq 50); do
-  if curl -fs -o /dev/null "http://localhost:$PORT/login"; then
+  # /health opens the library, which is when a database update runs; the login page never touches it.
+  if curl -fs -o /dev/null "http://localhost:$PORT/health"; then
     echo "installed $LABEL: serving http://localhost:$PORT, repo $REPO, log $LOG"
     exit 0
   fi
   sleep 0.2
 done
+if curl -s -o /dev/null "http://localhost:$PORT/login"; then
+  echo "installed $LABEL, but the app can't open the library; see $LOG, and Restoring in README.md if you need a backup" >&2
+  exit 1
+fi
 echo "installed $LABEL, but the app isn't answering on port $PORT; see $LOG" >&2
 exit 1

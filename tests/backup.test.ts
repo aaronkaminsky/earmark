@@ -18,6 +18,18 @@ test("daily keeps the newest N regardless of input order", () => {
   expect(selectKeep(names, { daily: 2, monthly: 0 })).toEqual(new Set([n("20261002"), n("20261003")]));
 });
 
+test("several snapshots in a day count as one day: older days keep their last, the newest two keep all", () => {
+  const at = (day: string, time: string) => `app-202610${day}-${time}.db`;
+  const names = [
+    at("01", "030000"), at("02", "030000"), at("02", "140000"), at("02", "180000"),
+    at("03", "030000"), at("03", "150000"), at("04", "030000"), at("04", "160000"),
+  ];
+  expect([...selectKeep(names, { daily: 3, monthly: 0 })].sort()).toEqual([
+    at("02", "180000"), at("03", "030000"), at("03", "150000"), at("04", "030000"), at("04", "160000"),
+  ]);
+  expect([...selectKeep(names, { daily: 1, monthly: 0 })].sort()).toEqual([at("04", "030000"), at("04", "160000")]);
+});
+
 test("monthly keeps each month's earliest snapshot, across a year boundary", () => {
   const names = [n("20261215"), n("20261203"), n("20270102"), n("20270120"), n("20261130")];
   expect(selectKeep(names, { daily: 0, monthly: 2 })).toEqual(new Set([n("20261203"), n("20270102")]));
@@ -96,6 +108,16 @@ test("the snapshot includes writes still in the WAL and is one self-contained fi
   handles.push(snap);
   expect(snap.pragma("journal_mode", { simple: true })).toBe("delete");
   expect((snap.prepare("SELECT COUNT(*) AS n FROM work").get() as { n: number }).n).toBe(50);
+});
+
+test("the snapshot leaves out space the library has freed", async () => {
+  const src = walSource(1);
+  const db = handles[0];
+  db.exec("CREATE TABLE junk (x)");
+  db.prepare("INSERT INTO junk VALUES (zeroblob(1000000))").run();
+  db.exec("DELETE FROM junk");
+  const { path } = await backupDatabase({ dbPath: src, destDir: join(dir, "backups"), retention, now: new Date(2026, 9, 19, 3, 0, 0) });
+  expect(statSync(path).size).toBeLessThan(100_000);
 });
 
 /**

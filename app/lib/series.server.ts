@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { coverSql } from "./covers.server";
@@ -45,7 +46,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
   db.transaction(() => {
     const [target] = db.select().from(series).where(eq(series.id, targetId)).all();
     const [source] = db.select().from(series).where(eq(series.id, sourceId)).all();
-    if (!target || !source) throw new Error("series not found");
+    if (!target || !source) throw notFound("series");
     const { type: sourceType } = seriesTypeOf(db, sourceId);
     const byWork = new Map(
       db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
@@ -228,7 +229,7 @@ export function seriesOtherThan(db: Db, seriesId: number, q?: string): { id: num
 export function deleteSeries(db: Db, seriesId: number): void {
   db.transaction(() => {
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
-    if (!s) throw new Error("series not found");
+    if (!s) throw notFound("series");
     db.delete(seriesWork).where(eq(seriesWork.seriesId, seriesId)).run();
     db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, seriesId)).run();
     db.run(sql`DELETE FROM kept_position WHERE series_id = ${seriesId}`);

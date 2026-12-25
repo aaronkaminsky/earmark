@@ -16,6 +16,7 @@ import { KindForm, SeriesComparison } from "../components/SeriesComparison";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { series, work } from "../db/schema";
+import { throwAsResponse } from "../lib/action-error";
 import { requireAuth } from "../lib/auth.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { GAP } from "../lib/ui";
@@ -68,8 +69,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const addAuthor = url.searchParams.get("addAuthor")?.trim() ?? "";
   const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
   const row = db.select().from(series).where(eq(series.id, seriesId)).get();
+  if (!row) throw new Response("series not found", { status: 404 });
   const source = getSeriesSource(db);
-  const matched = !!row && (row.hardcoverStatus === "matched" || row.hardcoverStatus === "manual");
+  const matched = (row.hardcoverStatus === "matched" || row.hardcoverStatus === "manual");
   let compare: GroupedComparison | null = null;
   if (source && matched) {
     try {
@@ -93,7 +95,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     findError: url.searchParams.get("findError") === "1",
     findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
     providerNames: getProviders(db).map((p) => p.name),
-    hardcover: source && row
+    hardcover: source
       ? { status: row.hardcoverStatus, name: row.hardcoverName, slug: row.hardcoverSlug }
       : null,
     hardcoverAuthRejected: hardcoverAuthRejected(),
@@ -228,8 +230,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (intent === "delete_series") {
     try {
       deleteSeries(getDb(), Number(params.id));
-    } catch {
-      throw new Response("series not found", { status: 404 });
+    } catch (e) {
+      throwAsResponse(e);
     }
     return redirect("/series");
   }
@@ -407,8 +409,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (!Number.isInteger(targetId)) throw new Response("bad target", { status: 400 });
   try {
     mergeSeries(getDb(), targetId, Number(params.id));
-  } catch {
-    throw new Response("series not found", { status: 404 });
+  } catch (e) {
+    throwAsResponse(e);
   }
   return redirect(`/series/${targetId}`);
 }

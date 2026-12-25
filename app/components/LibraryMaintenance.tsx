@@ -4,6 +4,7 @@ import {
   eventsText, NO_UNDO, removalSummaryText, seriesText, STATUS_LABEL,
   type MergeCandidate, type MergePreview, type WorkSnapshot,
 } from "../lib/merge-entries";
+import { mediaTypeLabel } from "../lib/media";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -30,7 +31,7 @@ function SnapshotColumn({ heading, s }: { heading: string; s: WorkSnapshot }) {
   return (
     <div role="group" aria-label={heading} className="min-w-56 flex-1 space-y-1 text-sm">
       <h3 className="font-semibold">{heading}: {s.title}</h3>
-      <p>{s.authors.join(", ") || "no creators"} · {s.mediaType}{s.firstPublicationYear ? ` · ${s.firstPublicationYear}` : ""}</p>
+      <p>{s.authors.join(", ") || "no creators"} · {mediaTypeLabel(s.mediaType)}{s.firstPublicationYear ? ` · ${s.firstPublicationYear}` : ""}</p>
       <p>ISBNs: {s.isbns.join(", ") || "none"}</p>
       <p>Status: {s.entry ? STATUS_LABEL[s.entry.status] : "not in library"}{s.entry?.rating ? ` · rating ${s.entry.rating}` : ""}</p>
       {s.entry?.notes ? <p className="whitespace-pre-wrap">Notes: {s.entry.notes}</p> : null}

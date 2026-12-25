@@ -472,26 +472,26 @@ test("add_works links every selected work and keeps the search in the redirect",
   expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, s.id)).all()).toHaveLength(2);
 });
 
-test("add_works rejects a batch containing a different media type and writes nothing", async () => {
+test("add_works takes books and films together, and the series is then Mixed", async () => {
   const { db, s, ids } = batchSeriesFixture("Batch Mixed Series", ["Good Book"]);
   const [film] = db.insert(work).values({ title: "Batch Film", mediaType: "movie" }).returning().all();
-
-  const { action } = await import("../app/routes/_app.series_.$id");
-  const form = new FormData();
-  form.set("intent", "add_works");
-  form.append("workId", String(ids[0]));
-  form.append("workId", String(film.id));
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
-      params: { id: String(s.id) },
-    });
-  } catch (e) { caught = e; }
-
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(400);
-  expect(db.select().from(seriesWork).where(eq(seriesWork.seriesId, s.id)).all()).toHaveLength(0);
+  const { action, loader } = await import("../app/routes/_app.series_.$id");
+  const send = async (fields: [string, string][]) => {
+    const form = new FormData();
+    for (const [k, v] of fields) form.append(k, v);
+    return (action as any)({ request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }), params: { id: String(s.id) } });
+  };
+  const type = async () => {
+    const d = await (loader as any)({ request: await authedRequest(`http://x/series/${s.id}`), params: { id: String(s.id) } });
+    return [d.mediaType, d.typeOwn, d.automaticType];
+  };
+  await send([["intent", "add_works"], ["workId", String(ids[0])], ["workId", String(film.id)]]);
+  expect(await type()).toEqual(["mixed", false, "mixed"]);
+  expect(await send([["intent", "set_type"], ["type", "book"]])).toEqual({ ok: true });
+  expect(await type()).toEqual(["book", true, "mixed"]);
+  await send([["intent", "set_type"], ["type", ""]]);
+  expect(await type()).toEqual(["mixed", false, "mixed"]);
+  await expect(send([["intent", "set_type"], ["type", "opera"]])).rejects.toMatchObject({ status: 400 });
 });
 
 test("add_works 404s when one selected work does not exist", async () => {

@@ -7,18 +7,15 @@ import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
 import { setSeriesFollowStatus } from "../lib/follows.server";
+import { isMediaType, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { addWorkToSeries, createSeries, worksMatchingSearch } from "../lib/series.server";
-
-const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
-type MediaType = (typeof MEDIA_TYPES)[number];
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const url = new URL(request.url);
   const name = url.searchParams.get("name")?.trim() ?? "";
   const rawType = url.searchParams.get("mediaType") ?? "";
-  const mediaType: MediaType = MEDIA_TYPES.includes(rawType as MediaType)
-    ? (rawType as MediaType) : "book";
+  const mediaType = isMediaType(rawType) ? rawType : "book";
   const author = url.searchParams.get("author")?.trim() ?? "";
   const works = worksMatchingSearch(getDb(), author, mediaType)
     .map((w, i) => ({ ...w, defaultPosition: i + 1 }));
@@ -30,10 +27,8 @@ export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
 
   const rawType = String(form.get("mediaType") ?? "book");
-  if (!MEDIA_TYPES.includes(rawType as MediaType)) {
-    throw new Response("bad media type", { status: 400 });
-  }
-  const mediaType = rawType as MediaType;
+  if (!isMediaType(rawType)) throw new Response("bad media type", { status: 400 });
+  const mediaType = rawType;
 
   const picked: { workId: number; position: number | null }[] = [];
   for (const raw of form.getAll("workId")) {
@@ -80,8 +75,8 @@ export default function NewSeriesPage() {
       <Form method="post">
         <div className="mb-2 flex flex-wrap gap-2">
           <Input name="name" defaultValue={name} placeholder="Series name" className="min-w-48 flex-1" />
-          <Select name="mediaType" defaultValue={mediaType}>
-            {MEDIA_TYPES.map((t) => <option key={t}>{t}</option>)}
+          <Select name="mediaType" defaultValue={mediaType} aria-label="Type">
+            {MEDIA_TYPES.map((t) => <option key={t} value={t}>{mediaTypeLabel(t)}</option>)}
           </Select>
           <Input name="author" defaultValue={author} placeholder="Author or title" className="min-w-48 flex-1" aria-label="Search your library by author or title" />
           <Button type="submit" formMethod="get" formAction="/series/new" variant="secondary">Find books</Button>

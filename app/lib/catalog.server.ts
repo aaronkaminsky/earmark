@@ -10,9 +10,12 @@ import { mergeCovers } from "./covers.server";
 import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
 import type { LibraryStatus } from "./import.server";
+import { sortNewBook } from "./graphic-novels.server";
+import { READING_SQL, type MediaType } from "./media";
 import { combineEntries } from "./merge-entries";
+import { addWorkToSeries, createSeries } from "./series.server";
 import { nameFits, sameTitle } from "./scan-title";
-import { cleanIsbn, looseDuplicateKey, matchKey, normalizeSeriesName, otherIsbnForm } from "./normalize";
+import { cleanIsbn, looseDuplicateKey, matchKey, otherIsbnForm } from "./normalize";
 
 export function findWorkByMatchKey(db: Db, key: string, skip: (workId: number) => boolean = () => false): number | null {
   const rows = db.$client.prepare(
@@ -58,7 +61,7 @@ export function findOwnedByScan(db: Db, book: { title: string; authors: string[]
      JOIN library_entry le ON le.work_id = w.id
      JOIN work_creator wc ON wc.work_id = w.id
      JOIN creator c ON c.id = wc.creator_id
-     WHERE w.media_type = 'book'`,
+     WHERE w.media_type IN ${READING_SQL}`,
   ).all() as { id: number; title: string; name: string }[];
   const fits = rows.filter((r) => sameTitle(r.title, book.title) && book.authors.some((a) => nameFits(a, r.name)));
   if (new Set(fits.map((r) => r.id)).size !== 1) return null;
@@ -133,19 +136,9 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
     .onConflictDoNothing().run();
 
   if (c.seriesName) {
-    const mediaType = c.mediaType ?? "book";
-    const wanted = normalizeSeriesName(c.seriesName);
-    const match = db.select().from(series).all()
-      .find((s) => s.mediaType === mediaType && normalizeSeriesName(s.name) === wanted);
-    let seriesId: number;
-    if (match) {
-      seriesId = match.id;
-    } else {
-      const [s] = db.insert(series).values({ name: c.seriesName, mediaType }).returning().all();
-      seriesId = s.id;
-    }
-    db.insert(seriesWork).values({ seriesId, workId: w.id, position: c.seriesPosition })
-      .onConflictDoNothing().run();
+    const { seriesId } = createSeries(db, { name: c.seriesName, mediaType: c.mediaType ?? "book" });
+    addWorkToSeries(db, seriesId, w.id, c.seriesPosition);
+    sortNewBook(db, w.id);
   }
 
   return { workId: w.id, created: true };
@@ -154,6 +147,8 @@ export function ingestCandidate(db: Db, c: WorkCandidate): { workId: number; cre
 export type HandBook = {
   title: string; authors: string[]; year: number | null; isbn: string | null;
   status: LibraryStatus; seriesId: number | null; position: number | null;
+  /** The type the user chose. Left out, it is a book unless its series says otherwise. */
+  mediaType?: MediaType;
 };
 
 /**
@@ -173,7 +168,9 @@ export function addBookByHand(db: Db, input: HandBook): { workId: number; create
         if (found) return { workId: found.workId, created: false };
       }
     }
-    const [w] = db.insert(work).values({ title: b.title, firstPublicationYear: b.year }).returning().all();
+    const [w] = db.insert(work).values({
+      title: b.title, firstPublicationYear: b.year, ...(b.mediaType ? { mediaType: b.mediaType, typeOwn: true } : {}),
+    }).returning().all();
     for (const name of b.authors) {
       db.insert(creator).values({ name }).onConflictDoNothing().run();
       const [cr] = db.select().from(creator).where(eq(creator.name, name)).all();
@@ -182,7 +179,10 @@ export function addBookByHand(db: Db, input: HandBook): { workId: number; create
     if (b.isbn) {
       db.insert(edition).values({ workId: w.id, isbn13: b.isbn.length === 13 ? b.isbn : null, isbn10: b.isbn.length === 10 ? b.isbn : null }).run();
     }
-    if (b.seriesId != null) db.insert(seriesWork).values({ seriesId: b.seriesId, workId: w.id, position: b.position }).run();
+    if (b.seriesId != null) {
+      addWorkToSeries(db, b.seriesId, w.id, b.position);
+      sortNewBook(db, w.id);
+    }
     upsertLibraryEntry(db, w.id, { status: b.status });
     recordManualRead(db, w.id, b.status);
     return { workId: w.id, created: true };
@@ -351,6 +351,8 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     db.run(sql`UPDATE collection_item SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
     db.run(sql`UPDATE collection_item SET work_id = ${targetId} WHERE work_id = ${sourceId}`);
     db.run(sql`DELETE FROM collection_item WHERE work_id = collection_work_id`);
+    if (source.typeOwn && !target.typeOwn) db.update(work).set({ mediaType: source.mediaType, typeOwn: true }).where(eq(work.id, targetId)).run();
+    if (source.comicLabel) db.update(work).set({ comicLabel: true }).where(eq(work.id, targetId)).run();
     mergeCovers(db, targetId, sourceId);
     mergeDetails(db, targetId, sourceId);
 

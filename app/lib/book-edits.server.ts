@@ -2,14 +2,17 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { creator, follow, series, seriesWork, work, workCreator } from "../db/schema";
 import { EDITION_INTENTS, saveEdition } from "./book-editions.server";
-import { MEDIA_TYPES, Refused, type EditResult, type Fields, type MediaType } from "./book-edits";
+import { Refused, type EditResult, type Fields } from "./book-edits";
 import { addCreatorToWork, deleteCreator, removeCreatorFromWork, setWorkCreatorRole } from "./creators.server";
 import { MATCH_INTENTS, saveMatch } from "./hardcover-match.server";
+import { isMediaType, type MediaType } from "./media";
+import { normalizeSeriesName } from "./normalize";
 import { calendarDate } from "./read-date";
 import { formatReleaseDate, parseReleaseDate } from "./release-date";
 import { isWorkCreatorRole } from "./roles";
 import { isSeriesKind, type SeriesKind } from "./series-kinds";
 import { addWorkToSeries, createSeries, deleteSeries, removeWorkFromSeries, setSeriesKind, setWorkPosition } from "./series.server";
+import { familyOf, seriesFamilies } from "./series-type.server";
 import { unpublishedOnSave } from "./unpublished.server";
 
 type Work = typeof work.$inferSelect;
@@ -186,15 +189,21 @@ function membershipOf(db: Db, w: Work, form: FormData) {
 
 const text = (v: string | number | null) => String(v ?? "");
 
+/** The series the user typed: one for this type of book if there is one, else any by that name, else a new one. */
+function seriesNamed(db: Db, name: string, mediaType: MediaType): { seriesId: number; created: boolean } {
+  const named = seriesFamilies(db).filter((s) => normalizeSeriesName(s.name) === normalizeSeriesName(name));
+  const found = named.find((s) => s.family === familyOf(mediaType)) ?? named[0];
+  return found ? { seriesId: found.id, created: false } : createSeries(db, { name, mediaType });
+}
+
 function addToSeries(db: Db, w: Work, form: FormData): EditResult {
   const position = positionFrom(form.get("position"));
   const kind = kindFrom(form.get("kind"));
   const name = String(form.get("name") ?? "").trim().replace(/\s+/g, " ");
   if (!name && form.get("seriesId") === null) throw new Refused("Enter a series name.");
-  const target = name ? createSeries(db, { name, mediaType: w.mediaType }) : { seriesId: Number(form.get("seriesId")), created: false };
+  const target = name ? seriesNamed(db, name, w.mediaType) : { seriesId: Number(form.get("seriesId")), created: false };
   const s = db.select().from(series).where(eq(series.id, target.seriesId)).get();
   if (!s) throw new Refused("That series no longer exists.");
-  if (s.mediaType !== w.mediaType) throw new Refused(`${s.name} is a series of a different type.`);
   const there = db.select().from(seriesWork).where(and(eq(seriesWork.seriesId, s.id), eq(seriesWork.workId, w.id))).get();
   if (there) throw new Refused(`This book is already in ${s.name}.`);
   addWorkToSeries(db, s.id, w.id, position);
@@ -246,10 +255,10 @@ function save(db: Db, w: Work, form: FormData): EditResult {
       return { ok: true, saved: "Title saved", undo: { intent: "set_title", title: w.title } };
     }
     case "set_type": {
-      const mediaType = form.get("mediaType") as MediaType;
-      if (!MEDIA_TYPES.includes(mediaType)) throw new Refused("That isn't a type.");
-      set({ mediaType });
-      return { ok: true, saved: "Type saved", undo: { intent: "set_type", mediaType: w.mediaType } };
+      const mediaType = form.get("mediaType");
+      if (!isMediaType(mediaType)) throw new Refused("That isn't a type.");
+      set({ mediaType, typeOwn: ownOnSave(form, true) });
+      return { ok: true, saved: "Type saved", undo: { intent: "set_type", mediaType: w.mediaType, own: w.typeOwn ? "1" : "0" } };
     }
     case "set_published": return { ok: true, saved: "Published saved", undo: savePublished(db, w, form) };
     case "set_plot": return { ok: true, saved: "Plot saved", undo: savePlot(db, w, form) };

@@ -1,3 +1,4 @@
+import type { MediaType } from "../lib/media";
 import type { SeriesGrouping, TrackMode } from "../lib/series-groups";
 
 export interface WorkCandidate {
@@ -11,7 +12,7 @@ export interface WorkCandidate {
   language?: string;
   seriesName?: string;
   seriesPosition?: number;
-  mediaType?: "book" | "movie" | "tv" | "podcast";
+  mediaType?: MediaType;
   /** The raw plot, when a search result carries one. */
   description?: string;
   /** Found by a looser search than the title as scanned, so it is offered but not ticked. */

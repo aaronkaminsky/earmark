@@ -1,5 +1,6 @@
 import { useFetcher } from "react-router";
-import type { EditResult, MediaType } from "../lib/book-edits";
+import type { EditResult } from "../lib/book-edits";
+import type { MediaType } from "../lib/media";
 import { TEXT_BUTTON } from "../lib/ui";
 import { CheckField, FieldError, FIELD, Hidden, PickField, TextField } from "./EditFields";
 

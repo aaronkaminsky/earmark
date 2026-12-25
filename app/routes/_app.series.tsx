@@ -17,6 +17,7 @@ import { requireAuth } from "../lib/auth.server";
 import { cn } from "../lib/cn";
 import { nextUpWidget } from "../lib/dashboard.server";
 import { FOLLOW_STATUSES, setSeriesFollowStatus } from "../lib/follows.server";
+import { isSeriesType, mediaTypeLabel, SERIES_TYPES } from "../lib/media";
 import { newReleasesBySeries } from "../lib/releases.server";
 import { listAllSeries } from "../lib/series.server";
 import { getSeriesSource } from "../providers/index.server";
@@ -63,12 +64,14 @@ export async function loader({ request }: Route.LoaderArgs) {
     return list.map((r) => ({ ...r, newCount: r.followStatus === "active" ? (news.get(r.id) ?? 0) : 0 }));
   };
   const q = url.searchParams.get("q") ?? undefined;
+  const typeParam = url.searchParams.get("type");
+  const mediaType = isSeriesType(typeParam) ? typeParam : undefined;
   if (followParam === UP_NEXT) {
     // Followed series with something to read next: the same rows Now's Up next counts.
     const ids = new Set((await nextUpWidget(db, getSeriesSource(db), Infinity)).map((r) => r.seriesId));
-    return { rows: withNew(listAllSeries(db, { q, followStatus: "active", sort, dir }).filter((r) => ids.has(r.id))) };
+    return { rows: withNew(listAllSeries(db, { q, followStatus: "active", mediaType, sort, dir }).filter((r) => ids.has(r.id))) };
   }
-  const rows = withNew(listAllSeries(db, { q, followStatus, sort, dir }));
+  const rows = withNew(listAllSeries(db, { q, followStatus, mediaType, sort, dir }));
   return { rows };
 }
 
@@ -86,6 +89,10 @@ export default function SeriesList() {
             <option value="">any follow status</option>
             {FOLLOW_FILTERS.map((f) => <option key={f} value={f}>{FOLLOW_FILTER_LABELS[f]}</option>)}
             <option value={UP_NEXT}>up next</option>
+          </Select>
+          <Select name="type" defaultValue={sp.get("type") ?? ""} aria-label="Type">
+            <option value="">any type</option>
+            {SERIES_TYPES.map((t) => <option key={t} value={t}>{mediaTypeLabel(t)}</option>)}
           </Select>
           <Button type="submit">Search</Button>
         </Form>
@@ -125,7 +132,7 @@ export default function SeriesList() {
                   <td className="px-4 py-2">
                     <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
                       <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                      {r.mediaType}
+                      {mediaTypeLabel(r.mediaType)}
                     </span>
                   </td>
                   <td className="px-4 py-2 tabular-nums">{r.workCount}</td>

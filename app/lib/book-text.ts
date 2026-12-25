@@ -58,6 +58,10 @@ export function cleanPlot(raw: unknown): string | null {
 
 const SHELF = /^(juvenile |young adult )?fiction$|^(comics|comic books)( & graphic novels)?$|^comic books, strips.*$|^graphic novels?$|^literature$|^english literature$|^general$|^books?$|^novels?$|^reading list$|bestseller|new york times|^nonfiction$|-paced$|^literature & fiction$|^science fiction & fantasy$/i;
 
+/** The sources' many names for comics: "Comics", "Comics & graphic novels, fantasy", "Pirates -- Comic books, strips, etc". */
+const COMIC = /(?<![\w-])(comics?|graphic novels?|manga)\b/i;
+export const hasComicLabel = (labels: readonly string[]): boolean => labels.some((l) => COMIC.test(l));
+
 /** At most six short tags. "Fiction, science fiction, general" and "COMICS / Horror" become the part that says something. */
 export function cleanTags(raw: string[]): string[] {
   const out = new Map<string, string>();

@@ -2,9 +2,11 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
 import { coverSql } from "./covers.server";
+import { isReading, READING_SQL, type MediaType, type SeriesType } from "./media";
 import { normalizeSeriesName } from "./normalize";
 import { notOutYet } from "./release-date";
 import type { SeriesKind } from "./series-kinds";
+import { familyOf, seriesFamilies, seriesTypeOf, seriesTypeSql } from "./series-type.server";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
 // every row. Pair with `LIKE ? ESCAPE '\'`.
@@ -38,36 +40,13 @@ const MAIN_UNFINISHED_COUNT =
 const FOLLOW_STATUS_RANK =
   "CASE f.status WHEN 'active' THEN 0 WHEN 'archived' THEN 1 ELSE 2 END";
 
-export function restampSeriesMediaTypes(db: Db): number {
-  let changed = 0;
-  for (const s of db.select().from(series).all()) {
-    const counts = db.$client.prepare(
-      `SELECT w.media_type t, count(*) n FROM series_work sw
-       JOIN work w ON w.id = sw.work_id
-       WHERE sw.series_id = ? GROUP BY w.media_type ORDER BY n DESC`,
-    ).all(s.id) as { t: "book" | "movie" | "tv" | "podcast"; n: number }[];
-    if (!counts.length) continue;
-    const top = counts.filter((c) => c.n === counts[0].n);
-    if (top.length > 1 || top[0].t === s.mediaType) continue;
-    const majority = top[0].t;
-    const [collision] = db.select().from(series)
-      .where(and(eq(series.name, s.name), eq(series.mediaType, majority))).all();
-    if (collision) {
-      mergeSeries(db, collision.id, s.id);
-    } else {
-      db.update(series).set({ mediaType: majority }).where(eq(series.id, s.id)).run();
-    }
-    changed++;
-  }
-  return changed;
-}
-
 export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
   if (targetId === sourceId) return;
   db.transaction(() => {
     const [target] = db.select().from(series).where(eq(series.id, targetId)).all();
     const [source] = db.select().from(series).where(eq(series.id, sourceId)).all();
     if (!target || !source) throw new Error("series not found");
+    const { type: sourceType } = seriesTypeOf(db, sourceId);
     const byWork = new Map(
       db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
         .map((l) => [l.workId, l]),
@@ -140,7 +119,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     db.delete(seriesMergeUndo).run();
     db.insert(seriesMergeUndo).values({
       sourceName: source.name,
-      sourceMediaType: source.mediaType,
+      sourceMediaType: sourceType,
       targetSeriesId: targetId,
       movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position, kind: l.kind, wasOnTargetBefore: byWork.has(l.workId) }))),
       repointedFollowId,
@@ -197,41 +176,39 @@ export function worksNotInSeries(
   db: Db,
   seriesId: number,
   query: string,
-): { id: number; title: string; firstPublicationYear: number | null; authorName: string | null }[] {
+): { id: number; title: string; mediaType: MediaType; firstPublicationYear: number | null; authorName: string | null }[] {
   const term = query.trim();
   if (!term) return [];
   const like = likeContains(term);
   return db.$client.prepare(
-    `SELECT w.id, w.title, w.first_publication_year firstPublicationYear,
+    `SELECT w.id, w.title, w.media_type mediaType, w.first_publication_year firstPublicationYear,
             MIN(CASE WHEN c.name LIKE ? ESCAPE '\\' THEN c.name END) matchedAuthor,
             MIN(c.name) anyAuthor
      FROM work w
-     JOIN series s ON s.id = ?
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
-     WHERE w.media_type = s.media_type
-       AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = ? AND sw.work_id = w.id)
+     WHERE NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = ? AND sw.work_id = w.id)
      GROUP BY w.id
      HAVING w.title LIKE ? ESCAPE '\\' OR matchedAuthor IS NOT NULL
      ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
-  ).all(like, seriesId, seriesId, like).map((r) => {
-    const row = r as { id: number; title: string; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
+  ).all(like, seriesId, like).map((r) => {
+    const row = r as { id: number; title: string; mediaType: MediaType; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
     return {
       id: row.id,
       title: row.title,
+      mediaType: row.mediaType,
       firstPublicationYear: row.firstPublicationYear,
       authorName: row.matchedAuthor ?? row.anyAuthor,
     };
   });
 }
 
-export function seriesNotContainingWork(db: Db, workId: number, mediaType: string): { id: number; name: string }[] {
+export function seriesNotContainingWork(db: Db, workId: number): { id: number; name: string }[] {
   return db.$client.prepare(
     `SELECT s.id, s.name FROM series s
-     WHERE s.media_type = ?
-       AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = s.id AND sw.work_id = ?)
+     WHERE NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.series_id = s.id AND sw.work_id = ?)
      ORDER BY s.name COLLATE NOCASE`,
-  ).all(mediaType, workId) as { id: number; name: string }[];
+  ).all(workId) as { id: number; name: string }[];
 }
 
 export function seriesOtherThan(db: Db, seriesId: number, q?: string): { id: number; name: string }[] {
@@ -281,10 +258,10 @@ function latestRead<T extends { status: string | null; lastReadAt: string | null
 }
 
 export function seriesProgress(db: Db, seriesId: number) {
-  const [meta] = db.$client.prepare("SELECT name, media_type mediaType FROM series WHERE id=?")
-    .all(seriesId) as { name: string; mediaType: string }[];
+  const typed = seriesTypeOf(db, seriesId);
+  const [meta] = db.select({ name: series.name }).from(series).where(eq(series.id, seriesId)).all();
   const works = db.$client.prepare(
-    `SELECT w.id workId, w.title, sw.position, sw.kind, le.status,
+    `SELECT w.id workId, w.title, w.media_type mediaType, sw.position, sw.kind, le.status,
             w.unpublished, w.release_date releaseDate, w.first_publication_year year,
             ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
@@ -308,7 +285,7 @@ export function seriesProgress(db: Db, seriesId: number) {
               w.first_publication_year IS NULL, w.first_publication_year,
               w.title COLLATE NOCASE`,
   ).all(seriesId) as {
-    workId: number; title: string; position: number | null; kind: SeriesKind | null; status: string | null;
+    workId: number; title: string; mediaType: MediaType; position: number | null; kind: SeriesKind | null; status: string | null;
     unpublished: number; releaseDate: string | null; year: number | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
   }[];
@@ -341,7 +318,9 @@ export function seriesProgress(db: Db, seriesId: number) {
 
   return {
     seriesName: meta?.name ?? "(unknown)",
-    mediaType: meta?.mediaType ?? "book",
+    mediaType: typed.type,
+    typeOwn: typed.own,
+    automaticType: typed.automatic,
     works,
     /** The latest read by date, in any group. */
     lastReadWorkId,
@@ -368,7 +347,7 @@ export function undoLastMerge(db: Db): number {
 
     const [newSource] = db.insert(series).values({
       name: snap.sourceName,
-      mediaType: snap.sourceMediaType as "book" | "movie" | "tv" | "podcast",
+      mediaType: snap.sourceMediaType,
     }).returning().all();
 
     const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; kind?: SeriesKind | null; wasOnTargetBefore: boolean }[];
@@ -385,6 +364,11 @@ export function undoLastMerge(db: Db): number {
           .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
       }
       db.insert(seriesWork).values({ seriesId: newSource.id, workId, position, kind: kind ?? null }).run();
+    }
+
+    // The type it was shown with. Its works give another one only if the user had set it.
+    if (seriesTypeOf(db, newSource.id).type !== snap.sourceMediaType) {
+      db.update(series).set({ typeOwn: true }).where(eq(series.id, newSource.id)).run();
     }
 
     if (snap.repointedFollowId !== null) {
@@ -412,6 +396,7 @@ export function listAllSeries(
   opts: {
     q?: string;
     followStatus?: "active" | "archived" | "none";
+    mediaType?: SeriesType;
     sort?: "name" | "mediaType" | "workCount" | "followStatus";
     dir?: "asc" | "desc";
   } = {},
@@ -429,21 +414,26 @@ export function listAllSeries(
     followFilter = "AND f.status = ?";
     params.push(opts.followStatus);
   }
+  let typeFilter = "";
+  if (opts.mediaType) {
+    typeFilter = `AND ${seriesTypeSql("s")} = ?`;
+    params.push(opts.mediaType);
+  }
   const sortCol = {
     name: "s.name COLLATE NOCASE",
-    mediaType: "s.media_type",
+    mediaType: "mediaType",
     workCount: "workCount",
     followStatus: FOLLOW_STATUS_RANK,
   }[opts.sort ?? "name"] ?? "s.name COLLATE NOCASE";
   const dir = opts.dir === "desc" ? "DESC" : "ASC";
   return db.$client.prepare(
-    `SELECT s.id, s.name, s.media_type mediaType, count(sw.work_id) workCount, f.status followStatus,
+    `SELECT s.id, s.name, ${seriesTypeSql("s")} mediaType, count(sw.work_id) workCount, f.status followStatus,
             ${UNFINISHED_COUNT} unreadCount, ${MAIN_UNFINISHED_COUNT} mainUnreadCount
      FROM series s
      LEFT JOIN series_work sw ON sw.series_id = s.id
      LEFT JOIN library_entry le ON le.work_id = sw.work_id
      LEFT JOIN follow f ON f.target_type = 'series' AND f.target_id = s.id
-     WHERE 1=1 ${qFilter} ${followFilter}
+     WHERE 1=1 ${qFilter} ${followFilter} ${typeFilter}
      GROUP BY s.id
      ORDER BY ${sortCol} ${dir}, s.name COLLATE NOCASE`,
   ).all(...params) as {
@@ -454,8 +444,8 @@ export function listAllSeries(
 
 export function mergeDuplicateSeries(db: Db): number {
   const groups = new Map<string, { id: number; name: string }[]>();
-  for (const s of db.select().from(series).all()) {
-    const key = `${normalizeSeriesName(s.name)}|${s.mediaType}`;
+  for (const s of seriesFamilies(db)) {
+    const key = `${normalizeSeriesName(s.name)}|${s.family}`;
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
   let merged = 0;
@@ -475,12 +465,13 @@ export function mergeDuplicateSeries(db: Db): number {
 
 export function createSeries(
   db: Db,
-  { name, mediaType }: { name: string; mediaType: "book" | "movie" | "tv" | "podcast" },
+  { name, mediaType }: { name: string; mediaType: MediaType },
 ): { seriesId: number; created: boolean } {
   const wanted = normalizeSeriesName(name);
-  const match = db.select().from(series).all()
-    .find((s) => s.mediaType === mediaType && normalizeSeriesName(s.name) === wanted);
-  if (match) return { seriesId: match.id, created: false };
+  const match = seriesFamilies(db).find((s) => s.family === familyOf(mediaType) && normalizeSeriesName(s.name) === wanted);
+  // A series that now holds works of another type still has the name for the type it was made with.
+  const taken = match ?? db.select().from(series).where(and(eq(series.name, name), eq(series.mediaType, mediaType))).get();
+  if (taken) return { seriesId: taken.id, created: false };
   const [s] = db.insert(series).values({ name, mediaType }).returning().all();
   return { seriesId: s.id, created: true };
 }
@@ -490,7 +481,7 @@ export function createSeries(
 export function worksMatchingSearch(
   db: Db,
   q: string,
-  mediaType: string,
+  mediaType: MediaType,
 ): { id: number; title: string; firstPublicationYear: number | null; authorName: string | null }[] {
   const term = q.trim();
   if (!term) return [];
@@ -502,11 +493,11 @@ export function worksMatchingSearch(
      FROM work w
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
-     WHERE w.media_type = ?
+     WHERE ${isReading(mediaType) ? `w.media_type IN ${READING_SQL}` : "w.media_type = ?"}
      GROUP BY w.id
      HAVING w.title LIKE ? ESCAPE '\\' OR matchedAuthor IS NOT NULL
      ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
-  ).all(like, mediaType, like).map((r) => {
+  ).all(like, ...(isReading(mediaType) ? [] : [mediaType]), like).map((r) => {
     const row = r as { id: number; title: string; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
     return {
       id: row.id,

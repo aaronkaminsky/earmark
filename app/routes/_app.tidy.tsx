@@ -7,6 +7,7 @@ import { Select } from "../components/Select";
 import { PageHeader } from "../components/PageHeader";
 import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import { ReleasesInbox } from "../components/ReleasesInbox";
+import { GraphicNovelQuestions } from "../components/GraphicNovelQuestions";
 import { WaitingScans } from "../components/WaitingScans";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
@@ -16,7 +17,8 @@ import { suggestedFollows } from "../lib/follows.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
 import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
-import { mediaTypeLabel } from "../lib/media";
+import { isReading, mediaTypeLabel } from "../lib/media";
+import { graphicNovelQuestions, makeGraphicNovels, settleBooks, undoSorting } from "../lib/graphic-novels.server";
 import { formatReleaseDate } from "../lib/release-date";
 import { waitingScans } from "../lib/scan.server";
 import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
@@ -35,6 +37,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     suggestions: suggestedFollows(db, -1),
     gaps: listDataGaps(db),
     waiting: waitingScans(db),
+    comics: graphicNovelQuestions(db),
   };
 }
 
@@ -80,6 +83,18 @@ export async function action({ request }: Route.ActionArgs) {
     if (workId === null) throw new Response("bad work", { status: 400 });
     markPublishedSeen(db, workId);
     return redirect("/tidy");
+  }
+
+  if (form.get("intent") === "sort_books" || form.get("intent") === "undo_sort") {
+    const as = form.get("as");
+    const ids = String(form.get("ids") ?? "").split(",").map((p) => positiveInt(p));
+    if (as !== "graphic_novel" && as !== "book") throw new Response("bad type", { status: 400 });
+    if (ids.some((id) => id === null)) throw new Response("bad work", { status: 400 });
+    if (form.get("intent") === "undo_sort") {
+      undoSorting(db, as, ids as number[]);
+      return { ok: true };
+    }
+    return { sorted: as, ids: (as === "graphic_novel" ? makeGraphicNovels : settleBooks)(db, ids as number[]) };
   }
 
   if (form.get("intent") === "not_duplicate") {
@@ -156,7 +171,7 @@ function GapList({ title, count, tone = "accent", children }: { title: string; c
 }
 
 export default function Tidy() {
-  const { duplicates, releases, checkState, suggestions, gaps, waiting } = useLoaderData<typeof loader>();
+  const { duplicates, releases, checkState, suggestions, gaps, waiting, comics } = useLoaderData<typeof loader>();
   const releaseCount = releases.groups.reduce((n, g) => n + g.rows.length, 0);
   const gapCount = gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
     + gaps.sameNumber.length + gaps.missingNumber.length;
@@ -166,6 +181,10 @@ export default function Tidy() {
 
       <Section title="Scans waiting for review" count={waiting.length}>
         <WaitingScans scans={waiting} />
+      </Section>
+
+      <Section title="Are these graphic novels?" count={comics.length} after={<GraphicNovelQuestions questions={comics} />}>
+        {null}
       </Section>
 
       <Section title="Possible duplicates" count={duplicates.length}>
@@ -358,7 +377,7 @@ export default function Tidy() {
                 <li key={g.workId} className="flex items-center justify-between gap-2 py-2">
                   <span className="flex flex-wrap items-center gap-2">
                     <Link to={`/works/${g.workId}?edit=1#field-published`} className={`font-medium ${LINK}`}>{g.title}</Link>
-                    {g.mediaType !== "book" ? (
+                    {!isReading(g.mediaType) ? (
                       <span className="rounded bg-gray-100 px-1.5 py-px text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">{mediaTypeLabel(g.mediaType)}</span>
                     ) : null}
                   </span>

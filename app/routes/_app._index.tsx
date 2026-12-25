@@ -22,9 +22,12 @@ import { describeChange } from "../lib/now";
 import { formatWhen } from "../lib/when";
 import { addSeriesMember, CompareError } from "../lib/series-compare.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
+import { pageTitle } from "../lib/page-title";
 
 /** The library page's own query params. Any of them on `/` is an old library link. */
 export const LIBRARY_QUERY_PARAMS = ["q", "status", "type", "priority", "sort", "dir", "removed"] as const;
+
+export const meta = () => pageTitle("Now");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

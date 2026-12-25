@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, expect, test } from "vitest";
 
 beforeAll(() => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("correct-horse", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("correct-horse", 4);
   process.env.SESSION_SECRET = "test-secret";
 });
 

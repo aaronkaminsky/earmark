@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
+import "./no-waiting";
 import { createTestDb } from "../app/db/client.server";
 import { openLibraryProvider } from "../app/providers/openlibrary.server";
 

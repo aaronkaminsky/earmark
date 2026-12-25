@@ -1,19 +1,31 @@
-import { Form, redirect, useActionData } from "react-router";
+import { data as withStatus, Form, redirect, useActionData } from "react-router";
 import type { Route } from "./+types/login";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Input } from "../components/Input";
 import { createSessionCookie } from "../lib/auth.server";
+import { createLoginThrottle, waitText } from "../lib/login-throttle";
+
+const throttle = createLoginThrottle();
 
 export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
+  // Checked after the form has arrived, so tries sent all at once can't get past it together.
+  const wait = throttle.waitMs();
+  if (wait > 0) return withStatus({ error: waitText(wait) }, { status: 429 });
+  // The page's own address, as the browser sees it: a proxy forwards an HTTPS login over plain HTTP.
+  const secure = !!request.headers.get("Origin")?.startsWith("https://");
   let cookie: string | null;
   try {
-    cookie = await createSessionCookie(String(form.get("password") ?? ""));
+    cookie = await createSessionCookie(String(form.get("password") ?? ""), { secure });
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Server misconfigured" };
   }
-  if (!cookie) return { error: "Wrong password" };
+  if (!cookie) {
+    throttle.failed();
+    return { error: "Wrong password" };
+  }
+  throttle.succeeded();
   return redirect("/", { headers: { "Set-Cookie": cookie } });
 }
 

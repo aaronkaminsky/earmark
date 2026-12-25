@@ -6,11 +6,11 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
 });
 
 test("action returns a wrong-password error instead of redirecting", async () => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
   const { action } = await import("../app/routes/login");
   const form = new FormData();
   form.set("password", "nope");

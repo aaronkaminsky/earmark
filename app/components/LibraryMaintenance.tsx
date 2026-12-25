@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Form, Link } from "react-router";
 import {
-  eventsText, NO_UNDO, removalSummaryText, seriesText, STATUS_LABEL,
+  eventsText, CAN_UNDO, removalSummaryText, seriesText, STATUS_LABEL,
   type MergeCandidate, type MergePreview, type WorkSnapshot,
 } from "../lib/merge-entries";
 import { mediaTypeLabel } from "../lib/media";
@@ -74,7 +74,7 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
         <p>{eventsText(outcome.eventCount, null)}</p>
         <p>Series: {outcome.series.map(seriesText).join(", ") || "none"}</p>
       </div>
-      <p className="text-sm">"{dropped.title}" will be deleted. {NO_UNDO}</p>
+      <p className="text-sm">"{dropped.title}" will be deleted. {CAN_UNDO}</p>
       <Form method="post">
         <input type="hidden" name="intent" value="merge_work" />
         <input type="hidden" name="keepId" value={kept.id} />
@@ -102,7 +102,7 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, op
           <summary className="cursor-pointer text-sm font-medium">Remove from library…</summary>
           <Form method="post" className="mt-2 space-y-2 text-sm">
             <input type="hidden" name="intent" value="remove_work" />
-            <p>This will delete "{snapshot.title}" and everything attached to it: {removalSummaryText(snapshot)}. {NO_UNDO}</p>
+            <p>This will delete "{snapshot.title}" and everything attached to it: {removalSummaryText(snapshot)}. {CAN_UNDO}</p>
             {hasHistory ? (
               <label className="flex items-center gap-2">
                 <input

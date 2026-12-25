@@ -41,7 +41,7 @@ export const STATUS_LABEL: Record<LibraryStatus, string> = {
   read: "Read", in_progress: "In progress", want_to_read: "Want to read", abandoned: "Abandoned", excluded: "Excluded",
 };
 
-export const NO_UNDO = "There is no undo; the nightly backup is the only copy.";
+export const CAN_UNDO = "You can undo this for an hour.";
 
 function cleanNotes(notes: string | null): string | null {
   const t = notes?.trim();

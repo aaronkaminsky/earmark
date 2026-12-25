@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
-import { Download, LogOut, Plus, Search } from "lucide-react";
+import { Download, LogOut, Plus, Search, Undo2 } from "lucide-react";
 import { cn } from "../lib/cn";
 import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
+import { noticeOf, publishNotice, type Undoing } from "../lib/save-notice";
 import { Badge } from "./Badge";
 import { CommandPalette } from "./CommandPalette";
 import { RowMenu } from "./RowMenu";
@@ -39,8 +40,19 @@ export function MenuRows({ items }: { items: readonly NavItem[] }) {
   );
 }
 
-export function AppShell({ tidyCount }: { tidyCount: number }) {
+/** Says so when something has just been removed or merged. */
+function useUndoNotice(undo: Undoing) {
+  const seen = useRef(undo.latest?.id ?? 0);
+  useEffect(() => {
+    const notice = noticeOf(undo, seen.current);
+    seen.current = Math.max(seen.current, undo.latest?.id ?? 0);
+    if (notice) publishNotice(notice);
+  }, [undo]);
+}
+
+export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing }) {
   const navigate = useNavigate();
+  useUndoNotice(undo);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -79,6 +91,11 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
           ))}
         </nav>
         <div className="mt-auto flex flex-col gap-0.5">
+          {undo.count > 0 ? (
+            <NavLink to="/undo" className={({ isActive }) => cn(ITEM, isActive ? ACTIVE : IDLE)}>
+              <Undo2 className="h-4 w-4" aria-hidden="true" />{`Undo (${undo.count})`}
+            </NavLink>
+          ) : null}
           <Link to="/add" className={cn(ITEM, "font-semibold text-gray-900 hover:bg-gray-200/60 dark:text-gray-100 dark:hover:bg-gray-800")}>
             <Plus className="h-4 w-4" aria-hidden="true" />Add book
             <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-600 dark:border-gray-700 dark:text-gray-400">A</kbd>
@@ -90,12 +107,19 @@ export function AppShell({ tidyCount }: { tidyCount: number }) {
       </aside>
       <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95">
         <span className="font-serif text-base font-semibold text-gray-900 dark:text-gray-50">Earmark</span>
-        <RowMenu label="Menu">
-          <Link to="/add" className={MENU_ROW}>
-            <Plus className="h-4 w-4" aria-hidden="true" />Add book
-          </Link>
-          <MenuRows items={PHONE_MENU_ITEMS} />
-        </RowMenu>
+        <div className="flex items-center gap-2">
+          {undo.count > 0 ? (
+            <NavLink to="/undo" className="flex min-h-10 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-orange-700 dark:text-orange-400">
+              <Undo2 className="h-4 w-4" aria-hidden="true" />{`Undo (${undo.count})`}
+            </NavLink>
+          ) : null}
+          <RowMenu label="Menu">
+            <Link to="/add" className={MENU_ROW}>
+              <Plus className="h-4 w-4" aria-hidden="true" />Add book
+            </Link>
+            <MenuRows items={PHONE_MENU_ITEMS} />
+          </RowMenu>
+        </div>
       </div>
       <main className="mx-auto w-full max-w-5xl min-w-0 px-4 pt-6 pb-24 md:pb-6">
         <Outlet />

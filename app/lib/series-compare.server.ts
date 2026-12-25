@@ -22,6 +22,7 @@ import { addWorkToSeries } from "./series.server";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
+import { recordUndo, removedBook } from "./undo.server";
 import { noteFutureRelease } from "./unpublished.server";
 import { workSnapshot } from "./work-maintenance.server";
 
@@ -395,7 +396,7 @@ export async function keepOnlyInCollection(
     throw new CompareError("Tick the confirmation to delete read history", true);
   }
   // Collections that hold this very book go on holding its story, by the series' list.
-  db.transaction(() => {
+  recordUndo(db, removedBook(snap!), () => {
     for (const { id } of db.select({ id: collectionItem.collectionWorkId }).from(collectionItem).where(eq(collectionItem.workId, workId)).all()) {
       db.insert(collectionContent).values({ collectionWorkId: id, hardcoverBookId: row.member.externalId, createdAt: new Date().toISOString() }).onConflictDoNothing().run();
     }

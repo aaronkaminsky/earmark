@@ -6,7 +6,7 @@ import { clearNotice, useNotice } from "../lib/save-notice";
 const SHOWN_MS = 8000;
 const ACTION = "underline underline-offset-2 hover:text-orange-200 dark:hover:text-orange-700";
 
-/** Names the last field saved and offers Undo for a few seconds. A save that failed after its page was left stays until answered. */
+/** Names the last field saved, or book removed or merged, and offers Undo for a few seconds. A save that failed after its page was left stays until answered. */
 export function SaveToast() {
   const notice = useNotice();
   const submit = useSubmit();
@@ -21,6 +21,11 @@ export function SaveToast() {
     clearNotice();
     submit({ ...fields, ...extra }, { method: "post", action: `/works/${notice!.workId}`, navigate: false });
   };
+  const undoAction = (id: number) => {
+    setHeld(false);
+    clearNotice();
+    submit({ id: String(id) }, { method: "post", action: "/undo" });
+  };
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-20 z-30 flex justify-center md:bottom-6">
       {notice ? (
@@ -31,6 +36,7 @@ export function SaveToast() {
         >
           <span>{notice.text}</span>
           {notice.undo ? <button type="button" className={ACTION} onClick={() => post(notice.undo!, { undoing: "1" })}>Undo</button> : null}
+          {notice.undoId ? <button type="button" className={ACTION} onClick={() => undoAction(notice.undoId!)}>Undo</button> : null}
           {notice.failed ? (
             <>
               <button type="button" className={ACTION} onClick={() => post(notice.failed!)}>Try again</button>

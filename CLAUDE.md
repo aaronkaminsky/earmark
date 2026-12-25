@@ -32,6 +32,7 @@ Run all three before a PR. Don't run Vitest and Playwright at the same time: a l
 - **Every loader and action needs its own `requireAuth(request)`.** The layout's check doesn't cover them: React Router runs loaders on their own.
 - **Migrations run when the app opens the database**, so a new one reaches the real library at the next start. In a hand-written one, `when` in `drizzle/meta/_journal.json` must be later than the entry before it, or it is silently skipped.
 - **`data/app.db` is somebody's real library.** Test on `createTestDb()` or a copy. Copy it with SQLite's `.backup`, not `cp`: recent writes may still be in `app.db-wal`.
+- **A removal or merge the user makes goes through `recordUndo`** (`app/lib/undo.server.ts`), which compares the whole library before and after, so a new table needs nothing extra. Scripts call `deleteWork` and `mergeWorks` directly and record nothing.
 - **What a person typed wins.** Lookups fill gaps and never replace a field set by hand.
 - **The vision API costs money.** `FIXTURE_VISION=1` gives canned scans and `FIXTURE_PROVIDERS=1` canned book lookups.
 - **`NTFY_TOPIC` works as a password.** Never log or show it.

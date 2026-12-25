@@ -4,9 +4,9 @@ import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
 import { AppShell } from "../app/components/AppShell";
 
-function render(path: string, tidyCount = 0): string {
+function render(path: string, tidyCount = 0, undoCount = 0): string {
   const Stub = createRoutesStub([
-    { path: "/", Component: () => createElement(AppShell, { tidyCount }), children: [{ path: "*", Component: () => null }] },
+    { path: "/", Component: () => createElement(AppShell, { tidyCount, undo: { count: undoCount, latest: null } }), children: [{ path: "*", Component: () => null }] },
   ]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: [path] }));
 }
@@ -55,6 +55,13 @@ test("the More menu holds Scan, Import, a downloading Export and Log out, and th
   const nav = mainNav(html);
   expect(nav).toContain('href="/series"');
   for (const s of ['href="/scan"', 'href="/import"', "/export", 'action="/logout"']) expect(nav).not.toContain(s);
+});
+
+test("Undo shows in the sidebar and the phone's top bar only while there is something to undo", () => {
+  const some = render("/", 0, 2);
+  expect(section(some, /<aside/, "aside")).toMatch(/href="\/undo"[^>]*>.*?Undo \(2\)/);
+  expect(some.match(/href="\/undo"/g)).toHaveLength(2);
+  expect(render("/", 0, 0)).not.toContain('href="/undo"');
 });
 
 test("the shell adds no h1, ol, or Search/Add button", () => {

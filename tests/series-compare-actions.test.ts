@@ -10,6 +10,7 @@ import {
   addAllMissing, addSeriesMember, applyMemberPosition, COLD_CACHE_MESSAGE, CompareError, markReadUpToHere, setSeriesWorkStatus, dismissSeriesMember, linkWorkToMember, loadComparison,
   keepOnlyInCollection, saveCollectionContents, showSeriesMember, undismissSeriesMember, unshowSeriesMember,
 } from "../app/lib/series-compare.server";
+import { undo, undoable } from "../app/lib/undo.server";
 import { visibleMembers, groupSeries } from "../app/lib/series-groups";
 import { allRows } from "../app/lib/series-standing";
 import type { SeriesMember, SeriesSource } from "../app/providers/types";
@@ -455,10 +456,14 @@ test("keep only deletes the separate work and the story becomes contained", asyn
   expect((await rowFor(db, id, "HB2")).kind).toBe("owned");
   await keepOnlyInCollection(db, source, id, story, false);
   expect(db.select().from(work).where(eq(work.id, story)).get()).toBeUndefined();
+  const [{ id: undoId, label }] = undoable(db);
+  expect(label).toMatch(/^Removed ".+"$/);
   const row = await rowFor(db, id, "HB2");
   expect(row.kind).toBe("contained");
   expect(row.kind === "contained" && row.collection.workId).toBe(coll);
   expect(db.select().from(work).where(eq(work.id, coll)).get()).toBeDefined();
+  expect(undo(db, undoId).path).toBe(`/works/${story}`);
+  expect((await rowFor(db, id, "HB2")).kind).toBe("owned");
 });
 
 test("keep only refuses without confirmation when the work has read events", async () => {

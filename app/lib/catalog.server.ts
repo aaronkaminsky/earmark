@@ -347,7 +347,6 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
     // A release date is kept only while the target is still waiting for one.
     db.run(sql`UPDATE work SET release_date = (SELECT release_date FROM work WHERE id = ${sourceId})
       WHERE id = ${targetId} AND unpublished = 1 AND release_date IS NULL`);
-    // Undoing a merge does not move typed stories back.
     db.run(sql`UPDATE collection_story SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
     db.run(sql`UPDATE collection_item SET collection_work_id = ${targetId} WHERE collection_work_id = ${sourceId}`);
     db.run(sql`UPDATE collection_item SET work_id = ${targetId} WHERE work_id = ${sourceId}`);
@@ -364,7 +363,7 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
 /**
  * Deletes a work and everything attached to it, in FK-safe order (foreign_keys is ON). Import
  * items keep their row with the pointer cleared; releases, creators and series are untouched.
- * The search_index row goes through the work_fts_ad trigger. Irreversible: there is no undo.
+ * The search_index row goes through the work_fts_ad trigger. A user's own removal goes through recordUndo.
  */
 export function deleteWork(db: Db, workId: number): void {
   db.transaction(() => {

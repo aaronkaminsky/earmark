@@ -211,6 +211,13 @@
       "when": 1798171627582,
       "tag": "0029_graphic_novel_type",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798230112705,
+      "tag": "0030_undo_action",
+      "breakpoints": true
     }
   ]
 }

@@ -35,6 +35,7 @@ import { statusSaved } from "../lib/collection-finish.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { formatReleaseDate } from "../lib/release-date";
+import { mergedBooks, recordUndo, removedBook } from "../lib/undo.server";
 import { isUnpublished } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import type { MergeCandidate } from "../lib/merge-entries";
@@ -163,8 +164,8 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (snap.eventCount > 0 && form.get("confirmHistory") !== "1") {
       throw new Response("Tick the confirmation to delete read history", { status: 400 });
     }
-    deleteWork(db, id);
-    return redirect(`/library?removed=${encodeURIComponent(snap.title)}`);
+    recordUndo(db, removedBook(snap), () => deleteWork(db, id));
+    return redirect("/library");
   }
 
   if (intent === "merge_work") {
@@ -180,8 +181,8 @@ export async function action({ request, params }: Route.ActionArgs) {
     const [kept] = db.select().from(work).where(eq(work.id, keepId)).all();
     const [other] = db.select().from(work).where(eq(work.id, otherId)).all();
     if (!kept || !other) throw new Response("work not found", { status: 400 });
-    mergeWorks(db, keepId, otherId);
-    return redirect(`/works/${keepId}?merged=${encodeURIComponent(other.title)}`);
+    recordUndo(db, mergedBooks([other], kept), () => mergeWorks(db, keepId, otherId));
+    return redirect(`/works/${keepId}`);
   }
 
   // Single-field saves from the book page. Each writes only its own field, and a bad input is
@@ -318,7 +319,6 @@ export default function WorkPage() {
   const { w, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
-  const merged = sp.get("merged");
   const manage = sp.get("manage");
   const maintenanceOpen = manage === "merge" || manage === "remove" ? manage : null;
   const showMaintenance = maintenanceOpen !== null || mergeQ !== "" || sp.has("mergeWith");
@@ -365,12 +365,6 @@ export default function WorkPage() {
 
   return (
     <div>
-      {merged ? (
-        <p role="status" className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
-          Merged "{merged}" into this book.
-        </p>
-      ) : null}
-
       {/* Without JavaScript a refused save comes back as the page's own answer. */}
       {failed && "error" in failed ? <div className="mb-4 [&_span]:text-sm"><FieldError result={failed as EditResult} /></div> : null}
       {failed && "saved" in failed ? <MatchOffer result={failed as EditResult} matchId={match?.bookId ?? null} /> : null}

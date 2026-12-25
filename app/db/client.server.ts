@@ -7,6 +7,7 @@ import { databasePath } from "../lib/config.server";
 import { matchKey } from "../lib/normalize";
 import { purgeProviderCache } from "../lib/provider-cache.server";
 import { mergeDuplicateSeries } from "../lib/series.server";
+import { purgeUndo } from "../lib/undo.server";
 import * as schema from "./schema";
 
 export type Db = ReturnType<typeof create>;
@@ -29,6 +30,7 @@ function create(path: string) {
   const mergedCount = mergeDuplicateSeries(db);
   if (mergedCount > 0) console.log(`merged ${mergedCount} duplicate series`);
   purgeProviderCache(db);
+  purgeUndo(db);
   return db;
 }
 

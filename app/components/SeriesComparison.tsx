@@ -416,7 +416,7 @@ function StatusCell({ row }: { row: CompareRow }) {
     case "missing":
       return <span className="text-gray-500 dark:text-gray-400">not in library</span>;
     case "dismissed":
-      return <span className="text-gray-400 dark:text-gray-500">dismissed</span>;
+      return <span className="text-gray-500 dark:text-gray-400">dismissed</span>;
   }
 }
 

@@ -48,6 +48,7 @@ import { SeriesTypePicker } from "../components/SeriesTypePicker";
 import { hardcoverAuthRejected } from "../providers/hardcover.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { encodeUnavailable, outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
+import { pageTitle } from "../lib/page-title";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
   const params = new URLSearchParams();
@@ -59,6 +60,8 @@ function backToSeries(seriesId: number, form: FormData, extraParams?: Record<str
   const qs = params.toString();
   return redirect(`/series/${seriesId}${qs ? `?${qs}` : ""}`);
 }
+
+export const meta = ({ loaderData }: Route.MetaArgs) => pageTitle(loaderData?.seriesName ?? "Not found");
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);

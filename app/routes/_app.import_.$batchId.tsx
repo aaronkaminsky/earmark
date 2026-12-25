@@ -12,6 +12,9 @@ import { getProviders } from "../providers/index.server";
 import { providerLabels } from "../providers/outage";
 import type { WorkCandidate } from "../providers/types";
 import { parseSjplTitle } from "../lib/normalize";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = ({ params }: Route.MetaArgs) => pageTitle(`Batch #${params.batchId}`);
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);

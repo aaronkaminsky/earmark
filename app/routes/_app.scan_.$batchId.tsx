@@ -15,6 +15,7 @@ import { addScannedBooks, finishScan, scanBatch, scanCost, totalVisionSpend, typ
 import { formatUsd } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
 import { providerLabels } from "../providers/outage";
+import { pageTitle } from "../lib/page-title";
 
 export type GroupKey = "pick" | "ready" | "owned" | "no_match" | "added" | "set_aside";
 
@@ -45,6 +46,8 @@ function groupOf(item: ScanItem): GroupKey {
   if (item.candidates.length > 1) return "pick";
   return item.candidates[0].existing ? "owned" : "ready";
 }
+
+export const meta = ({ params }: Route.MetaArgs) => pageTitle(`Scan #${params.batchId}`);
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);

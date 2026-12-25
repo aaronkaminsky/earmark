@@ -56,9 +56,12 @@ import { searchLibrary } from "../lib/search.server";
 import { KIND_LABEL, type SeriesKind } from "../lib/series-kinds";
 import { seriesNotContainingWork } from "../lib/series.server";
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
+import { pageTitle } from "../lib/page-title";
 
 /** Hardcover averages resting on fewer ratings than this say little. */
 const MIN_RATINGS = 10;
+
+export const meta = ({ loaderData }: Route.MetaArgs) => pageTitle(loaderData?.w.title ?? "Not found");
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);

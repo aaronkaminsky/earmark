@@ -19,6 +19,9 @@ import { resizeToJpeg, type Resized } from "../lib/resize-image";
 import { MODEL_LABELS, PRICES, VISION_MODELS, estimateCost, formatUsd, isVisionModel } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
 import { extractBooks, VisionError, type ImageMediaType, type VisionErrorKind } from "../providers/vision.server";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = () => pageTitle("Scan");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

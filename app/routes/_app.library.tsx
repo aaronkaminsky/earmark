@@ -15,6 +15,12 @@ import { requireAuth } from "../lib/auth.server";
 import { MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { searchLibrary } from "../lib/search.server";
 import { PRIORITIES, PRIORITY_LABEL } from "../lib/priority";
+import { pageTitle } from "../lib/page-title";
+
+const PAGE = 100;
+const MORE = "inline-flex min-h-10 items-center font-medium text-orange-700 hover:underline dark:text-orange-400";
+
+export const meta = () => pageTitle("Library");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -32,12 +38,21 @@ export async function loader({ request }: Route.LoaderArgs) {
     sort,
     dir,
   });
-  return { rows };
+  // Every row drawn at once is slow on a phone, so a long list comes 100 at a time.
+  const show = url.searchParams.get("show");
+  const limit = show === "all" ? rows.length : Math.max(PAGE, Math.floor(Number(show)) || PAGE);
+  return { rows: rows.slice(0, limit), total: rows.length };
 }
 
 export default function Library() {
-  const { rows } = useLoaderData<typeof loader>();
+  const { rows, total } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
+  const showing = (show: string) => {
+    const next = new URLSearchParams(sp);
+    next.delete("removed");
+    next.set("show", show);
+    return `/library?${next}`;
+  };
   return (
     <div>
       <PageHeader title="Library" />
@@ -49,9 +64,9 @@ export default function Library() {
       <Form method="get" action="/library" className="mb-6 flex flex-wrap gap-2">
         <Input
           name="q" defaultValue={sp.get("q") ?? ""}
-          placeholder="Search title, author, series, notes" className="min-w-48 flex-1"
+          placeholder="Search title, author, series, notes" aria-label="Search your library" className="min-w-48 flex-1"
         />
-        <Select name="status" defaultValue={sp.get("status") ?? ""}>
+        <Select name="status" defaultValue={sp.get("status") ?? ""} aria-label="Status">
           <option value="">any status</option>
           {["want_to_read", "in_progress", "read", "abandoned", "excluded"].map((s) => <option key={s}>{s}</option>)}
         </Select>
@@ -97,23 +112,30 @@ export default function Library() {
                     ))}
                   </td>
                   <td className="px-4 py-2">
-                    {r.seriesId ? <Link to={`/series/${r.seriesId}`} className="hover:text-orange-600 dark:hover:text-orange-400">{r.seriesName}</Link> : <span className="text-gray-400">—</span>}
+                    {r.seriesId ? <Link to={`/series/${r.seriesId}`} className="hover:text-orange-600 dark:hover:text-orange-400">{r.seriesName}</Link> : <span className="text-gray-500 dark:text-gray-400">—</span>}
                   </td>
                   <td className="px-4 py-2">
-                    <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-gray-600 dark:text-gray-400">
                       <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
                       {mediaTypeLabel(r.mediaType)}
                     </span>
                   </td>
                   <td className="px-4 py-2"><Badge tone={r.status}>{r.status}</Badge></td>
                   <td className="px-4 py-2 tabular-nums">{r.rating ?? ""}</td>
-                  <td className="px-4 py-2 text-gray-500 dark:text-gray-400">{r.updatedAt.slice(0, 10)}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-gray-500 dark:text-gray-400">{r.updatedAt.slice(0, 10)}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      {rows.length < total ? (
+        <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600 dark:text-gray-400">
+          {`Showing ${rows.length} of ${total}`}
+          <Link to={showing(String(rows.length + PAGE))} replace preventScrollReset className={MORE}>Show more</Link>
+          <Link to={showing("all")} replace preventScrollReset className={MORE}>Show all</Link>
+        </p>
+      ) : null}
       {rows.length === 0 ? <EmptyState icon={Search} message="No matches." className="mt-4" /> : null}
     </div>
   );

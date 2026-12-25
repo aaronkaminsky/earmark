@@ -25,6 +25,9 @@ import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-pl
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = () => pageTitle("Tidy up");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

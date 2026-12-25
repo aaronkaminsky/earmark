@@ -25,6 +25,7 @@ import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
 import { linkSuggestedSeries, suggestSeries, worksWithoutSeries } from "../lib/series-suggestions.server";
 import type { SeriesSuggestion } from "../lib/series-suggestions";
 import { getProviders, getSeriesSource } from "../providers/index.server";
+import { pageTitle } from "../lib/page-title";
 
 /** What the "Not in a series" box shows; null without a series source. Looks up only when the URL asks. */
 async function loadSuggestions(db: ReturnType<typeof getDb>, creatorId: number, asked: boolean) {
@@ -43,6 +44,8 @@ async function loadSuggestions(db: ReturnType<typeof getDb>, creatorId: number, 
   }
   return { unplaced, asked, error, rows };
 }
+
+export const meta = ({ loaderData }: Route.MetaArgs) => pageTitle(loaderData?.creator.name ?? "Not found");
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireAuth(request);

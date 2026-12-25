@@ -10,6 +10,9 @@ import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { createBatchFromJsonl, processBatch } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = () => pageTitle("Import");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

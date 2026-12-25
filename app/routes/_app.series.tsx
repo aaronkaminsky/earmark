@@ -21,6 +21,7 @@ import { isSeriesType, mediaTypeLabel, SERIES_TYPES } from "../lib/media";
 import { newReleasesBySeries } from "../lib/releases.server";
 import { listAllSeries } from "../lib/series.server";
 import { getSeriesSource } from "../providers/index.server";
+import { pageTitle } from "../lib/page-title";
 
 const FOLLOW_FILTERS = ["active", "archived", "none"] as const;
 /** Not a stored follow status: active follows that have a next book (Now's "See all"). */
@@ -47,6 +48,8 @@ export async function action({ request }: Route.ActionArgs) {
   const returnTo = form.get("returnTo");
   return redirect("/series" + (typeof returnTo === "string" && returnTo.startsWith("?") ? returnTo : ""));
 }
+
+export const meta = () => pageTitle("Series");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
@@ -84,7 +87,7 @@ export default function SeriesList() {
       <PageHeader title="Series" />
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Form method="get" action="/series" className="flex flex-1 flex-wrap gap-2">
-          <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" className="min-w-48 flex-1" />
+          <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Search series" aria-label="Search series" className="min-w-48 flex-1" />
           <Select name="follow" defaultValue={sp.get("follow") ?? ""} aria-label="Filter by follow status">
             <option value="">any follow status</option>
             {FOLLOW_FILTERS.map((f) => <option key={f} value={f}>{FOLLOW_FILTER_LABELS[f]}</option>)}
@@ -137,7 +140,7 @@ export default function SeriesList() {
                   </td>
                   <td className="px-4 py-2 tabular-nums">{r.workCount}</td>
                   <td className="px-4 py-2">
-                    {r.followStatus ? <Badge tone={r.followStatus}>{r.followStatus}</Badge> : <span className="text-gray-400">not followed</span>}
+                    {r.followStatus ? <Badge tone={r.followStatus}>{r.followStatus}</Badge> : <span className="text-gray-500 dark:text-gray-400">not followed</span>}
                     {/* Only for follows you are actively watching: the question this answers is
                         "which of the series I am keeping up with still have something left",
                         so an archived or unfollowed series showing a count would be noise. */}

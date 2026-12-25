@@ -9,6 +9,9 @@ import { handleReleaseAction } from "../lib/release-actions.server";
 import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
+import { pageTitle } from "../lib/page-title";
+
+export const meta = () => pageTitle("Releases");
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);

@@ -814,7 +814,7 @@ test("an unmatched series of only unset and main books has no group headings", a
 
 test("the set_kind forms keep the scroll position", async () => {
   const { readFileSync } = await import("node:fs");
-  for (const f of ["../app/components/SeriesComparison.tsx"]) {
+  for (const f of ["../app/components/SeriesRowForms.tsx"]) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
     const forms = [...src.matchAll(/<Form\b[^>]*>\s*<input type="hidden" name="intent" value="set_kind"/g)];
     expect(forms.length, f).toBeGreaterThan(0);

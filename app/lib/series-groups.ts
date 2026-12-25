@@ -2,6 +2,7 @@ import type { SeriesMember } from "../providers/types";
 import type { RawSeriesEntry } from "./series-match";
 
 export type TrackMode = "volumes" | "issues";
+export const TRACK_MODES = ["volumes", "issues"] as const satisfies readonly TrackMode[];
 export type GroupKind = "main" | "spinoff" | "stories" | "other";
 export type HiddenReason = "other edition" | "duplicate" | "few readers" | "box set" | "adaptation" | "placeholder" | "single issue";
 
@@ -306,4 +307,9 @@ export function numberLinePosition(m: SeriesMember & Partial<Pick<GroupedMember,
 
 export function visibleMembers(g: SeriesGrouping): GroupedMember[] {
   return g.groups.flatMap((x) => x.members);
+}
+
+/** Sources type their members as SeriesMember, but a grouped comparison's carry the group fields. */
+export function isGrouped(m: SeriesMember): m is GroupedMember {
+  return "group" in m && "tags" in m;
 }

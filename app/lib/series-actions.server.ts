@@ -5,7 +5,6 @@ import type { Db } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { encodeUnavailable } from "../providers/outage";
-import { throwAsResponse } from "./action-error";
 import { handleCompareAction } from "./compare-actions.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "./follows.server";
 import { clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries } from "./hardcover-link.server";
@@ -16,8 +15,9 @@ import { TRACK_MODES, type TrackMode } from "./series-groups";
 import { isSeriesKind, type SeriesKind } from "./series-kinds";
 import { seriesFamilies, setSeriesType } from "./series-type.server";
 import {
-  addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget, removeWorkFromSeries, setSeriesKind, setWorkPosition, undoLastMerge,
+  addWorksToSeries, deleteSeries, mergeSeries, removeWorkFromSeries, setSeriesKind, setWorkPosition,
 } from "./series.server";
+import { deleted, merged, recordUndo } from "./undo.server";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
   const params = new URLSearchParams();
@@ -74,11 +74,6 @@ export async function handleSeriesAction(db: Db, seriesId: number, form: FormDat
     db.update(series).set({ trackMode: mode as TrackMode }).where(eq(series.id, seriesId)).run();
     return redirect(`/series/${seriesId}`);
   }
-  if (intent === "undo_merge") {
-    if (!pendingUndoForTarget(db, seriesId)) throw new Response("nothing to undo", { status: 400 });
-    const newSourceId = undoLastMerge(db);
-    return redirect(`/series/${newSourceId}`);
-  }
   if (intent === "add_works") {
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
@@ -119,11 +114,9 @@ export async function handleSeriesAction(db: Db, seriesId: number, form: FormDat
     return backToSeries(seriesId, form);
   }
   if (intent === "delete_series") {
-    try {
-      deleteSeries(db, seriesId);
-    } catch (e) {
-      throwAsResponse(e);
-    }
+    const s = db.select().from(series).where(eq(series.id, seriesId)).get();
+    if (!s) throw new Response("series not found", { status: 404 });
+    recordUndo(db, deleted("series", s), () => deleteSeries(db, seriesId));
     return redirect("/series");
   }
   if (intent === "find_missing") {
@@ -193,10 +186,8 @@ export async function handleSeriesAction(db: Db, seriesId: number, form: FormDat
   }
   const targetId = Number(rawTargetId);
   if (!Number.isInteger(targetId)) throw new Response("bad target", { status: 400 });
-  try {
-    mergeSeries(db, targetId, seriesId);
-  } catch (e) {
-    throwAsResponse(e);
-  }
+  const [target, source] = [targetId, seriesId].map((id) => db.select().from(series).where(eq(series.id, id)).get());
+  if (!target || !source) throw new Response("series not found", { status: 404 });
+  recordUndo(db, merged("series", source, target), () => mergeSeries(db, targetId, seriesId));
   return redirect(`/series/${targetId}`);
 }

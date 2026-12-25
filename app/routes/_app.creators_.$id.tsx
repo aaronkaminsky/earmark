@@ -18,6 +18,7 @@ import { collectionsForRows } from "../lib/collected-in.server";
 import { creatorDetail, CreatorNameTakenError, creatorsOtherThan, deleteCreator, mergeCreators, renameCreator } from "../lib/creators.server";
 import { FOLLOW_STATUSES, getCreatorFollow, setCreatorFollowStatus, type FollowStatus } from "../lib/follows.server";
 import { isLibraryStatus } from "../lib/library-status";
+import { CAN_UNDO } from "../lib/merge-entries";
 import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
 import {
   addReleaseToLibrary, checkCreatorNow, creatorCandidates, dismissReleases, releaseIdsForCreator,
@@ -27,6 +28,7 @@ import { linkSuggestedSeries, suggestSeries, worksWithoutSeries } from "../lib/s
 import type { SeriesSuggestion } from "../lib/series-suggestions";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
+import { deleted, merged, recordUndo } from "../lib/undo.server";
 
 /** What the "Not in a series" box shows; null without a series source. Looks up only when the URL asks. */
 async function loadSuggestions(db: ReturnType<typeof getDb>, creatorId: number, asked: boolean) {
@@ -111,8 +113,10 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
 
   if (intent === "delete_creator") {
+    const row = db.select().from(creator).where(eq(creator.id, id)).get();
+    if (!row) throw new Response("creator not found", { status: 404 });
     try {
-      deleteCreator(db, id);
+      recordUndo(db, deleted("creator", row), () => deleteCreator(db, id));
     } catch (e) {
       throwAsResponse(e);
     }
@@ -124,11 +128,9 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!Number.isInteger(sourceId) || sourceId <= 0) {
       throw new Response("bad creator", { status: 400 });
     }
-    try {
-      mergeCreators(db, id, sourceId);
-    } catch (e) {
-      throwAsResponse(e);
-    }
+    const [target, source] = [id, sourceId].map((x) => db.select().from(creator).where(eq(creator.id, x)).get());
+    if (!target || !source) throw new Response("creator not found", { status: 404 });
+    recordUndo(db, merged("creator", source, target), () => mergeCreators(db, id, sourceId));
     return redirect(`/creators/${id}`);
   }
 
@@ -238,7 +240,7 @@ export default function CreatorPage() {
           <RenameNotice problem={rename} takenHref={rename.taken && `/creators/${rename.taken.id}`}>
             <Form
               method="post" action={`/creators/${rename.taken?.id}`}
-              onSubmit={(e) => { if (!confirm(`Merge "${creator.name}" into "${rename.taken?.name}"? This cannot be undone.`)) e.preventDefault(); }}
+              onSubmit={(e) => { if (!confirm(`Merge "${creator.name}" into "${rename.taken?.name}"? ${CAN_UNDO}`)) e.preventDefault(); }}
             >
               <input type="hidden" name="intent" value="merge_creator" />
               <input type="hidden" name="sourceId" value={creator.id} />
@@ -276,7 +278,7 @@ export default function CreatorPage() {
       <Card className="mt-6">
         <h2 className="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">Merge another creator into this one</h2>
         <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-          The creator you pick is absorbed into {creator.name} and then deleted. This cannot be undone.
+          The creator you pick is absorbed into {creator.name} and then deleted. {CAN_UNDO}
         </p>
         <Form method="get" className="mb-2 flex flex-wrap items-center gap-2">
           <Input name="mergeQ" defaultValue={mergeQ} placeholder="Filter creators by name" className="w-52" aria-label="Filter merge candidates by name" />
@@ -286,7 +288,7 @@ export default function CreatorPage() {
           <Form
             method="post"
             className="flex flex-wrap items-center gap-2"
-            onSubmit={(e) => { if (!confirm(`Merge that creator into "${creator.name}"? This cannot be undone.`)) e.preventDefault(); }}
+            onSubmit={(e) => { if (!confirm(`Merge that creator into "${creator.name}"? ${CAN_UNDO}`)) e.preventDefault(); }}
           >
             <input type="hidden" name="intent" value="merge_creator" />
             <Select name="sourceId" className="min-w-56" aria-label="Creator to absorb">

@@ -6,7 +6,6 @@ import { getDb } from "../app/db/client.server";
 import { follow, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus } from "../app/lib/follows.server";
-import { mergeSeries, pendingUndoForTarget, undoLastMerge } from "../app/lib/series.server";
 
 beforeAll(() => {
   process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
@@ -199,53 +198,6 @@ test("rename to a name already used by another series of the same type 400s", as
   expect(empty.init.status).toBe(400);
   expect(empty.data.rename).toEqual({ error: "Enter a name.", name: " " });
   expect(db.select().from(series).where(eq(series.id, target.id)).all()[0].name).toBe("Rename Me");
-});
-
-test("series page offers and performs undo after a merge", async () => {
-  const db = getDb();
-  ingestCandidate(db, { provider: "t", externalId: "UM1", title: "Undo Merge Book", authors: [], isbns: [], seriesName: "Undo Merge Source" });
-  ingestCandidate(db, { provider: "t", externalId: "UM2", title: "Undo Merge Book 2", authors: [], isbns: [], seriesName: "Undo Merge Target" });
-  const all = db.select().from(series).all();
-  const source = all.find((x) => x.name === "Undo Merge Source")!;
-  const target = all.find((x) => x.name === "Undo Merge Target")!;
-
-  mergeSeries(db, target.id, source.id);
-
-  const { loader, action } = await import("../app/routes/_app.series_.$id");
-  const loaded = await (loader as any)({
-    request: await authedRequest(`http://x/series/${target.id}`),
-    params: { id: String(target.id) },
-  });
-  expect(loaded.pendingUndo).toBe("Undo Merge Source");
-
-  const form = new FormData();
-  form.set("intent", "undo_merge");
-  const res = (await (action as any)({
-    request: await authedRequest(`http://x/series/${target.id}`, { method: "POST", body: form }),
-    params: { id: String(target.id) },
-  })) as Response;
-  expect(res.status).toBe(302);
-  expect(pendingUndoForTarget(db, target.id)).toBeNull();
-  const restoredNames = db.select().from(series).all().map((s) => s.name);
-  expect(restoredNames).toContain("Undo Merge Source");
-});
-
-test("undo_merge 400s when there is nothing pending for this series", async () => {
-  const db = getDb();
-  ingestCandidate(db, { provider: "t", externalId: "UM3", title: "No Undo Book", authors: [], isbns: [], seriesName: "No Undo Series" });
-  const [s] = db.select().from(series).all().filter((x) => x.name === "No Undo Series");
-  const { action } = await import("../app/routes/_app.series_.$id");
-  const form = new FormData();
-  form.set("intent", "undo_merge");
-  let caught: any;
-  try {
-    await (action as any)({
-      request: await authedRequest(`http://x/series/${s.id}`, { method: "POST", body: form }),
-      params: { id: String(s.id) },
-    });
-  } catch (e) { caught = e; }
-  expect(caught).toBeInstanceOf(Response);
-  expect(caught.status).toBe(400);
 });
 
 test("remove_work drops a book from the series and redirects back to it", async () => {
@@ -764,7 +716,7 @@ test("the unmatched series page groups books by kind, with a kind select on each
     ],
     lastReadWorkId: null, nextUnreadWorkId: null, alsoNext: { workId: 2, kind: "stories" },
     standing: { readUpTo: null, next: { title: "Odd Tale", groupName: "Short stories & novellas" }, waitingFor: null },
-    addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, pendingUndo: null, candidates: [],
+    addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, candidates: [],
     nowWatching: false, findError: false, findUnavailable: [], providerNames: [], hardcover: null,
     hardcoverAuthRejected: false, hardcoverError: null, compare: null, compareLoadable: false, compareError: null,
   };
@@ -803,7 +755,7 @@ test("an unmatched series of only unset and main books has no group headings", a
     seriesName: "Plain", mediaType: "book",
     works: [{ workId: 1, title: "Only", position: 1, kind: null, status: null, coverUrl: null }],
     lastReadWorkId: null, nextUnreadWorkId: 1, alsoNext: null, standing: { readUpTo: null, next: { title: "Only", groupName: null }, waitingFor: null },
-    addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, pendingUndo: null, candidates: [],
+    addAuthor: "", mergeQ: "", otherSeries: [], addableWorks: [], follow: null, candidates: [],
     nowWatching: false, findError: false, findUnavailable: [], providerNames: [], hardcover: null,
     hardcoverAuthRejected: false, hardcoverError: null, compare: null, compareLoadable: false, compareError: null,
   };

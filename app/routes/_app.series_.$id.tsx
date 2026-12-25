@@ -20,7 +20,7 @@ import { publishNotice } from "../lib/save-notice";
 import { handleSeriesAction } from "../lib/series-actions.server";
 import { loadComparison } from "../lib/series-compare.server";
 import { groupLabel, readUpTo, seriesStanding, type GroupedComparison } from "../lib/series-standing";
-import { pendingUndoForTarget, seriesOtherThan, seriesProgress, worksNotInSeries } from "../lib/series.server";
+import { seriesOtherThan, seriesProgress, worksNotInSeries } from "../lib/series.server";
 import { hardcoverAuthRejected } from "../providers/hardcover.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
@@ -55,7 +55,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     otherSeries: seriesOtherThan(db, seriesId, mergeQ),
     addableWorks: worksNotInSeries(db, seriesId, addAuthor),
     follow: getSeriesFollow(db, seriesId),
-    pendingUndo: pendingUndoForTarget(db, seriesId),
     candidates: seriesCandidates(db, seriesId),
     nowWatching: url.searchParams.get("nowWatching") === "1",
     findError: url.searchParams.get("findError") === "1",
@@ -208,16 +207,6 @@ export default function SeriesPage() {
       ) : null}
 
       {p.hardcoverError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.hardcoverError}</p> : null}
-
-      {p.pendingUndo ? (
-        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
-          <p role="status">Merged "{p.pendingUndo}" into this series.</p>
-          <Form method="post">
-            <input type="hidden" name="intent" value="undo_merge" />
-            <Button type="submit" variant="secondary" size="sm">Undo merge</Button>
-          </Form>
-        </div>
-      ) : null}
 
       {p.nowWatching ? (
         <p className="mb-3 text-sm text-gray-600 dark:text-gray-400">

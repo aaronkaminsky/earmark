@@ -103,6 +103,11 @@ export const removedBook = (b: Book) => ({ label: `Removed "${b.title}"`, path: 
 export const mergedBooks = (dropped: Book[], kept: Book) => (dropped.length === 1
   ? { label: `Merged "${dropped[0].title}" into "${kept.title}"`, path: `/works/${dropped[0].id}` }
   : { label: `Merged ${dropped.length} books into "${kept.title}"`, path: "/tidy" });
+type Named = { id: number; name: string };
+const PAGES = { series: "/series", creator: "/creators" };
+export const deleted = (kind: keyof typeof PAGES, x: Named) => ({ label: `Deleted ${kind} "${x.name}"`, path: `${PAGES[kind]}/${x.id}` });
+export const merged = (kind: keyof typeof PAGES, dropped: Named, kept: Named) =>
+  ({ label: `Merged ${kind} "${dropped.name}" into "${kept.name}"`, path: `${PAGES[kind]}/${dropped.id}` });
 
 /** How many there are to undo, and the newest, for every page: cheap, as it leaves the changes unread. */
 export function undoSummary(db: Db, now = Date.now()): { count: number; latest: { id: number; label: string; ageMs: number } | null } {

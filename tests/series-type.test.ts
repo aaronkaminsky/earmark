@@ -7,7 +7,7 @@ import { createTestDb } from "../app/db/client.server";
 import { follow, release, series, seriesWork, work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 import type { MediaType } from "../app/lib/media";
-import { createSeries, listAllSeries, mergeDuplicateSeries, mergeSeries, seriesProgress, undoLastMerge } from "../app/lib/series.server";
+import { createSeries, listAllSeries, mergeDuplicateSeries, seriesProgress } from "../app/lib/series.server";
 import { seriesTypeOf, setSeriesType } from "../app/lib/series-type.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -90,18 +90,6 @@ test("start-up merging joins same-named book and graphic novel series but leaves
   expect(mergeDuplicateSeries(db)).toBe(1);
   expect(db.select().from(series).all()).toHaveLength(2);
   expect(seriesTypeOf(db, kept).type).toBe("mixed");
-});
-
-test("undoing a merge brings back a type the user had set, and leaves an automatic one automatic", () => {
-  const db = createTestDb();
-  const target = filled(db, "Target", ["book"]);
-  const own = filled(db, "Crawler", ["book", "graphic_novel"]);
-  setSeriesType(db, own, "book");
-  mergeSeries(db, target, own);
-  expect(seriesTypeOf(db, undoLastMerge(db))).toMatchObject({ type: "book", own: true });
-  const auto = filled(db, "Panels", ["graphic_novel"]);
-  mergeSeries(db, target, auto);
-  expect(seriesTypeOf(db, undoLastMerge(db))).toMatchObject({ type: "graphic_novel", own: false });
 });
 
 test("a followed graphic novel series still picks up new releases by author", async () => {

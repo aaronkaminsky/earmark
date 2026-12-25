@@ -10,6 +10,11 @@ const jsonl = [
 
 /** The message that floats over the page. */
 const toast = (page: Page) => page.locator("div.fixed[aria-live=polite]");
+/** How many the sidebar offers to undo. Specs that ran earlier may have left some. */
+const waiting = async (page: Page) => {
+  const link = page.getByRole("link", { name: /^Undo \(/ });
+  return (await link.count()) ? Number((await link.innerText()).match(/\d+/)![0]) : 0;
+};
 
 test("remove a mistaken book, then merge a duplicate through search and preview", async ({ page }) => {
   await page.goto("/");
@@ -43,6 +48,7 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   // Remove: read history makes the checkbox mandatory.
   const omnibusUrl = await openWork("Maint Omnibus");
   await openAction("Remove from library…");
+  const already = await waiting(page);
   const remove = maintenance().getByRole("button", { name: "Remove", exact: true });
   await expect(remove).toBeDisabled();
   await maintenance().getByLabel("I understand this book's read history will be deleted").check();
@@ -55,12 +61,12 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   // The message has gone with the reload, but the sidebar still offers it, and it leads back to the book.
   await page.goto("/series");
   await expect(toast(page)).toBeEmpty();
-  await page.getByRole("link", { name: "Undo (1)" }).click();
+  await page.getByRole("link", { name: `Undo (${already + 1})` }).click();
   await page.getByRole("button", { name: 'Undo: Removed "Maint Omnibus"' }).click();
   await page.waitForURL(omnibusUrl);
   await expect(toast(page)).toContainText('Undone: Removed "Maint Omnibus"');
   await expect(page.locator("main").getByRole("button", { name: "Read", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("link", { name: /^Undo \(/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `Undo (${already + 1})` })).toHaveCount(0);
 
   // Set up the merge: Original drops to want-to-read, Copy (read) gets a rating of 4.
   // Status and rating save in place; wait for the save itself, not just the pressed state.
@@ -121,7 +127,7 @@ test("on a phone, Undo sits in the top bar and its page fits", async ({ page }) 
   await page.getByLabel("I understand this book's read history will be deleted").check();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.waitForURL(/\/library$/);
-  await page.getByRole("link", { name: "Undo (1)" }).click();
+  await page.getByRole("link", { name: /^Undo \(/ }).click();
   await expect(page.getByRole("heading", { name: "Undo" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: "test-results/undo-phone.png" });

@@ -207,8 +207,7 @@ export function setWorkCreatorRole(
 
 /**
  * Fold `sourceId` into `targetId`: the source's credits and identity rows move across, then
- * the source creator row is deleted. Irreversible by design — there is no undo, matching
- * `mergeWorks` — so the UI shows the work count being moved before the user commits.
+ * the source creator row is deleted. A user's own merge goes through recordUndo.
  *
  * Every table keyed by a creator id must be repointed before the delete, or its rows are
  * stranded on an id that no longer exists: work_creator, external_id, follow,

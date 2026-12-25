@@ -3,7 +3,7 @@ import { createTestDb } from "../app/db/client.server";
 import { duplicateDismissal, series, seriesWork, work } from "../app/db/schema";
 import { deleteWork, mergeWorks } from "../app/lib/catalog.server";
 import { KIND_LABEL, isSeriesKind } from "../app/lib/series-kinds";
-import { mergeSeries, setSeriesKind, setWorkPosition, undoLastMerge } from "../app/lib/series.server";
+import { mergeSeries, setSeriesKind, setWorkPosition } from "../app/lib/series.server";
 
 beforeAll(() => {
   process.env.DATABASE_PATH = ":memory:";
@@ -131,7 +131,7 @@ test("mergeWorks keeps the target's kind on collision, fills it when unset", () 
   expect(kinds(db, s2, target)).toBe("stories");
 });
 
-test("mergeSeries keeps kinds, applies the collision rule, and undo restores the kind", () => {
+test("mergeSeries keeps kinds and applies the collision rule", () => {
   const db = createTestDb();
   const target = addSeries(db, "Target");
   const source = addSeries(db, "Source");
@@ -145,11 +145,6 @@ test("mergeSeries keeps kinds, applies the collision rule, and undo restores the
   mergeSeries(db, target, source);
   expect(kinds(db, target, moved)).toBe("spinoff");
   expect(kinds(db, target, both)).toBe("stories");
-
-  undoLastMerge(db);
-  const rows = db.select().from(seriesWork).all();
-  const restored = rows.find((r) => r.workId === moved && r.seriesId !== target);
-  expect(restored?.kind).toBe("spinoff");
 });
 
 test("mergeSeries keeps the target's kind when it already has one and the source differs", () => {
@@ -163,21 +158,6 @@ test("mergeSeries keeps the target's kind when it already has one and the source
   ]).run();
   mergeSeries(db, target, source);
   expect(kinds(db, target, both)).toBe("other");
-});
-
-test("undoLastMerge restores null for an old snapshot without kind", () => {
-  const db = createTestDb();
-  const target = addSeries(db, "Target");
-  const source = addSeries(db, "Source");
-  const w = addWork(db, "W");
-  db.insert(seriesWork).values({ seriesId: source, workId: w, kind: "main" }).run();
-  mergeSeries(db, target, source);
-  db.$client.prepare("UPDATE series_merge_undo SET moved_work_ids = ?").run(
-    JSON.stringify([{ workId: w, position: null, wasOnTargetBefore: false }]),
-  );
-  undoLastMerge(db);
-  const restored = db.select().from(seriesWork).all().find((r) => r.seriesId !== target);
-  expect(restored?.kind).toBeNull();
 });
 
 test("mergeWorks re-keys dismissals to the target and never makes a self pair", () => {

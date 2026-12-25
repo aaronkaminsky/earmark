@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
-import { follow, followSuppression, release, series, seriesMergeUndo, seriesWork, work } from "../db/schema";
+import { follow, followSuppression, release, series, seriesWork } from "../db/schema";
 import { coverSql } from "./covers.server";
 import { isReading, READING_SQL, type MediaType, type SeriesType } from "./media";
 import { normalizeSeriesName } from "./normalize";
@@ -47,7 +47,6 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     const [target] = db.select().from(series).where(eq(series.id, targetId)).all();
     const [source] = db.select().from(series).where(eq(series.id, sourceId)).all();
     if (!target || !source) throw notFound("series");
-    const { type: sourceType } = seriesTypeOf(db, sourceId);
     const byWork = new Map(
       db.select().from(seriesWork).where(eq(seriesWork.seriesId, targetId)).all()
         .map((l) => [l.workId, l]),
@@ -74,18 +73,10 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     const [sourceFollow] = db.select().from(follow)
       .where(and(eq(follow.targetType, "series"), eq(follow.targetId, sourceId))).all();
 
-    let repointedFollowId: number | null = null;
-    let deletedFollowStatus: "active" | "archived" | null = null;
-    let deletedFollowLastCheckedAt: string | null = null;
-    let movedReleaseIds: number[] = [];
-
     if (sourceFollow) {
       if (!targetFollow) {
-        repointedFollowId = sourceFollow.id;
         db.update(follow).set({ targetId }).where(eq(follow.id, sourceFollow.id)).run();
       } else {
-        deletedFollowStatus = sourceFollow.status;
-        deletedFollowLastCheckedAt = sourceFollow.lastCheckedAt;
         const sourceReleases = db.select().from(release)
           .where(eq(release.followId, sourceFollow.id)).all();
         const targetKeys = new Set(
@@ -98,13 +89,11 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
             // The target already holds a row for this exact book (e.g. the two
             // follows share an author): the target's row is the one that
             // continues to exist, so drop the now-redundant source row rather
-            // than repoint it into a UNIQUE-constraint collision. This row is
-            // not recoverable by undo — it is deliberately not recorded below.
+            // than repoint it into a UNIQUE-constraint collision.
             db.delete(release).where(eq(release.id, r.id)).run();
           } else {
             db.update(release).set({ followId: targetFollow.id })
               .where(eq(release.id, r.id)).run();
-            movedReleaseIds.push(r.id);
           }
         }
         db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
@@ -112,24 +101,10 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
     }
 
     // The source series ceases to exist; a dismissal of it does not transfer to
-    // the target, which the user never dismissed. Undoing the merge does not
-    // restore it.
+    // the target, which the user never dismissed.
     db.delete(followSuppression)
       .where(and(eq(followSuppression.targetType, "series"), eq(followSuppression.targetId, sourceId))).run();
 
-    db.delete(seriesMergeUndo).run();
-    db.insert(seriesMergeUndo).values({
-      sourceName: source.name,
-      sourceMediaType: sourceType,
-      targetSeriesId: targetId,
-      movedWorkIds: JSON.stringify(sourceLinks.map((l) => ({ workId: l.workId, position: l.position, kind: l.kind, wasOnTargetBefore: byWork.has(l.workId) }))),
-      repointedFollowId,
-      deletedFollowStatus,
-      deletedFollowLastCheckedAt,
-      movedReleaseIds: movedReleaseIds.length ? JSON.stringify(movedReleaseIds) : null,
-    }).run();
-
-    // Undoing the merge does not move typed stories or put-back members back (same as followSuppression).
     db.run(sql`UPDATE collection_story SET series_id = ${targetId} WHERE series_id = ${sourceId}`);
     db.run(sql`INSERT OR IGNORE INTO series_member_shown (series_id, hardcover_book_id, created_at)
       SELECT ${targetId}, hardcover_book_id, created_at FROM series_member_shown WHERE series_id = ${sourceId}`);
@@ -231,7 +206,6 @@ export function deleteSeries(db: Db, seriesId: number): void {
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw notFound("series");
     db.delete(seriesWork).where(eq(seriesWork.seriesId, seriesId)).run();
-    db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, seriesId)).run();
     db.run(sql`DELETE FROM kept_position WHERE series_id = ${seriesId}`);
     db.run(sql`DELETE FROM unlisted_ok WHERE series_id = ${seriesId}`);
     const [f] = db.select().from(follow)
@@ -332,64 +306,6 @@ export function seriesProgress(db: Db, seriesId: number) {
     /** The first unread book that isn't out yet. */
     waitingWorkId,
   };
-}
-
-export function pendingUndoForTarget(db: Db, targetSeriesId: number): string | null {
-  const [snap] = db.select().from(seriesMergeUndo).where(eq(seriesMergeUndo.targetSeriesId, targetSeriesId)).all();
-  return snap?.sourceName ?? null;
-}
-
-export function undoLastMerge(db: Db): number {
-  return db.transaction(() => {
-    const [snap] = db.select().from(seriesMergeUndo).all();
-    if (!snap) throw new Error("nothing to undo");
-    const [target] = db.select().from(series).where(eq(series.id, snap.targetSeriesId)).all();
-    if (!target) throw new Error("target series has since changed, can't undo");
-
-    const [newSource] = db.insert(series).values({
-      name: snap.sourceName,
-      mediaType: snap.sourceMediaType,
-    }).returning().all();
-
-    const movedWorks = JSON.parse(snap.movedWorkIds) as { workId: number; position: number | null; kind?: SeriesKind | null; wasOnTargetBefore: boolean }[];
-    // A moved work may since have been deleted, or merged away (mergeWorks deletes its source), and
-    // re-linking it would fail the foreign key and roll back the whole undo.
-    const movedIds = movedWorks.map((m) => m.workId);
-    const stillThere = new Set(movedIds.length
-      ? db.select({ id: work.id }).from(work).where(inArray(work.id, movedIds)).all().map((r) => r.id)
-      : []);
-    for (const { workId, position, kind, wasOnTargetBefore } of movedWorks) {
-      if (!stillThere.has(workId)) continue;
-      if (!wasOnTargetBefore) {
-        db.delete(seriesWork)
-          .where(and(eq(seriesWork.seriesId, snap.targetSeriesId), eq(seriesWork.workId, workId))).run();
-      }
-      db.insert(seriesWork).values({ seriesId: newSource.id, workId, position, kind: kind ?? null }).run();
-    }
-
-    // The type it was shown with. Its works give another one only if the user had set it.
-    if (seriesTypeOf(db, newSource.id).type !== snap.sourceMediaType) {
-      db.update(series).set({ typeOwn: true }).where(eq(series.id, newSource.id)).run();
-    }
-
-    if (snap.repointedFollowId !== null) {
-      db.update(follow).set({ targetId: newSource.id }).where(eq(follow.id, snap.repointedFollowId)).run();
-    } else if (snap.deletedFollowStatus !== null) {
-      const [newFollow] = db.insert(follow).values({
-        targetType: "series",
-        targetId: newSource.id,
-        status: snap.deletedFollowStatus as "active" | "archived",
-        lastCheckedAt: snap.deletedFollowLastCheckedAt,
-      }).returning().all();
-      const releaseIds = JSON.parse(snap.movedReleaseIds ?? "[]") as number[];
-      if (releaseIds.length) {
-        db.update(release).set({ followId: newFollow.id }).where(inArray(release.id, releaseIds)).run();
-      }
-    }
-
-    db.delete(seriesMergeUndo).where(eq(seriesMergeUndo.id, snap.id)).run();
-    return newSource.id;
-  });
 }
 
 export function listAllSeries(

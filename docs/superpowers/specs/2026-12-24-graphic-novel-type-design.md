@@ -23,7 +23,8 @@ Splitting it is only worth doing if the existing library gets sorted without goi
 - B: confirm every book. Safest, but about 150 books and 35 series to go through.
 - Where the first sort lives: (1) a script with a dry run, then hand-fixing its mistakes; (2) **chosen**: a list in
   Tidy up with the clear ones already ticked, so a wrong label is unticked before anything changes.
-- A series' type: (1) set by hand, which goes stale; (2) **chosen**: worked out from its books.
+- A series' type: (1) set by hand, which goes stale; (2) worked out from its books, which calls a prose series with one
+  comic "Mixed"; (3) **chosen**: worked out from its books unless the user sets it.
 
 ## Design
 
@@ -32,11 +33,14 @@ Splitting it is only worth doing if the existing library gets sorted without goi
    graphic novel has: ISBNs, pages, plots, Hardcover match, cover, collections, releases, creators expected. Checks
    that mean "something you read" use one shared helper, `isReading(mediaType)`, not `=== "book"`.
 2. **Series.** A series takes works of any type. Its type is worked out when read: the one type its works share, or
-   "Mixed". A series with no works shows the type picked when it was made. The Series list gains a type filter:
+   "Mixed". A series with no works shows the type picked when it was made. The series page has a type picker:
+   "Automatic", which also says what that comes to, or any type including Mixed. A type the user picks stays until
+   they go back to Automatic, whatever the books are. It changes no book's type. The Series list gains a type filter:
    each type, plus Mixed. Automatic name matching (adding, scanning, release checks) treats book and graphic novel as
    the same, so a new volume joins its series and never starts a second one. Movies, TV and podcasts still match
    only their own type automatically; by hand, anything can be added.
-3. **What is remembered.** Two columns on `work`: `comic_label` (a source called it a comic) and `type_own` (the user
+   Merging series keeps the kept series' setting.
+3. **What is remembered.** `type_own` on `series` (the user picked its type). Two columns on `work`: `comic_label` (a source called it a comic) and `type_own` (the user
    chose or confirmed the type, so nothing changes it or asks about it again).
 4. **The first sort.** A one-off script fills `comic_label` from the saved lookups, expired ones included. It uses no
    network and changes no type. Tidy up then shows **"Are these graphic novels?"**:
@@ -45,14 +49,15 @@ Splitting it is only worth doing if the existing library gets sorted without goi
    - One row per series, which opens to its books; one row for each book in no series. Titles link to the book.
    - "Make these graphic novels" changes the ticked ones. "The rest are books" settles the others. Each has Undo.
 5. **From then on.** The details lookup sets `comic_label` on new books. A new book becomes a graphic novel on its own
-   if it is labelled and in no series, or if at least half of its series' other works are graphic novels. A labelled
-   book in a mostly prose series goes to the Tidy up list instead. `type_own` always wins.
+   if it is labelled and in no series, or if its series is one of graphic novels: set so by the user, or, on
+   Automatic, with at least half of its other works graphic novels. A labelled book in any other series goes to the
+   Tidy up list instead, so a series set to Book never gains a graphic novel unasked. `type_own` always wins.
 6. **Elsewhere.** The CSV export writes `graphic_novel`. A merge keeps the kept book's type unless only the dropped
    one was the user's own choice.
 
 ## Database
 
-One migration adding the two columns. Existing types are untouched until the user presses the button in Tidy up.
+One migration adding the three columns. Existing types are untouched until the user presses the button in Tidy up.
 
 ## Not included
 

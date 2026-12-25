@@ -13,11 +13,12 @@ const storage = createCookieSessionStorage({
   },
 });
 
-export async function createSessionCookie(password: string): Promise<string | null> {
+/** `secure` makes a cookie browsers send over HTTPS only. It can't be the default: the app is also used over plain HTTP at home. */
+export async function createSessionCookie(password: string, { secure = false } = {}): Promise<string | null> {
   if (!bcrypt.compareSync(password, passwordHash())) return null;
   const session = await storage.getSession();
   session.set("authed", true);
-  return storage.commitSession(session);
+  return storage.commitSession(session, { secure });
 }
 
 export async function requireAuth(request: Request): Promise<void> {

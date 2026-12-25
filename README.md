@@ -53,7 +53,7 @@ Earmark is a single-user app: one password, one library.
    docker compose up
    ```
 
-   or with Node 26:
+   or with Node 24 or newer:
 
    ```bash
    npm install

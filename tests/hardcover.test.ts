@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import "./no-waiting";
 import { createTestDb } from "../app/db/client.server";
 import { hardcoverAuthRejected, hardcoverSeriesSource } from "../app/providers/hardcover.server";
 import { getSeriesSource } from "../app/providers/index.server";

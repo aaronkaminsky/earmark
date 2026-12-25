@@ -15,7 +15,7 @@ import { COLD_CACHE_MESSAGE } from "../app/lib/series-compare.server";
 import { rowProblem, unlistedProblem } from "../app/lib/series-problems";
 
 beforeAll(() => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
   process.env.FIXTURE_PROVIDERS = "1";

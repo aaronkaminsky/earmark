@@ -34,6 +34,10 @@ try {
   await page.click("text=The Baker Street Casebooks");
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${out}/series.png` });
+  await page.click('a:visible:text("The Thames Cipher")');
+  await page.waitForURL(/works/);
+  await page.waitForLoadState("networkidle");
+  await page.screenshot({ path: `${out}/book.png` });
 } finally {
   await browser.close();
 }

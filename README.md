@@ -10,6 +10,7 @@ the bookstore again.
 
 - **Your reading history in one place.** Read, reading, want to read and abandoned, with ratings,
   notes and covers. Full-text search across titles, authors, series and notes.
+- **Books and graphic novels.** Each has its own type, and lists can show just one.
 - **Series that know where you are.** Reading order, last read, next up, and the books you're
   missing. With a [Hardcover](https://hardcover.app) token, series are matched against
   Hardcover's lists, and spinoffs, novellas and other editions are grouped and tucked away.
@@ -20,9 +21,9 @@ the bookstore again.
 - **Your data stays yours.** A single SQLite file, nightly verified backups, and export to JSON
   or CSV.
 
-| Series | Releases inbox | Library |
-|---|---|---|
-| ![A series page](docs/screenshots/series.png) | ![The releases inbox](docs/screenshots/releases.png) | ![The library table](docs/screenshots/library.png) |
+| Book | Series | Releases inbox | Library |
+|---|---|---|---|
+| ![A book page](docs/screenshots/book.png) | ![A series page](docs/screenshots/series.png) | ![The releases inbox](docs/screenshots/releases.png) | ![The library table](docs/screenshots/library.png) |
 
 The screenshots use generated made-up book titles attributed to long-dead authors. `scripts/seed-demo.ts` builds the same
 demo library if you want to try the app before adding your own books.
@@ -130,8 +131,7 @@ anything is added.
 is shown on the scan page. Without `ANTHROPIC_API_KEY` the page says so instead of offering the
 camera. Set `FIXTURE_VISION=1` to try the flow with canned results and no API key.
 
-The scan page is the only page that needs JavaScript: the photo is resized in your browser
-before it is sent.
+The photo is made smaller in your browser before it is sent.
 
 ## Importing a borrowing history
 
@@ -264,6 +264,9 @@ npm test            # unit tests (Vitest)
 npm run e2e         # end-to-end tests (Playwright), against fixture data and no network
 npm run typecheck
 ```
+
+[`CLAUDE.md`](CLAUDE.md) describes the layout and the rules that aren't obvious from the code, for people and
+coding agents alike. Open work is in [`ROADMAP.md`](ROADMAP.md).
 
 Design specs and implementation plans live under [`docs/superpowers/`](docs/superpowers/).
 They are dated working documents and still use the app's earlier name, did-I-read-that.

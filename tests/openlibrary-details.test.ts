@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import "./no-waiting";
 import { createTestDb } from "../app/db/client.server";
 import { ProviderUnavailableError } from "../app/providers/http.server";
 import { openLibraryProvider } from "../app/providers/openlibrary.server";

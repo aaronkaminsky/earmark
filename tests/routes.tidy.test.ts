@@ -14,7 +14,7 @@ import { setSeriesFollowStatus } from "../app/lib/follows.server";
 import { listDataGaps } from "../app/lib/tidy.server";
 
 beforeAll(() => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
   process.env.FIXTURE_PROVIDERS = "1";

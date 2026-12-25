@@ -6,7 +6,7 @@ import { work } from "../app/db/schema";
 import { ingestCandidate } from "../app/lib/catalog.server";
 
 beforeAll(() => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
 });

@@ -24,7 +24,7 @@ vi.mock("../app/providers/index.server", () => ({
 }));
 
 beforeAll(() => {
-  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 10);
+  process.env.APP_PASSWORD_HASH = bcrypt.hashSync("pw", 4);
   process.env.SESSION_SECRET = "test-secret";
   process.env.DATABASE_PATH = ":memory:";
 });

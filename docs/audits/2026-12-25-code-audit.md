@@ -22,7 +22,7 @@ The code is in good shape: almost nothing unused, 1,763 unit tests, 74 browser t
 | 10 | The Library page drew every row | 24,488 elements, about 2.1 seconds on a slowed-down phone | #143 |
 | 11 | Expired lookups were never deleted | 1,248 of 2,240 removed on a copy | #142 |
 | 12 | Tests sat through real pauses between requests | 33 seconds in the slowest file | #145 |
-| 13 | The series page is two very large files | 913 and 842 lines | follows |
+| 13 | The series page is two very large files | 913 and 842 lines | #147 |
 | 14 | Smaller: missing pages answered as errors, an untested step in merging creators, fonts fetched from Google | | #142, #143 |
 
 ## Checked and fine

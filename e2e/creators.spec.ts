@@ -70,6 +70,8 @@ test("attach a creator to a work, then re-role and remove it", async ({ page }) 
     await row.locator("select").selectOption("colorist");
     const rerolled = page.locator("section li", { hasText: "E2E Test Illustrator" });
     await expect(rerolled.locator("select")).toHaveValue("colorist");
+    // The menu shows the new role at once; the Remove button names it only after the save, and removes that role.
+    await expect(rerolled.getByRole("button", { name: "Remove E2E Test Illustrator, colorist" })).toBeVisible();
   } finally {
     // Remove it again: this spec runs before releases.spec.ts on a shared database, and a
     // stray creator on Dune Messiah would change what seriesAuthors returns for Dune Chronicles,

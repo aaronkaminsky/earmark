@@ -12,3 +12,9 @@ test("a form sent through the APP_URL address is accepted; one from anywhere els
     expect((await request.post("/login", logIn(other))).status(), other).toBe(400);
   }
 });
+
+test("logging in through the APP_URL address gives a cookie only HTTPS sends", async ({ request }) => {
+  const res = await request.post("/login", { ...logIn(`https://${host}`), form: { password: "e2e-password" }, maxRedirects: 0 });
+  expect(res.status()).toBe(302);
+  expect(res.headers()["set-cookie"]).toContain("Secure");
+});

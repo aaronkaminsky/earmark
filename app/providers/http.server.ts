@@ -4,6 +4,9 @@ import type { Db } from "../db/client.server";
 import { providerCache } from "../db/schema";
 import type { UnavailableProvider } from "./outage";
 
+/** How the app waits its turn. Tests of what is asked, not how fast, replace `wait` so they needn't sit through it. */
+export const pacing = { wait: (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)) };
+
 const lastCall = new Map<string, number>();
 const cooldownUntil = new Map<string, number>();
 const cooldownStrikes = new Map<string, number>();
@@ -85,7 +88,7 @@ async function throttle(provider: string, minIntervalMs: number) {
   const next = Math.max((lastCall.get(provider) ?? 0) + minIntervalMs, Date.now());
   lastCall.set(provider, next);
   const wait = next - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  if (wait > 0) await pacing.wait(wait);
 }
 
 async function cachedRequestJson(
@@ -137,7 +140,7 @@ async function cachedRequestJson(
     }
     if (res.status !== 429 || attempt >= retryDelaysMs.length) break;
     await res.body?.cancel();
-    await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+    await pacing.wait(retryDelaysMs[attempt]);
   }
   if (!res.ok) {
     if (authIsOutage && (res.status === 401 || res.status === 403)) {

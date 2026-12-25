@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { creator, externalId, follow, jobRun, libraryEntry, release, series, seriesWork, work } from "../db/schema";
+import { creator, externalId, follow, jobRun, libraryEntry, release, series, work } from "../db/schema";
 import type { PlotFields } from "./backlist";
 import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
@@ -11,11 +11,14 @@ import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFol
 import { containedBookIds } from "./collection-contents.server";
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
 import type { LibraryStatus } from "./import.server";
+import { sortNewBook } from "./graphic-novels.server";
 import { isNonEnglish, resolveCandidateLanguage } from "./language";
 import type { FollowFailure, ReleaseCheckState } from "./release-check";
 import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
 import { numberLinePosition } from "./series-groups";
+import { addWorkToSeries } from "./series.server";
+import { familyOf, seriesFamilies } from "./series-type.server";
 import { shownBookIds } from "./series-shown.server";
 
 export type ReleaseCheckStats = {
@@ -59,11 +62,11 @@ function seriesAuthors(db: Db, seriesId: number): string[] {
 
 function isSeriesEntry(
   c: WorkCandidate,
-  s: { name: string; mediaType: string },
+  s: { name: string; family: string },
   authors: string[],
   knownTitles: string[],
 ): boolean {
-  if ((c.mediaType ?? "book") !== s.mediaType) return false;
+  if (familyOf(c.mediaType ?? "book") !== s.family) return false;
   const wanted = new Set(authors.map((a) => normalizeSeriesName(a)));
   if (!c.authors.some((a) => wanted.has(normalizeSeriesName(a)))) return false;
   const sname = normalizeSeriesName(s.name);
@@ -199,7 +202,8 @@ async function checkFollow(
     }
     authors = seriesAuthors(db, s.id);
     knownTitles = seriesWorkTitles(db, s.id);
-    accept = (c) => isSeriesEntry(c, s, authors, knownTitles);
+    const { family } = seriesFamilies(db).find((x) => x.id === s.id)!;
+    accept = (c) => isSeriesEntry(c, { name: s.name, family }, authors, knownTitles);
   }
   const candidates: WorkCandidate[] = [];
   let attempts = 0;
@@ -475,7 +479,7 @@ export function addReleaseToLibrary(
   if (!f) throw new Error("release not found");
   const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
   return db.transaction(() => {
-    const { workId } = ingestCandidate(db, bare as WorkCandidate);
+    const { workId, created } = ingestCandidate(db, bare as WorkCandidate);
     // What the row showed is on the book's page at once; the book's own lookup still runs.
     if (r.plot) {
       db.update(work).set({ description: r.plot, descriptionSource: r.plotSource })
@@ -485,8 +489,8 @@ export function addReleaseToLibrary(
     // f.targetId is only a series id when the follow targets a series; a creator follow's
     // targetId is a creator id, and linking that into seriesWork would be wrong.
     if (opts.linkSeries && f.targetType === "series") {
-      db.insert(seriesWork).values({ seriesId: f.targetId, workId, position: seriesPosition ?? null })
-        .onConflictDoNothing().run();
+      addWorkToSeries(db, f.targetId, workId, seriesPosition ?? null);
+      if (created) sortNewBook(db, workId);
     }
     const hasExistingEntry = !!db.select().from(libraryEntry)
       .where(eq(libraryEntry.workId, workId)).all()[0];

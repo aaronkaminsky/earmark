@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { expectsCreators, mediaTypeLabel } from "../app/lib/media";
+import { expectsCreators, isReading, MEDIA_TYPES, mediaTypeLabel, SERIES_TYPES } from "../app/lib/media";
 
-test("only books expect creators", () => {
-  expect(expectsCreators("book")).toBe(true);
-  for (const t of ["movie", "tv", "podcast"]) expect(expectsCreators(t)).toBe(false);
+test("books and graphic novels are reading and expect creators; films, shows and podcasts are not", () => {
+  expect(MEDIA_TYPES.filter(isReading)).toEqual(["book", "graphic_novel"]);
+  expect(MEDIA_TYPES.filter(expectsCreators)).toEqual(["book", "graphic_novel"]);
 });
 
 test("media type labels", () => {
-  expect(["book", "movie", "tv", "podcast"].map(mediaTypeLabel)).toEqual(["Book", "Movie", "TV", "Podcast"]);
+  expect(SERIES_TYPES.map(mediaTypeLabel)).toEqual(["Book", "Graphic novel", "Movie", "TV", "Podcast", "Mixed"]);
 });

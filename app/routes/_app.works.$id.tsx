@@ -12,7 +12,7 @@ import { BookPlot } from "../components/BookPlot";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { addedFrom } from "../lib/added-from.server";
-import { expectsCreators } from "../lib/media";
+import { expectsCreators, isReading, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { GAP } from "../lib/ui";
 import { BookFacts, IsbnList, type Fact } from "../components/BookFacts";
 import { EditPages, EditPublished, EditType } from "../components/EditFacts";
@@ -39,7 +39,7 @@ import { isUnpublished } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import type { MergeCandidate } from "../lib/merge-entries";
 import { cn } from "../lib/cn";
-import { EDIT_INTENTS, MEDIA_TYPES, type EditResult } from "../lib/book-edits";
+import { EDIT_INTENTS, type EditResult } from "../lib/book-edits";
 import { publishedText } from "../lib/book-edits.server";
 import { findMatches, matchState, saveBookEdit } from "../lib/hardcover-match.server";
 import { creatorNames } from "../lib/creators.server";
@@ -109,7 +109,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const readWithin = entry?.status === "read" && snapshot.eventCount === 0 ? collectedIn.filter((c) => c.status === "read") : [];
   // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
   maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
-  const isBook = w.mediaType === "book";
+  const isBook = isReading(w.mediaType);
   const source = getSeriesSource(db);
   const hcQ = url.searchParams.get("hcQ")?.trim();
   const searching = mode.editing && isBook && hcQ !== undefined && !!source?.findBooks;
@@ -119,9 +119,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     finder: searching ? { query: hcQ, ...(hcQ ? await findMatches(db, source, hcQ) : { books: [], error: null }) } : null,
     publishedText: publishedText(w),
     creatorNames: mode.editing ? creatorNames(db) : [],
-    seriesNames: mode.editing ? seriesNotContainingWork(db, id, w.mediaType).map((s) => s.name) : [],
+    seriesNames: mode.editing ? seriesNotContainingWork(db, id).map((s) => s.name) : [],
     tags: JSON.parse(w.subjects) as string[],
-    lookingUp: w.mediaType === "book" && w.detailsCheckedAt === null && isDetailsFillRunning(),
+    lookingUp: isBook && w.detailsCheckedAt === null && isDetailsFillRunning(),
     neighbours: seriesNeighbours(db, id),
     contents, collectedIn, readWithin,
     bookNames: mode.editing && contents ? bookLabels(db, id).map((b) => b.label) : [],
@@ -289,7 +289,6 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
-const TYPE_LABEL = { book: "Book", movie: "Movie", tv: "TV", podcast: "Podcast" } as const;
 
 /** The year, or "Unpublished" with its expected date or year, if any. */
 function YearLabel({ year, unpublished, releaseDate }: { year: number | null; unpublished: boolean; releaseDate: string | null }) {
@@ -336,15 +335,15 @@ export default function WorkPage() {
     field?.scrollIntoView({ block: "center" });
   }, [editing, hash, w.id]);
 
-  const isBook = w.mediaType === "book";
+  const isBook = isReading(w.mediaType);
   const isbns = editions.flatMap((e) => e.isbn13 ?? e.isbn10 ?? []);
   const rated = w.averageRating && (w.ratingsCount ?? 0) >= MIN_RATINGS;
   const known: (Fact | false)[] = [
     editing ? { label: "Published", value: <EditPublished text={published} unpublished={unpublished} /> }
       : (unpublished || w.firstPublicationYear != null) && { label: "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /> },
     isBook && (editing ? { label: "Pages", value: <EditPages pages={w.pageCount} /> } : !!w.pageCount && { label: "Pages", value: w.pageCount }),
-    editing ? { label: "Type", value: <EditType mediaType={w.mediaType} types={MEDIA_TYPES.map((t) => [t, TYPE_LABEL[t]] as const)} answer={collectionAnswer} hardcoverSays={hcCollection} /> }
-      : { label: "Type", value: `${TYPE_LABEL[w.mediaType]}${collectionIsOn ? " · collection" : ""}` },
+    editing ? { label: "Type", value: <EditType mediaType={w.mediaType} types={MEDIA_TYPES.map((t) => [t, mediaTypeLabel(t)] as const)} answer={collectionAnswer} hardcoverSays={hcCollection} /> }
+      : { label: "Type", value: `${mediaTypeLabel(w.mediaType)}${collectionIsOn ? " · collection" : ""}` },
     isBook && !editing && editions.length > 0 && { label: "Format", value: [...new Set(editions.map((e) => FORMAT_LABEL[e.format]))].join(", ") },
     isBook && editing && { label: "ISBN and format", value: <EditEditions editions={editions} matchId={match?.bookId ?? null} /> },
     isBook && !editing && isbns.length > 0 && { label: "ISBN", value: <IsbnList isbns={isbns} /> },

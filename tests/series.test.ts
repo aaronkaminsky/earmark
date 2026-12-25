@@ -14,7 +14,6 @@ import {
   mergeSeries,
   pendingUndoForTarget,
   removeWorkFromSeries,
-  restampSeriesMediaTypes,
   seriesNotContainingWork,
   seriesOtherThan,
   seriesProgress,
@@ -319,39 +318,15 @@ function mkWork(db: ReturnType<typeof createTestDb>, title: string, mediaType: "
   return w.id;
 }
 
-test("restampSeriesMediaTypes flips a series to its members' majority type", () => {
-  const db = createTestDb();
-  const [s] = db.insert(series).values({ name: "Mission Impossible" }).returning().all();
-  mkWork(db, "MI Fallout", "movie", s.id);
-  mkWork(db, "MI Dead Reckoning", "movie", s.id);
-  expect(restampSeriesMediaTypes(db)).toBe(1);
-  expect(db.select().from(series).all()[0].mediaType).toBe("movie");
-  expect(restampSeriesMediaTypes(db)).toBe(0);
-});
-
-test("restampSeriesMediaTypes leaves ties and empty series alone", () => {
-  const db = createTestDb();
-  const [s] = db.insert(series).values({ name: "Mixed" }).returning().all();
-  db.insert(series).values({ name: "Empty" }).run();
-  mkWork(db, "The Book", "book", s.id);
-  mkWork(db, "The Movie", "movie", s.id);
-  expect(restampSeriesMediaTypes(db)).toBe(0);
-  expect(db.select().from(series).all().map((x) => x.mediaType)).toEqual(["book", "book"]);
-});
-
-test("restampSeriesMediaTypes merges into an existing series on name collision", () => {
+test("start-up merging joins a series of only films to the film series of that name", () => {
   const db = createTestDb();
   const [movieSeries] = db.insert(series).values({ name: "Dune", mediaType: "movie" }).returning().all();
   const [bookSeries] = db.insert(series).values({ name: "Dune", mediaType: "book" }).returning().all();
   const wReal = mkWork(db, "Dune Part One", "movie", movieSeries.id);
   const wStray = mkWork(db, "Dune Part Two", "movie", bookSeries.id);
-  expect(restampSeriesMediaTypes(db)).toBe(1);
-  const remaining = db.select().from(series).all();
-  expect(remaining).toHaveLength(1);
-  expect(remaining[0].id).toBe(movieSeries.id);
-  const linked = db.select().from(seriesWork).where(eq(seriesWork.seriesId, movieSeries.id)).all()
-    .map((l) => l.workId).sort();
-  expect(linked).toEqual([wReal, wStray].sort());
+  expect(mergeDuplicateSeries(db)).toBe(1);
+  expect(db.select().from(series).all().map((x) => x.id)).toEqual([movieSeries.id]);
+  expect(db.select().from(seriesWork).all().map((l) => l.workId).sort()).toEqual([wReal, wStray].sort());
 });
 
 test("mergeSeries snapshots moved works and a repointed follow", () => {
@@ -622,25 +597,25 @@ test("addWorkToSeries is idempotent when the work is already linked", () => {
   expect(db.select().from(seriesWork).all()).toHaveLength(1);
 });
 
-test("worksNotInSeries excludes works already linked and works of a different media type", () => {
+test("worksNotInSeries offers works of any type that are not already linked", () => {
   const db = createTestDb();
   db.insert(series).values({ name: "Book Series", mediaType: "book" }).run();
   const [s] = db.select().from(series).where(eq(series.name, "Book Series")).all();
   const linked = mkWork(db, "Already In Series", "book", s.id);
   const [candidate] = db.insert(work).values({ title: "Candidate Book", mediaType: "book" }).returning().all();
-  const [wrongType] = db.insert(work).values({ title: "A Movie", mediaType: "movie" }).returning().all();
+  const [film] = db.insert(work).values({ title: "A Movie", mediaType: "movie" }).returning().all();
   attachAuthor(db, linked, "Shared Author");
   attachAuthor(db, candidate.id, "Shared Author");
-  attachAuthor(db, wrongType.id, "Shared Author");
+  attachAuthor(db, film.id, "Shared Author");
 
   const rows = worksNotInSeries(db, s.id, "Shared");
   const ids = rows.map((r) => r.id);
   expect(ids).toContain(candidate.id);
   expect(ids).not.toContain(linked);
-  expect(ids).not.toContain(wrongType.id);
+  expect(ids).toContain(film.id);
 });
 
-test("seriesNotContainingWork excludes series the work is already in and series of a different media type", () => {
+test("seriesNotContainingWork offers series of any type the work is not already in", () => {
   const db = createTestDb();
   const [w] = db.insert(work).values({ title: "Loose Book", mediaType: "book" }).returning().all();
   db.insert(series).values({ name: "Already Linked", mediaType: "book" }).run();
@@ -648,14 +623,14 @@ test("seriesNotContainingWork excludes series the work is already in and series 
   db.insert(seriesWork).values({ seriesId: linkedSeries.id, workId: w.id }).run();
   db.insert(series).values({ name: "Candidate Series", mediaType: "book" }).run();
   const [candidateSeries] = db.select().from(series).where(eq(series.name, "Candidate Series")).all();
-  db.insert(series).values({ name: "Wrong Type Series", mediaType: "movie" }).run();
-  const [wrongTypeSeries] = db.select().from(series).where(eq(series.name, "Wrong Type Series")).all();
+  db.insert(series).values({ name: "Film Series", mediaType: "movie" }).run();
+  const [filmSeries] = db.select().from(series).where(eq(series.name, "Film Series")).all();
 
-  const rows = seriesNotContainingWork(db, w.id, "book");
+  const rows = seriesNotContainingWork(db, w.id);
   const ids = rows.map((r) => r.id);
   expect(ids).toContain(candidateSeries.id);
   expect(ids).not.toContain(linkedSeries.id);
-  expect(ids).not.toContain(wrongTypeSeries.id);
+  expect(ids).toContain(filmSeries.id);
 });
 
 test("deleteSeries removes the series and its links but leaves the works untouched", () => {
@@ -940,7 +915,7 @@ test("worksNotInSeries returns the author and year needed to tell candidates apa
   attachAuthor(db, w.id, "Detail Author");
 
   const [row] = worksNotInSeries(db, s.id, "Detail Author");
-  expect(row).toEqual({ id: w.id, title: "Detailed Book", firstPublicationYear: 1999, authorName: "Detail Author" });
+  expect(row).toEqual({ id: w.id, title: "Detailed Book", mediaType: "book", firstPublicationYear: 1999, authorName: "Detail Author" });
 });
 
 test("worksNotInSeries treats LIKE wildcards in the author query literally", () => {

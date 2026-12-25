@@ -17,6 +17,8 @@ import {
 import { findGroup, markReadUpTo, missingMembers } from "./series-bulk";
 import { setStatus } from "./read-dates.server";
 import { answersFor, clearAnswers, keepPosition, markUnlistedOk, rejectPairing } from "./series-answers.server";
+import { sortNewBook } from "./graphic-novels.server";
+import { addWorkToSeries } from "./series.server";
 import { shownBookIds } from "./series-shown.server";
 import { applyContents, holdingCollections } from "./series-contents";
 import { allRows, applyKinds, groupComparison, type GroupedComparison } from "./series-standing";
@@ -163,7 +165,8 @@ function addMemberNow(db: Db, s: NonNullable<ReturnType<typeof matchedSeries>>, 
   // ingestCandidate finds an existing work by link, ISBN or title before creating one, and writes
   // the identity link either way.
   const { workId, created } = ingestCandidate(db, candidate);
-  db.insert(seriesWork).values({ seriesId: s.id, workId, position: member.position }).onConflictDoNothing().run();
+  addWorkToSeries(db, s.id, workId, member.position);
+  if (created) sortNewBook(db, workId);
   // Hardcover's list has no ISBN, so this may be the only cover the book ever gets. Kept in its own
   // slot (never over an earlier one), so it outlives a user cover being set and removed; user and
   // edition covers outrank it on display.

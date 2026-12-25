@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { MEDIA_TYPES, SERIES_TYPES } from "../lib/media";
 import { PRIORITIES } from "../lib/priority";
 import { SERIES_KINDS } from "../lib/series-kinds";
 import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
@@ -11,7 +12,11 @@ const timestamps = {
 export const work = sqliteTable("work", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   title: text("title").notNull(),
-  mediaType: text("media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull().default("book"),
+  mediaType: text("media_type", { enum: MEDIA_TYPES }).notNull().default("book"),
+  /** The user chose or confirmed the type, so nothing changes it or asks about it. */
+  typeOwn: integer("type_own", { mode: "boolean" }).notNull().default(false),
+  /** A book source calls it a comic. See graphic-novels.server.ts. */
+  comicLabel: integer("comic_label", { mode: "boolean" }).notNull().default(false),
   firstPublicationYear: integer("first_publication_year"),
   /** The plot, as plain text. See book-details.server.ts for how this and the fields below are filled. */
   description: text("description"),
@@ -82,7 +87,9 @@ export const workCreator = sqliteTable("work_creator", {
 export const series = sqliteTable("series", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
-  mediaType: text("media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull().default("book"),
+  mediaType: text("media_type", { enum: SERIES_TYPES }).notNull().default("book"),
+  /** The user set the type. Otherwise it is worked out from the works, and `mediaType` only stands in for an empty series. */
+  typeOwn: integer("type_own", { mode: "boolean" }).notNull().default(false),
   hardcoverSeriesId: integer("hardcover_series_id"),
   hardcoverName: text("hardcover_name"),
   hardcoverSlug: text("hardcover_slug"),
@@ -163,7 +170,7 @@ export const unlistedOk = sqliteTable("unlisted_ok", {
 export const seriesMergeUndo = sqliteTable("series_merge_undo", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   sourceName: text("source_name").notNull(),
-  sourceMediaType: text("source_media_type", { enum: ["book", "movie", "tv", "podcast"] }).notNull(),
+  sourceMediaType: text("source_media_type", { enum: SERIES_TYPES }).notNull(),
   targetSeriesId: integer("target_series_id").notNull().references(() => series.id),
   movedWorkIds: text("moved_work_ids").notNull(),
   repointedFollowId: integer("repointed_follow_id"),

@@ -9,8 +9,10 @@ import { finishAdded, type StatusWas } from "./collection-finish.server";
 import { authorsOf, collectionListing, type Story } from "./collection-listing.server";
 import { hardcoverErrorMessage } from "./hardcover-link.server";
 import { isLibraryStatus } from "./library-status";
+import { READING_SQL } from "./media";
 import { matchKey } from "./normalize";
 import { undoStatuses } from "./read-dates.server";
+import { familyOf } from "./series-type.server";
 import { addSeriesMember, CompareError } from "./series-compare.server";
 
 export const COLLECTION_INTENTS: ReadonlySet<string> = new Set([
@@ -21,13 +23,13 @@ type Work = typeof work.$inferSelect;
 export type BookLabel = { id: number; title: string; label: string };
 const lower = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** The library's other books of this one's type, each by a name no other has: its title, then with author, year or number. */
+/** The library's other books of this one's kind (anything you read, for a book), each by a name no other has: its title, then with author, year or number. */
 export function bookLabels(db: Db, workId: number): BookLabel[] {
   const rows = db.$client.prepare(
     `SELECT w.id, w.title, w.first_publication_year year,
        (SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id WHERE wc.work_id = w.id ORDER BY wc.role <> 'author', c.id LIMIT 1) author
-     FROM work w WHERE w.id <> ? AND w.media_type = (SELECT media_type FROM work WHERE id = ?) ORDER BY w.title, w.id`,
-  ).all(workId, workId) as { id: number; title: string; year: number | null; author: string | null }[];
+     FROM work w WHERE w.id <> ? AND (CASE WHEN w.media_type IN ${READING_SQL} THEN 'reading' ELSE w.media_type END) = ? ORDER BY w.title, w.id`,
+  ).all(workId, familyOf(db.select({ t: work.mediaType }).from(work).where(eq(work.id, workId)).get()?.t ?? "book")) as { id: number; title: string; year: number | null; author: string | null }[];
   const names = rows.map((r) => {
     const by = [r.author, r.year].filter(Boolean).join(", ");
     return [r.title, r.author ? `${r.title} (${r.author})` : r.title, by ? `${r.title} (${by})` : r.title, `${r.title} (book ${r.id})`];

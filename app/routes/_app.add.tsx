@@ -12,6 +12,8 @@ import { getDb } from "../db/client.server";
 import { libraryEntry, series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { addBookByHand, addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
+import { isMediaType, isReading, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
+import { seriesFamilies } from "../lib/series-type.server";
 import { cleanIsbn, isValidIsbn, matchKey } from "../lib/normalize";
 import { getProviders } from "../providers/index.server";
 import { UnavailableProviders } from "../providers/http.server";
@@ -25,10 +27,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim();
   const db = getDb();
-  // For the add-by-hand form: book series only, by name.
-  const bookSeries = db.$client.prepare(
-    "SELECT id, name FROM series WHERE media_type = 'book' ORDER BY name COLLATE NOCASE",
-  ).all() as { id: number; name: string }[];
+  // For the add-by-hand form: every series you read, by name.
+  const bookSeries = seriesFamilies(db).filter((s) => s.family === "reading").map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
   if (!q) {
     return { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[], bookSeries };
   }
@@ -139,8 +140,12 @@ function addByHand(db: ReturnType<typeof getDb>, form: FormData) {
   }
   const status = text("status");
   if (!STATUSES.includes(status as (typeof STATUSES)[number])) return fail("Choose a status.");
+  // The form starts on "Book"; left there, a graphic novel series may still make it one.
+  const type = text("mediaType") || "book";
+  if (!isReading(type) || !isMediaType(type)) return fail("Choose a type.");
   const authors = text("authors").split(",").map((a) => a.trim()).filter(Boolean);
-  const { workId, created } = addBookByHand(db, { title, authors, year, isbn, status: status as (typeof STATUSES)[number], seriesId, position });
+  const { workId, created } = addBookByHand(db, { title, authors, year, isbn, status: status as (typeof STATUSES)[number], seriesId, position,
+    ...(type === "book" ? {} : { mediaType: type }) });
   if (!created) {
     const existing = db.select({ title: work.title }).from(work).where(eq(work.id, workId)).get();
     return data({ duplicate: { workId, title: existing?.title ?? "another book" } });
@@ -231,6 +236,12 @@ export default function AddPage() {
             </Select>
           </label>
           <label className="space-y-1"><span>Number in series</span><Input name="position" inputMode="decimal" className="w-full" /></label>
+          <label className="space-y-1">
+            <span>Type</span>
+            <Select name="mediaType" defaultValue="book" className="w-full">
+              {MEDIA_TYPES.filter(isReading).map((t) => <option key={t} value={t}>{mediaTypeLabel(t)}</option>)}
+            </Select>
+          </label>
           <label className="space-y-1">
             <span>Status</span>
             <Select name="status" defaultValue="want_to_read" className="w-full">

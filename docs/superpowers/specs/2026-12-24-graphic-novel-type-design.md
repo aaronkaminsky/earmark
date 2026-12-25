@@ -51,7 +51,8 @@ Splitting it is only worth doing if the existing library gets sorted without goi
 5. **From then on.** The details lookup sets `comic_label` on new books. A new book becomes a graphic novel on its own
    if it is labelled and in no series, or if its series is one of graphic novels: set so by the user, or, on
    Automatic, with at least half of its other works graphic novels. A labelled book in any other series goes to the
-   Tidy up list instead, so a series set to Book never gains a graphic novel unasked. `type_own` always wins.
+   Tidy up list instead, so a series set to Book never gains a graphic novel unasked. The rule runs when a book is
+   added, not when the user moves one between series: that book is asked about. `type_own` always wins.
 6. **Elsewhere.** The CSV export writes `graphic_novel`. A merge keeps the kept book's type unless only the dropped
    one was the user's own choice.
 

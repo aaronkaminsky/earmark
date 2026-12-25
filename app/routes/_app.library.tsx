@@ -12,6 +12,7 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { searchLibrary } from "../lib/search.server";
 import { PRIORITIES, PRIORITY_LABEL } from "../lib/priority";
 
@@ -54,9 +55,9 @@ export default function Library() {
           <option value="">any status</option>
           {["want_to_read", "in_progress", "read", "abandoned", "excluded"].map((s) => <option key={s}>{s}</option>)}
         </Select>
-        <Select name="type" defaultValue={sp.get("type") ?? ""}>
+        <Select name="type" defaultValue={sp.get("type") ?? ""} aria-label="Type">
           <option value="">any type</option>
-          {["book", "movie", "tv", "podcast"].map((t) => <option key={t}>{t}</option>)}
+          {MEDIA_TYPES.map((t) => <option key={t} value={t}>{mediaTypeLabel(t)}</option>)}
         </Select>
         <Select name="priority" defaultValue={sp.get("priority") ?? ""} aria-label="Priority">
           <option value="">any priority</option>
@@ -101,7 +102,7 @@ export default function Library() {
                   <td className="px-4 py-2">
                     <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
                       <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                      {r.mediaType}
+                      {mediaTypeLabel(r.mediaType)}
                     </span>
                   </td>
                   <td className="px-4 py-2"><Badge tone={r.status}>{r.status}</Badge></td>

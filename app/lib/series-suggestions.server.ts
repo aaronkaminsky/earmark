@@ -2,9 +2,11 @@ import type { Db } from "../db/client.server";
 import { series } from "../db/schema";
 import type { IsbnMembership, SeriesSource } from "../providers/types";
 import { linkWorkToBook } from "./hardcover-link.server";
+import { READING_SQL } from "./media";
 import { normalizeSeriesName } from "./normalize";
 import type { SeriesOption, SeriesSuggestion } from "./series-suggestions";
 import { addWorkToSeries } from "./series.server";
+import { seriesFamilies } from "./series-type.server";
 
 type UnplacedWork = { workId: number; title: string; isbn: string };
 
@@ -16,7 +18,7 @@ export function worksWithoutSeries(db: Db, creatorId: number): UnplacedWork[] {
              WHERE e.work_id = w.id AND COALESCE(e.isbn_13, e.isbn_10) IS NOT NULL
              ORDER BY e.id LIMIT 1) isbn
      FROM work w
-     WHERE w.media_type = 'book'
+     WHERE w.media_type IN ${READING_SQL}
        AND EXISTS (SELECT 1 FROM work_creator wc WHERE wc.work_id = w.id AND wc.creator_id = ?)
        AND NOT EXISTS (SELECT 1 FROM series_work sw WHERE sw.work_id = w.id)
      ORDER BY w.title COLLATE NOCASE, w.id`,
@@ -26,7 +28,8 @@ export function worksWithoutSeries(db: Db, creatorId: number): UnplacedWork[] {
 
 /** Finds the library's own series for a Hardcover one: by its match, else by name. */
 function librarySeriesFinder(db: Db) {
-  const rows = db.select().from(series).all().filter((s) => s.mediaType === "book");
+  const reading = new Set(seriesFamilies(db).filter((s) => s.family === "reading").map((s) => s.id));
+  const rows = db.select().from(series).all().filter((s) => reading.has(s.id));
   return (s: { externalId: string; name: string }) =>
     rows.find((r) => String(r.hardcoverSeriesId) === s.externalId)
     ?? rows.find((r) => normalizeSeriesName(r.name) === normalizeSeriesName(s.name));

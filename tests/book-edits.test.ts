@@ -196,11 +196,15 @@ test("series: a new name creates it; Undo removes it only while it is empty and 
   expect([names(), links()]).toEqual([["Brand New"], []]);
 });
 
-test("series: a series of another type is not matched by name, and refused by id", () => {
+test("series: a book joins a series of films when asked to, but its own kind of series of that name comes first", () => {
   const film = newSeries("Dune", "movie");
-  expect(save({ intent: "add_to_series", seriesId: String(film) })).toHaveProperty("error");
   saved({ intent: "add_to_series", name: "Dune" });
-  expect(links()[0][0]).not.toBe(film);
+  expect(links()[0][0]).toBe(film);
+  undo(saved({ intent: "remove_from_series", seriesId: String(film) }));
+  saved({ intent: "remove_from_series", seriesId: String(film) });
+  const own = newSeries("Dune");
+  saved({ intent: "add_to_series", name: "Dune" });
+  expect(links().map((l) => l[0])).toEqual([own]);
 });
 
 test("series: number and kind save apart, and removal is undone with both", () => {

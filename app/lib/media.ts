@@ -1,14 +1,24 @@
-/**
- * What each media type is expected to carry. Not `.server.ts`: the book page renders with it,
- * and Tidy up's gap query reads the same list, so the two can't disagree.
- */
-export const CREATOR_MEDIA_TYPES: readonly string[] = ["book"];
+/** What kinds of thing the library holds, and what each is expected to carry. Not `.server.ts`: pages render with it. */
+export const MEDIA_TYPES = ["book", "graphic_novel", "movie", "tv", "podcast"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
 
-export function expectsCreators(mediaType: string): boolean {
-  return CREATOR_MEDIA_TYPES.includes(mediaType);
-}
+/** What a series can be called: one type, or Mixed. */
+export const SERIES_TYPES = [...MEDIA_TYPES, "mixed"] as const;
+export type SeriesType = (typeof SERIES_TYPES)[number];
 
-const LABELS: Record<string, string> = { book: "Book", movie: "Movie", tv: "TV", podcast: "Podcast" };
+/** The types you read. Whatever holds for a book (ISBN, pages, plot, creators, Hardcover) holds for all of them. */
+const READING: readonly string[] = ["book", "graphic_novel"];
+/** `isReading` for SQL: `w.media_type IN ${READING_SQL}`. */
+export const READING_SQL = `(${READING.map((t) => `'${t}'`).join(", ")})`;
+
+export const isReading = (mediaType: string): boolean => READING.includes(mediaType);
+export const expectsCreators = isReading;
+export const isMediaType = (v: unknown): v is MediaType => (MEDIA_TYPES as readonly unknown[]).includes(v);
+export const isSeriesType = (v: unknown): v is SeriesType => (SERIES_TYPES as readonly unknown[]).includes(v);
+
+const LABELS: Record<string, string> = {
+  book: "Book", graphic_novel: "Graphic novel", movie: "Movie", tv: "TV", podcast: "Podcast", mixed: "Mixed",
+};
 
 export function mediaTypeLabel(mediaType: string): string {
   return LABELS[mediaType] ?? mediaType;

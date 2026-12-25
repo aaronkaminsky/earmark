@@ -23,6 +23,3 @@ export const EDIT_INTENTS: ReadonlySet<string> = new Set([
 ]);
 
 export const FORMATS = ["print", "ebook", "audiobook", "other"] as const;
-
-export const MEDIA_TYPES = ["book", "movie", "tv", "podcast"] as const;
-export type MediaType = (typeof MEDIA_TYPES)[number];

@@ -2,7 +2,9 @@ import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { pairingRejection, work } from "../db/schema";
 import type { MetadataProvider, SeriesSource, SourceDetails } from "../providers/types";
-import { cleanPlot, cleanTags } from "./book-text";
+import { cleanPlot, cleanTags, hasComicLabel } from "./book-text";
+import { sortNewBook } from "./graphic-novels.server";
+import { READING_SQL } from "./media";
 
 const RETRY_MS = 30 * 24 * 60 * 60 * 1000;
 const SAVE_EVERY = 50;
@@ -39,7 +41,7 @@ export function dueForDetails(db: Db, o: { now: Date; retryAll?: boolean; limit?
     `SELECT * FROM (
        SELECT ${LOOKUP}, w.details_checked_at checkedAt
        FROM work w
-       WHERE w.media_type = 'book'
+       WHERE w.media_type IN ${READING_SQL}
          AND (w.details_checked_at IS NULL OR (w.description IS NULL AND w.details_checked_at < ?)))
      WHERE isbn IS NOT NULL OR hardcoverId IS NOT NULL OR openLibraryId IS NOT NULL
      ORDER BY checkedAt IS NOT NULL, checkedAt, id LIMIT ?`,
@@ -116,12 +118,14 @@ export async function fillDetails(
       let plot = cleanPlot(hc?.description);
       let source: "hardcover" | "openlibrary" = "hardcover";
       let tags = cleanTags(hc?.tags ?? []);
+      let labels = hc?.tags ?? [];
       let answered = true;
       if ((!plot || !tags.length) && b.openLibraryId && openLibrary?.detailsById) {
         if (result.failed.length) answered = false;
         else {
           try {
             const ol = await openLibrary.detailsById(b.openLibraryId);
+            labels = [...labels, ...(ol?.subjects ?? [])];
             if (!plot && (plot = cleanPlot(ol?.description))) source = "openlibrary";
             if (!tags.length) tags = cleanTags(ol?.subjects ?? []);
           } catch (e) {
@@ -151,6 +155,10 @@ export async function fillDetails(
           ...(plot ? { description: plot, descriptionSource: source } : {}),
           ...(answered ? { detailsCheckedAt: o.now.toISOString() } : {}),
         });
+        if (hasComicLabel(labels)) {
+          db.update(work).set({ comicLabel: true }).where(eq(work.id, b.id)).run();
+          sortNewBook(db, b.id);
+        }
         if (hc?.coverUrl) {
           db.update(work).set({ hardcoverCoverUrl: hc.coverUrl }).where(and(eq(work.id, b.id), isNull(work.hardcoverCoverUrl))).run();
         }

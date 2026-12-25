@@ -42,6 +42,9 @@ import {
   addWorksToSeries, deleteSeries, mergeSeries, pendingUndoForTarget,
   removeWorkFromSeries, seriesOtherThan, seriesProgress, setSeriesKind, setWorkPosition, undoLastMerge, worksNotInSeries,
 } from "../lib/series.server";
+import { isSeriesType, mediaTypeLabel } from "../lib/media";
+import { seriesFamilies, setSeriesType } from "../lib/series-type.server";
+import { SeriesTypePicker } from "../components/SeriesTypePicker";
 import { hardcoverAuthRejected } from "../providers/hardcover.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { encodeUnavailable, outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
@@ -145,8 +148,9 @@ export async function action({ request, params }: Route.ActionArgs) {
     const db = getDb();
     const [current] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!current) throw new Response("series not found", { status: 404 });
-    const [collision] = db.select().from(series)
-      .where(and(eq(series.name, name), eq(series.mediaType, current.mediaType), ne(series.id, seriesId))).all();
+    const family = (id: number) => seriesFamilies(db).find((s) => s.id === id)?.family;
+    const collision = db.select().from(series).where(and(eq(series.name, name), ne(series.id, seriesId))).all()
+      .find((s) => s.mediaType === current.mediaType || family(s.id) === family(seriesId));
     if (collision) {
       return refuse({
         error: `Another series is already called "${collision.name}".`, name: typed, taken: { id: collision.id, name: collision.name },
@@ -154,6 +158,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     db.update(series).set({ name }).where(eq(series.id, seriesId)).run();
     return redirect(`/series/${seriesId}`);
+  }
+  if (intent === "set_type") {
+    const type = form.get("type");
+    if (type !== "" && !isSeriesType(type)) throw new Response("bad type", { status: 400 });
+    const db = getDb();
+    if (!db.select().from(series).where(eq(series.id, Number(params.id))).get()) throw new Response("series not found", { status: 404 });
+    return setSeriesType(db, Number(params.id), type === "" ? null : type);
   }
   if (intent === "set_track_mode") {
     const mode = String(form.get("mode"));
@@ -184,9 +195,6 @@ export async function action({ request, params }: Route.ActionArgs) {
     const targets = db.select().from(work).where(inArray(work.id, workIds)).all();
     if (targets.length !== new Set(workIds).size) {
       throw new Response("work not found", { status: 404 });
-    }
-    if (targets.some((t) => t.mediaType !== s.mediaType)) {
-      throw new Response("work is a different media type to this series", { status: 400 });
     }
     addWorksToSeries(db, seriesId, workIds);
     return backToSeries(seriesId, form);
@@ -572,6 +580,8 @@ export default function SeriesPage() {
         </a>
       </p>
 
+      <SeriesTypePicker type={p.mediaType} own={p.typeOwn} automatic={p.automaticType} />
+
       {p.hardcover && p.hardcoverAuthRejected ? (
         <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">
           Hardcover rejected the API token — check HARDCOVER_API_TOKEN. Using author search.
@@ -676,7 +686,7 @@ export default function SeriesPage() {
                 <ol className="space-y-2">
                   {g.works.map((w) => (
                     <li key={w.workId} value={w.position ?? undefined} className="flex items-center gap-3">
-                      <CoverThumb coverUrl={w.coverUrl} mediaType={p.mediaType} />
+                      <CoverThumb coverUrl={w.coverUrl} mediaType={w.mediaType} />
                       <div>
                         <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
                         {w.position !== null ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
@@ -770,6 +780,7 @@ export default function SeriesPage() {
                       <span>
                         {w.title}{w.authorName ? ` — ${w.authorName}` : ""}
                         {w.firstPublicationYear ? ` (${w.firstPublicationYear})` : ""}
+                        {w.mediaType !== "book" ? <span className="text-gray-500 dark:text-gray-400"> · {mediaTypeLabel(w.mediaType)}</span> : null}
                       </span>
                     </label>
                   </li>

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { redirect } from "react-router";
+import { throwAsResponse } from "./action-error";
 import type { Db } from "../db/client.server";
 import { series } from "../db/schema";
 import { mergeWorks, notDuplicatesOf } from "./catalog.server";
@@ -21,8 +22,8 @@ export function handleCleanupAction(db: Db, form: FormData, redirectTarget: stri
       db.transaction(() => {
         for (const sourceId of sourceIds) if (!notDuplicates.has(sourceId)) mergeWorks(db, targetId, sourceId);
       });
-    } catch {
-      throw new Response("work not found", { status: 404 });
+    } catch (e) {
+      throwAsResponse(e);
     }
     return redirect(redirectTarget);
   }

@@ -1,5 +1,6 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Priority } from "./priority";
+import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import {
   collectionContent, consumptionEvent, creator, edition, externalId, importItem, libraryEntry,
@@ -276,7 +277,7 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
   db.transaction(() => {
     const [target] = db.select().from(work).where(eq(work.id, targetId)).all();
     const [source] = db.select().from(work).where(eq(work.id, sourceId)).all();
-    if (!target || !source) throw new Error("work not found");
+    if (!target || !source) throw notFound("work");
 
     db.update(edition).set({ workId: targetId }).where(eq(edition.workId, sourceId)).run();
     db.update(consumptionEvent).set({ workId: targetId }).where(eq(consumptionEvent.workId, sourceId)).run();
@@ -368,7 +369,7 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
 export function deleteWork(db: Db, workId: number): void {
   db.transaction(() => {
     const [w] = db.select().from(work).where(eq(work.id, workId)).all();
-    if (!w) throw new Error("work not found");
+    if (!w) throw notFound("work");
     const editionIds = db.select({ id: edition.id }).from(edition).where(eq(edition.workId, workId)).all().map((e) => e.id);
 
     db.delete(consumptionEvent).where(eq(consumptionEvent.workId, workId)).run();

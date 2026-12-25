@@ -11,6 +11,7 @@ import { Select } from "../components/Select";
 import { SeriesSuggestions } from "../components/SeriesSuggestions";
 import { getDb } from "../db/client.server";
 import { creator } from "../db/schema";
+import { throwAsResponse } from "../lib/action-error";
 import { requireAuth } from "../lib/auth.server";
 import type { CollectedIn } from "../lib/collected-in";
 import { collectionsForRows } from "../lib/collected-in.server";
@@ -101,8 +102,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       if (e instanceof CreatorNameTakenError) {
         return refuse({ error: `Another creator is already called "${e.taken.name}".`, name, taken: e.taken });
       }
-      const message = e instanceof Error ? e.message : "rename failed";
-      throw new Response(message, { status: message === "creator not found" ? 404 : 400 });
+      throwAsResponse(e);
     }
     return redirect(`/creators/${id}`);
   }
@@ -111,8 +111,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     try {
       deleteCreator(db, id);
     } catch (e) {
-      const message = e instanceof Error ? e.message : "delete failed";
-      throw new Response(message, { status: message === "creator not found" ? 404 : 400 });
+      throwAsResponse(e);
     }
     return redirect("/creators");
   }
@@ -125,8 +124,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     try {
       mergeCreators(db, id, sourceId);
     } catch (e) {
-      const message = e instanceof Error ? e.message : "merge failed";
-      throw new Response(message, { status: message === "creator not found" ? 404 : 400 });
+      throwAsResponse(e);
     }
     return redirect(`/creators/${id}`);
   }

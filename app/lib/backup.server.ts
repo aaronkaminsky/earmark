@@ -9,7 +9,7 @@ export { BACKUP_STALE_HOURS };
 
 export type Retention = { daily: number; monthly: number };
 
-export const SNAPSHOT_RE = /^app-(\d{6})\d{2}-\d{6}\.db$/;
+export const SNAPSHOT_RE = /^app-((\d{6})\d{2})-\d{6}\.db$/;
 
 export function snapshotName(now: Date): string {
   const p = (v: number) => String(v).padStart(2, "0");
@@ -28,7 +28,8 @@ export function validateRetention(r: Retention): void {
 }
 
 /**
- * The snapshots to keep: the newest `daily`, plus the earliest snapshot of each of the newest
+ * The snapshots to keep: the last one of each of the newest `daily` days that have one, everything from the newest
+ * two of those days (a backup made just before an update must outlast that night's), plus the earliest snapshot of each of the newest
  * `monthly` calendar months that have one. Earliest, not latest, so a month's representative
  * never moves forward onto data that was damaged later in that month.
  */
@@ -36,10 +37,16 @@ export function selectKeep(names: string[], r: Retention): Set<string> {
   validateRetention(r);
   // The timestamp format sorts lexically, so ascending name order is chronological.
   const snapshots = names.filter((name) => SNAPSHOT_RE.test(name)).sort();
-  const keep = new Set(r.daily > 0 ? snapshots.slice(-r.daily) : []);
+  const byDay = new Map<string, string[]>();
+  for (const name of snapshots) {
+    const day = SNAPSHOT_RE.exec(name)![1];
+    byDay.set(day, [...(byDay.get(day) ?? []), name]);
+  }
+  const days = r.daily > 0 ? [...byDay.values()].slice(-r.daily) : [];
+  const keep = new Set(days.flatMap((day, i) => (i >= days.length - 2 ? day : day.slice(-1))));
   const earliestByMonth = new Map<string, string>();
   for (const name of snapshots) {
-    const month = SNAPSHOT_RE.exec(name)![1];
+    const month = SNAPSHOT_RE.exec(name)![2];
     if (!earliestByMonth.has(month)) earliestByMonth.set(month, name);
   }
   const months = [...earliestByMonth.keys()].sort();
@@ -58,12 +65,13 @@ function countRows(db: Database.Database): BackupCounts {
 /**
  * Throws unless the snapshot at `path` passes integrity_check and holds the source's row counts.
  * Also switches it out of WAL mode: a backup of a WAL database is itself in WAL mode, and a
- * snapshot should be one self-contained file.
+ * snapshot should be one self-contained file. Compacts it first, so the check covers the file as kept.
  */
 export function verifySnapshot(path: string, expected: BackupCounts): void {
   const db = new Database(path, { fileMustExist: true });
   try {
     db.pragma("journal_mode = DELETE");
+    db.exec("VACUUM");
     const integrity = db.pragma("integrity_check", { simple: true });
     if (integrity !== "ok") throw new Error(`integrity_check returned ${String(integrity)}`);
     const actual = countRows(db);

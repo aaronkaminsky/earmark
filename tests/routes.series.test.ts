@@ -21,26 +21,35 @@ async function authedRequest(url: string, init?: RequestInit) {
   return new Request(url, { ...init, headers: { ...init?.headers, Cookie: cookie } });
 }
 
-test("series loader tolerates non-numeric id", async () => {
+test.each(["abc", "999999"])("the page of a series that isn't there (%s) is a 404", async (id) => {
   const { loader } = await import("../app/routes/_app.series_.$id");
-  const result = await (loader as any)({
-    request: await authedRequest("http://x/series/abc"),
-    params: { id: "abc" },
-  });
-  expect(result.seriesName).toBe("(unknown)");
-  expect(result.works).toEqual([]);
+  const caught = await (loader as any)({ request: await authedRequest(`http://x/series/${id}`), params: { id } })
+    .catch((e: unknown) => e);
+  expect(caught).toBeInstanceOf(Response);
+  expect(caught.status).toBe(404);
 });
 
-test("series loader tolerates unknown numeric id", async () => {
-  const { loader } = await import("../app/routes/_app.series_.$id");
-  const result = await (loader as any)({
-    request: await authedRequest("http://x/series/999999"),
-    params: { id: "999999" },
-  });
-  expect(result.seriesName).toBe("(unknown)");
-  expect(result.works).toEqual([]);
-  expect(result.lastReadWorkId).toBe(null);
-  expect(result.nextUnreadWorkId).toBe(null);
+test("deleting a series says not found only when it is, and lets any other failure through", async () => {
+  const db = getDb();
+  const [s] = db.insert(series).values({ name: "Delete Fails" }).returning().all();
+  const { action } = await import("../app/routes/_app.series_.$id");
+  const del = async (id: number, intent = "delete_series") => {
+    const form = new FormData();
+    form.set("intent", intent);
+    form.set("targetId", "999999");
+    return (action as any)({ request: await authedRequest(`http://x/series/${id}`, { method: "POST", body: form }), params: { id: String(id) } })
+      .catch((e: unknown) => e);
+  };
+  expect((await del(999999)).status).toBe(404);
+  expect((await del(s.id, "merge")).status).toBe(404);
+  db.$client.exec("CREATE TEMP TRIGGER boom BEFORE DELETE ON main.series BEGIN SELECT RAISE(ABORT, 'disk trouble'); END");
+  try {
+    const failed = await del(s.id);
+    expect(failed).not.toBeInstanceOf(Response);
+    expect(String(failed)).toContain("disk trouble");
+  } finally {
+    db.$client.exec("DROP TRIGGER boom");
+  }
 });
 
 test("merge action folds current series into target and redirects", async () => {

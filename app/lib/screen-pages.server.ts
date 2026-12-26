@@ -25,7 +25,7 @@ const wholeNumber = (v: unknown): number | null => (typeof v === "string" && /^[
 
 type Looked = { hits: ScreenHit[]; show: ScreenShow | null; error: string | null };
 
-async function lookUp(source: ScreenSource | null, q: string, showId: number | null): Promise<Looked> {
+async function lookUp(source: ScreenSource | null, q: string, showId: number | null, only?: Parameters<ScreenSource["search"]>[1]): Promise<Looked> {
   const none: Looked = { hits: [], show: null, error: null };
   if (!source) return none;
   try {
@@ -33,7 +33,7 @@ async function lookUp(source: ScreenSource | null, q: string, showId: number | n
       const show = await source.show(showId);
       return show ? { ...none, show } : { ...none, error: GONE };
     }
-    return q ? { ...none, hits: await source.search(q) } : none;
+    return q ? { ...none, hits: await source.search(q, only) } : none;
   } catch (e) {
     return { ...none, error: lookupError(e) };
   }
@@ -107,7 +107,7 @@ export async function screenAddAction(db: Db, form: FormData) {
 export type ScreenFinder = Looked & { type: "movie" | "tv"; query: string };
 
 /** A film or season's place at TMDB, and the search for it when the address asks for one. */
-export async function screenMatch(db: Db, w: { id: number; mediaType: string }, url: URL): Promise<{ href: string | null; canSearch: boolean; finder: ScreenFinder | null }> {
+export async function screenMatch(db: Db, w: { id: number; mediaType: string; firstPublicationYear: number | null }, url: URL): Promise<{ href: string | null; canSearch: boolean; finder: ScreenFinder | null }> {
   const source = getScreenSource(db);
   const type = w.mediaType === "tv" ? "tv" : "movie";
   const row = db.select().from(externalId).where(and(eq(externalId.entityType, "work"), eq(externalId.entityId, w.id), inArray(externalId.provider, [TMDB_MOVIE, TMDB_SEASON]))).get();
@@ -123,7 +123,9 @@ export async function screenMatch(db: Db, w: { id: number; mediaType: string }, 
   }
   const q = url.searchParams.get("tmdbQ")?.trim();
   if (q === undefined || !source) return { href, canSearch: !!source, finder: null };
-  const looked = await lookUp(source, q, type === "tv" ? wholeNumber(url.searchParams.get("tmdbShow")) : null);
+  const looked = await lookUp(source, q, type === "tv" ? wholeNumber(url.searchParams.get("tmdbShow")) : null,
+    // A season's year is not its show's.
+    { kind: type, year: type === "movie" ? w.firstPublicationYear : null });
   return { href, canSearch: true, finder: { ...looked, hits: looked.hits.filter((h) => h.kind === type), type, query: q } };
 }
 

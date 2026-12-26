@@ -27,17 +27,56 @@ test("without a token there is no source", () => {
   expect(getScreenSource(createTestDb())).toBeNull();
 });
 
-test("a search lists films and shows and leaves people out", async () => {
-  answer = json({ results: [
-    { id: 1, media_type: "movie", title: "Night Ferry", release_date: "2021-06-04", poster_path: "/p.jpg", overview: "Late." },
-    { id: 2, media_type: "person", name: "Night Ferryman" },
-    { id: 3, media_type: "tv", name: "Night Ferries", first_air_date: "", poster_path: null, overview: "" },
-  ] });
+/** Answers each search by its kind and year; anything not listed has no results. */
+const searches = (results: Record<string, unknown[]>) => (url: string) => {
+  const u = new URL(url);
+  const year = u.searchParams.get("primary_release_year") ?? u.searchParams.get("first_air_date_year");
+  return Response.json({ results: results[[u.pathname.split("/").at(-1), u.searchParams.get("query"), year].filter(Boolean).join(" ")] ?? [] });
+};
+const film = (id: number, title: string, year = 2000) => ({ id, title, release_date: `${year}-06-04` });
+const series = (id: number, name: string, year = 2000) => ({ id, name, first_air_date: `${year}-06-04` });
+const found = async (...args: Parameters<ReturnType<typeof source>["search"]>) => (await source().search(...args)).map((h) => `${h.kind} ${h.id}`);
+
+test("a search lists films and shows", async () => {
+  answer = searches({
+    "movie night & day": [{ id: 1, title: "Night Ferry", release_date: "2021-06-04", poster_path: "/p.jpg", overview: "Late." }],
+    "tv night & day": [{ id: 3, name: "Night Ferries", first_air_date: "", poster_path: null, overview: "" }],
+  });
   expect(await source().search("night & day")).toEqual([
     { kind: "movie", id: 1, title: "Night Ferry", year: 2021, posterUrl: "https://image.tmdb.org/t/p/w342/p.jpg", overview: "Late." },
     { kind: "tv", id: 3, title: "Night Ferries", year: null, posterUrl: null, overview: null },
   ]);
-  expect(asked[0].url).toContain("query=night%20%26%20day");
+  expect(asked).toHaveLength(2);
+});
+
+test("a short title is not crowded out by longer ones: exact names come first", async () => {
+  answer = searches({
+    "movie Fog": [film(1, "Fog Harbor"), film(2, "Fog"), film(3, "Fog of Salt")],
+    "tv Fog": [series(1, "Fog Patrol"), series(4, "The Fog")],
+  });
+  expect(await found("Fog")).toEqual(["movie 2", "tv 4", "movie 1", "tv 1", "movie 3"]);
+});
+
+test("a year at the end narrows the search, and a title that ends in a year is still found", async () => {
+  answer = searches({
+    "movie Fog 1988": [film(9, "Fog", 1988), film(1, "Fog Harbor", 1988)],
+    "tv Fog 1988": [series(9, "Fog Patrol", 1988)],
+  });
+  const plain = answer;
+  expect(await found("Fog 1988")).toEqual(["movie 9", "tv 9", "movie 1"]);
+  expect(await found("Fog (1988)")).toEqual(["movie 9", "tv 9", "movie 1"]);
+  asked = [];
+  answer = (url) => (url.includes("year=") ? Response.json({ results: [] }) : plain(url));
+  expect(await found("Fog 1988")).toEqual(["movie 9", "tv 9", "movie 1"]);
+  asked = [];
+  await found("Orbit 2999");
+  expect(asked.filter((a) => a.url.includes("year="))).toEqual([]);
+});
+
+test("matching a film asks only for films, and for its own year first", async () => {
+  answer = searches({ "movie Fog 1988": [film(9, "Fog", 1988)], "movie Fog": [film(2, "Fog", 1970), film(9, "Fog", 1988)] });
+  expect(await found("Fog", { kind: "movie", year: 1988 })).toEqual(["movie 9", "movie 2"]);
+  expect(asked.every((a) => a.url.includes("/search/movie"))).toBe(true);
 });
 
 test("a show comes with its numbered seasons in order, without the specials", async () => {

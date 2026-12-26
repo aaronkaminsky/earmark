@@ -107,6 +107,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Film and show search finds short titles:** films and shows are searched apart, exact titles come first, and a year narrows it ("Fog 1988"). TMDB's combined search filled its first page with shows.
 - 2026-12-26 — **Movies and TV, part 1:** films and shows are added from TMDB or by hand, each season is an entry in its show's series, and a season being watched keeps the last episode watched. Pages say watched rather than read. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
 - 2026-12-26 — **Missed scan rows are settled in place:** a "No match" or set-aside row has its own search, links to your copy if you own the book, and can add it by hand. The row stays put and says what happened.
 - 2026-12-26 — **Backup log moved to `data/backup.log`:** it sat beside the snapshots, and in a synced folder it could stop being written without any sign. Re-run `scripts/install-backup-agent.sh` once to switch.

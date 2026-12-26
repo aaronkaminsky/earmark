@@ -122,7 +122,7 @@ export function ScreenAdd({ data: d, result }: { data: ScreenAddData; result?: S
       {d.configured ? (
         <Form method="get" action="/add" className="mb-6 flex flex-wrap gap-2">
           <input type="hidden" name="kind" value="screen" />
-          <Input key={d.q} name="q" defaultValue={d.q} placeholder="film or show" aria-label="Film or show" className="min-w-48 flex-1" />
+          <Input key={d.q} name="q" defaultValue={d.q} placeholder="film or show, with its year if you know it" aria-label="Film or show" className="min-w-48 flex-1" />
           <Button type="submit">Search</Button>
         </Form>
       ) : (

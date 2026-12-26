@@ -100,7 +100,8 @@ export interface ScreenShow { id: number; title: string; year: number | null; po
 /** Looks up films and shows. `movie` and `show` are null when the source has none by that number. */
 export interface ScreenSource {
   name: string;
-  search(query: string): Promise<ScreenHit[]>;
+  /** Exact titles first. `query` may end in a year; `year` is one already known, which only orders the answer. */
+  search(query: string, only?: { kind?: ScreenHit["kind"]; year?: number | null }): Promise<ScreenHit[]>;
   movie(id: number): Promise<ScreenMovie | null>;
   show(id: number): Promise<ScreenShow | null>;
 }

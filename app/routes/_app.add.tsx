@@ -11,12 +11,12 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { libraryEntry, series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { isValidCandidate, searchSources } from "../lib/book-search.server";
 import { addBookByHand, addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
 import { isMediaType, isReading, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { seriesFamilies } from "../lib/series-type.server";
-import { cleanIsbn, isValidIsbn, matchKey } from "../lib/normalize";
+import { cleanIsbn, isValidIsbn } from "../lib/normalize";
 import { getProviders } from "../providers/index.server";
-import { UnavailableProviders } from "../providers/http.server";
 import { outageNotice, type UnavailableProvider } from "../providers/outage";
 import type { WorkCandidate } from "../providers/types";
 import { pageTitle } from "../lib/page-title";
@@ -37,52 +37,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     return { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[], bookSeries };
   }
   const author = url.searchParams.get("author")?.trim() || undefined;
-  const lists: WorkCandidate[][] = [];
-  const providers = getProviders(db);
-  const unavailable = new UnavailableProviders();
-  for (const p of providers) {
-    try {
-      lists.push(await p.searchWorks({ title: q, author }));
-    } catch (e) {
-      // A provider being down must not read as "nothing found"; report it instead.
-      unavailable.record(e);
-    }
-  }
-  return { candidates: distinctCandidates(lists), unavailable: unavailable.list, providerNames: providers.map((p) => p.name), bookSeries };
-}
-
-/**
- * One list per provider, in order. A provider's own results are all distinct books, even when they share a title
- * (Open Library files each Baltimore volume as plain "Baltimore"), so only an exact repeat is dropped. A later
- * provider's result is dropped when an earlier provider already offered that title and author.
- */
-export function distinctCandidates(lists: WorkCandidate[][]): WorkCandidate[] {
-  const out: WorkCandidate[] = [];
-  const ids = new Set<string>();
-  const earlierKeys = new Set<string>();
-  for (const list of lists) {
-    const keys = new Set<string>();
-    for (const c of list) {
-      const key = matchKey(c.title, c.authors[0]);
-      const id = `${c.provider}\u0000${c.externalId}`;
-      if (ids.has(id) || earlierKeys.has(key)) continue;
-      ids.add(id); keys.add(key); out.push(c);
-    }
-    for (const k of keys) earlierKeys.add(k);
-  }
-  return out;
-}
-
-function isValidCandidate(v: unknown): v is WorkCandidate {
-  if (!v || typeof v !== "object") return false;
-  const c = v as Record<string, unknown>;
-  return (
-    typeof c.title === "string" && c.title.length > 0 &&
-    typeof c.provider === "string" &&
-    typeof c.externalId === "string" &&
-    Array.isArray(c.authors) &&
-    Array.isArray(c.isbns)
-  );
+  return { ...(await searchSources(getProviders(db), { title: q, author })), bookSeries };
 }
 
 export async function action({ request }: Route.ActionArgs) {

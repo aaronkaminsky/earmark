@@ -57,8 +57,18 @@ test("login → scan → review → add", async ({ page }) => {
   await expect(page.locator("h1")).toContainText("Scan #");
   await expect(page.locator("body")).toContainText("Ready to add");
   await expect(page.locator("body")).toContainText("No match");
-  // the fixture's unresolvable spine offers a search instead of a dead end
-  await expect(page.locator("a", { hasText: "Search for it" }).first()).toBeVisible();
+  // The spine nothing matched can be searched for from its own row. Enter searches there; it must not send the
+  // whole list, whose ticks and choices stay as they were.
+  const missed = page.locator("li", { hasText: "A Book Nobody Stocks" });
+  const jhereg = page.getByRole("checkbox", { name: "Add Jhereg" });
+  await jhereg.uncheck();
+  await missed.getByRole("button", { name: "Search for A Book Nobody Stocks" }).click();
+  await missed.getByLabel("Title").fill("God Emperor of Dune");
+  await missed.getByLabel("Title").press("Enter");
+  await expect(missed.getByRole("button", { name: /^Link to God Emperor of Dune/ })).toBeVisible();
+  await expect(jhereg).not.toBeChecked();
+  await jhereg.check();
+  await page.screenshot({ path: "test-results/scan-find.png", fullPage: true });
 
   // On a phone, the sticky "Add books" bar must sit above the fixed tab bar, not under it.
   const desktop = page.viewportSize()!;
@@ -89,6 +99,21 @@ test("login → scan → review → add", async ({ page }) => {
   await waiting.locator(`a[href="${batchPath}"]`).click();
   await page.click("button:has-text('Done with this scan')");
   await expect(page.locator("button:has-text('Done with this scan')")).toHaveCount(0);
+
+  // A book nobody has can still be added, by hand, even once set aside. The row stays put and says so.
+  await missed.getByRole("button", { name: "Search for A Book Nobody Stocks" }).click();
+  await missed.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(missed.getByRole("status")).toContainText("Nothing found");
+  await page.setViewportSize({ width: 412, height: 800 });
+  await missed.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await page.screenshot({ path: "test-results/scan-find-phone.png" });
+  await page.setViewportSize(desktop);
+  await missed.getByRole("button", { name: /by hand$/ }).click();
+  await expect(missed.getByRole("status")).toContainText("Added to your library.");
+  await expect(page.locator("section", { hasText: "Set aside" }).locator("li", { hasText: "A Book Nobody Stocks" })).toBeVisible();
+  await missed.getByRole("link", { name: "Open it" }).click();
+  await expect(page.locator("h1")).toContainText("A Book Nobody Stocks");
   await page.goto("/tidy");
   await expect(waiting.locator(`a[href="${batchPath}"]`)).toHaveCount(0);
 

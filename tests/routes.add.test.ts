@@ -145,7 +145,7 @@ test("adding a book you already have never changes its status", async () => {
 });
 
 test("search results keep every distinct book with the same title, and drop the same book from a second source", async () => {
-  const { distinctCandidates } = await import("../app/routes/_app.add");
+  const { distinctCandidates } = await import("../app/lib/book-search.server");
   const c = (provider: string, externalId: string, year: number) =>
     ({ provider, externalId, title: "Black Science", authors: ["Rick Remender"], firstPublicationYear: year, isbns: [] });
   const out = distinctCandidates([

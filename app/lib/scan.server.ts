@@ -2,14 +2,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
+import { importBatch, importItem, jobRun, libraryEntry, work } from "../db/schema";
 import type { ExtractedBook, VisionUsage } from "../providers/vision.server";
 import type { WorkCandidate } from "../providers/types";
 import { scansDir } from "./config.server";
 import { isLibraryStatus } from "./library-status";
 import { resolveItemWithCandidate, type LibraryStatus } from "./import.server";
 import { actualCost, PRICES } from "./vision-pricing";
-import { findExistingWork } from "./catalog.server";
+import { addBookByHand, findBookByTitle, findExistingWork, findOwnedByScan, LIBRARY } from "./catalog.server";
 
 /**
  * What a scan cost. The per-MTok prices are stored alongside the token counts on
@@ -174,6 +174,14 @@ export type ScanItem = {
   unavailable: string[];
 };
 
+/** The library entry a candidate resolves to, if any. */
+export function ownCopy(db: Db, c: WorkCandidate): ScanCandidate["existing"] {
+  const workId = findExistingWork(db, c);
+  if (!workId) return null;
+  const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
+  return entry ? { workId, status: entry.status } : null;
+}
+
 export function scanBatch(db: Db, batchId: number): {
   batch: typeof importBatch.$inferSelect;
   items: ScanItem[];
@@ -203,17 +211,7 @@ export function scanBatch(db: Db, batchId: number): {
       } catch {
         unavailable = [];
       }
-      const candidates = parsed.map((c) => {
-        const workId = findExistingWork(db, c);
-        let existing: { workId: number; status: string } | null = null;
-        if (workId) {
-          const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
-          if (entry) {
-            existing = { workId, status: entry.status };
-          }
-        }
-        return { ...c, existing };
-      });
+      const candidates = parsed.map((c) => ({ ...c, existing: ownCopy(db, c) }));
       return { id: i.id, status: i.status, workId: i.workId, book, candidates, unavailable };
     });
   return { batch, items };
@@ -249,6 +247,56 @@ export function addScannedBooks(
       added++;
     }
     return added;
+  });
+}
+
+/** What was chosen for a row the lookup missed: a book found by searching again, or a title and authors typed by hand. */
+export type ScanPick = { candidate: WorkCandidate } | { title: string; authors: string[] };
+
+/**
+ * Settles one row the lookup missed. A book that is already yours is linked and left alone; anything else is added
+ * with the status. The pick is stored on the row, so it shows the book's own title rather than the misread one.
+ */
+export function settleScanItem(
+  db: Db, batchId: number, itemId: number, pick: ScanPick, status: string,
+): { workId: number; added: boolean; title: string } {
+  return db.transaction(() => {
+    const [item] = db.select().from(importItem)
+      .where(and(eq(importItem.id, itemId), eq(importItem.batchId, batchId))).all();
+    if (!item) throw new Error("item does not belong to this batch");
+    if (!isLibraryStatus(status)) throw new Error(`bad status: ${status}`);
+    const titleOf = (id: number) => db.select({ title: work.title }).from(work).where(eq(work.id, id)).get()?.title ?? "";
+    // A double tap: the first one already settled it.
+    if (item.workId) return { workId: item.workId, added: false, title: titleOf(item.workId) };
+
+    const link = (workId: number, candidate: WorkCandidate, added: boolean) => {
+      db.update(importItem).set({
+        workId, status: "resolved", candidates: JSON.stringify([candidate]), error: null, unavailableProviders: null,
+        updatedAt: new Date().toISOString(),
+      }).where(eq(importItem.id, itemId)).run();
+      return { workId, added, title: titleOf(workId) };
+    };
+    const mine = (id: number, title: string, authors: string[]): WorkCandidate =>
+      ({ provider: LIBRARY, externalId: String(id), title, authors, isbns: [] });
+
+    let candidate: WorkCandidate;
+    if ("candidate" in pick) {
+      candidate = pick.candidate;
+    } else {
+      const known = findBookByTitle(db, pick.title, pick.authors[0]);
+      const own = findOwnedByScan(db, pick) ?? (known ? mine(known, titleOf(known), pick.authors) : null);
+      if (!own) {
+        const { workId } = addBookByHand(db, { ...pick, year: null, isbn: null, status, seriesId: null, position: null });
+        return link(workId, mine(workId, pick.title, pick.authors), true);
+      }
+      candidate = own;
+    }
+    const existing = ownCopy(db, candidate);
+    if (existing) return link(existing.workId, candidate, false);
+    db.update(importItem).set({ candidates: JSON.stringify([candidate]) }).where(eq(importItem.id, itemId)).run();
+    addScannedBooks(db, batchId, [{ itemId, candidateIndex: 0, status }]);
+    const workId = db.select({ workId: importItem.workId }).from(importItem).where(eq(importItem.id, itemId)).get()!.workId!;
+    return { workId, added: true, title: titleOf(workId) };
   });
 }
 

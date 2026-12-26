@@ -9,6 +9,8 @@ test("login → scan → review → add", async ({ page }) => {
   await page.goto("/add");
   await page.click("text=Scan a photo");
   await page.waitForURL("/scan");
+  // The address changes just before the page does, and the Add page has submit buttons of its own.
+  await expect(page.getByRole("heading", { name: "Scan", level: 1 })).toBeVisible();
 
   // Before a photo, no estimate and no way to spend money.
   // Scoped to main: the nav's "Log out" button is also type=submit.

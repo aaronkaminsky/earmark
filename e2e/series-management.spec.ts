@@ -46,10 +46,10 @@ test("series list, rename, merge, and undo", async ({ page }) => {
   await page.click("button:has-text('Merge this series into selected')");
   await page.waitForURL(/\/series\/\d+/);
   await expect(page.locator("h1")).toContainText("Dune Chronicles");
-  await expect(page.getByRole("status")).toContainText(`Merged "Solo Series Renamed" into this series.`);
+  const toast = page.locator("div.fixed[aria-live=polite]");
+  await expect(toast).toContainText('Merged series "Solo Series Renamed" into "Dune Chronicles"');
 
-  await page.click("button:has-text('Undo merge')");
-  await page.waitForURL(/\/series\/\d+/);
+  await toast.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("h1")).toContainText("Solo Series Renamed");
 
   await page.goto("/series");

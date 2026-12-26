@@ -7,7 +7,6 @@ import {
 } from "../app/db/schema";
 import { addConsumptionEvent, deleteWork, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { searchLibrary } from "../app/lib/search.server";
-import { mergeSeries, undoLastMerge } from "../app/lib/series.server";
 
 function seedTwo() {
   const db = createTestDb();
@@ -76,35 +75,6 @@ test("deleteWork drops the work from search, and the neighbour stays searchable"
 test("deleteWork throws on a missing work", () => {
   const db = createTestDb();
   expect(() => deleteWork(db, 9999)).toThrow("work not found");
-});
-
-function seedSeriesMerge() {
-  const db = createTestDb();
-  const mk = (n: number) => ingestCandidate(db, {
-    provider: "t", externalId: `UD${n}`, title: `Undo Delete ${n}`, authors: [], isbns: [],
-    seriesName: "Undo Delete Source", seriesPosition: n,
-  }).workId;
-  const w1 = mk(1);
-  const w2 = mk(2);
-  const [target] = db.insert(series).values({ name: "Undo Delete Target" }).returning().all();
-  const [source] = db.select().from(series).where(eq(series.name, "Undo Delete Source")).all();
-  mergeSeries(db, target.id, source.id);
-  return { db, w1, w2 };
-}
-
-test("control: undoing a series merge restores both moved works", () => {
-  const { db, w1, w2 } = seedSeriesMerge();
-  const restoredId = undoLastMerge(db);
-  const ids = db.select().from(seriesWork).where(eq(seriesWork.seriesId, restoredId)).all().map((l) => l.workId).sort();
-  expect(ids).toEqual([w1, w2].sort());
-});
-
-test("undoing a series merge after one moved work was deleted restores the rest", () => {
-  const { db, w1, w2 } = seedSeriesMerge();
-  deleteWork(db, w1);
-  const restoredId = undoLastMerge(db);
-  const ids = db.select().from(seriesWork).where(eq(seriesWork.seriesId, restoredId)).all().map((l) => l.workId);
-  expect(ids).toEqual([w2]);
 });
 
 test("deleteWork only removes external ids of its own entity type, even when another entity shares the number", () => {

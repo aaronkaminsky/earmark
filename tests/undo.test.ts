@@ -2,11 +2,14 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, expect, test } from "vitest";
 import { createTestDb, type Db } from "../app/db/client.server";
 import {
-  consumptionEvent, edition, externalId, importBatch, importItem, libraryEntry, release, series, seriesWork, undoAction, work, workCoverImage,
+  consumptionEvent, creator, edition, externalId, follow, followSuppression, importBatch, importItem, libraryEntry, release, series, seriesWork,
+  undoAction, work, workCoverImage, workCreator,
 } from "../app/db/schema";
 import { deleteWork, ingestCandidate, mergeWorks, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { minutesAgo } from "../app/lib/ago";
+import { deleteCreator, mergeCreators } from "../app/lib/creators.server";
 import { noticeOf } from "../app/lib/save-notice";
+import { deleteSeries, mergeDuplicateSeries, mergeSeries } from "../app/lib/series.server";
 import { purgeUndo, recordUndo, undo, undoable } from "../app/lib/undo.server";
 
 const T0 = Date.parse("2030-01-01T12:00:00Z");
@@ -238,4 +241,141 @@ test("a row that is there again already is left as it is", () => {
   db.run(sql`INSERT INTO duplicate_dismissal (work_a, work_b, created_at) VALUES (1, 2, 'since')`);
   undo(db, latest().id, T0);
   expect(db.$client.prepare("SELECT created_at FROM duplicate_dismissal").pluck().all()).toEqual(["since"]);
+});
+
+/** Tables with a foreign key to `target`, directly or through what follows it, and those that name it by plain number. */
+function tablesAbout(target: "series" | "creator", also: string[]): string[] {
+  const names = db.$client.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all() as string[];
+  const linked = names.filter((t) => (db.$client.pragma(`foreign_key_list("${t}")`) as { table: string }[]).some((f) => f.table === target));
+  return [...linked, target, "follow", "follow_suppression", "release", ...also].sort();
+}
+const unchanged = (tables: string[], before: Record<string, string[]>, after: Record<string, string[]>) =>
+  tables.filter((t) => JSON.stringify(before[t]) === JSON.stringify(after[t]));
+
+/** Followed, turned down once as a suggestion, and with two finds: one of its own and one every followed thing here has. */
+function followed(targetType: "series" | "creator", targetId: number): number {
+  const [f] = db.insert(follow).values({ targetType, targetId, status: "archived", lastCheckedAt: `then ${targetId}` }).returning().all();
+  db.insert(followSuppression).values({ targetType, targetId }).run();
+  db.insert(release).values([
+    { followId: f.id, title: "Shared find", provider: "t", providerRef: `S${f.id}`, matchKey: "shared", state: "dismissed" },
+    { followId: f.id, title: "Own find", provider: "t", providerRef: `O${f.id}`, matchKey: `own ${f.id}` },
+  ]).run();
+  return f.id;
+}
+
+/** A series with a row in every table that can say something about one. `shared` is a book it has in common with others. */
+function fullSeries(name: string, shared: number): number {
+  const id = db.select().from(seriesWork).where(eq(seriesWork.workId, fullBook(`${name} 1`, { seriesName: name }))).get()!.seriesId;
+  db.update(series).set({ hardcoverSeriesId: 900 + id, hardcoverName: name, hardcoverStatus: "manual", typeOwn: true }).where(eq(series.id, id)).run();
+  db.insert(seriesWork).values({ seriesId: id, workId: shared, position: id, kind: "stories" }).run();
+  db.run(sql`INSERT INTO series_member_shown (series_id, hardcover_book_id, created_at) VALUES (${id}, 'SHARED', ${`then ${id}`}), (${id}, ${`OWN${id}`}, 'then')`);
+  followed("series", id);
+  return id;
+}
+
+/** A creator with a row in every table that can say something about one, credited on `shared` too. */
+function fullCreator(name: string, shared: number | null): number {
+  const [c] = db.insert(creator).values({ name }).returning().all();
+  db.insert(externalId).values({ entityType: "creator", entityId: c.id, provider: "openlibrary", value: `/authors/${c.id}` }).run();
+  if (shared !== null) {
+    const { workId } = ingestCandidate(db, { provider: "t", externalId: `C${c.id}`, title: `By ${name}`, authors: [], isbns: [] });
+    db.insert(workCreator).values([{ workId, creatorId: c.id }, { workId: shared, creatorId: c.id }]).run();
+  }
+  followed("creator", c.id);
+  return c.id;
+}
+
+test("a deleted series comes back exactly as it was, whichever table held it", () => {
+  const id = fullSeries("Gone Soon", fullBook("Shared"));
+  const before = dump(db);
+  recordUndo(db, { label: "Deleted", path: `/series/${id}` }, () => deleteSeries(db, id), T0);
+  expect(unchanged(tablesAbout("series", []), before, dump(db))).toEqual([]);
+  undo(db, latest().id, T0);
+  expect(dump(db)).toEqual(before);
+});
+
+test("a series merge is taken apart exactly, into a full series and into a bare one", () => {
+  const shared = fullBook("Shared");
+  const source = fullSeries("Dropped", shared), full = fullSeries("Kept", shared);
+  const [bare] = db.insert(series).values({ name: "Bare" }).returning().all();
+  for (const target of [full, bare.id]) {
+    const before = dump(db);
+    recordUndo(db, { label: "Merged", path: `/series/${source}` }, () => mergeSeries(db, target, source), T0);
+    // Moving a follow to a series without one leaves its finds alone.
+    expect(unchanged(tablesAbout("series", []), before, dump(db)).filter((t) => t !== "release" || target === full)).toEqual([]);
+    undo(db, latest().id, T0);
+    expect(dump(db)).toEqual(before);
+  }
+});
+
+test("a deleted creator comes back exactly as it was", () => {
+  const id = fullCreator("Gone Soon", null);
+  const before = dump(db);
+  recordUndo(db, { label: "Deleted", path: `/creators/${id}` }, () => deleteCreator(db, id), T0);
+  // Only a creator with no books can be deleted.
+  expect(unchanged(tablesAbout("creator", ["external_id"]), before, dump(db))).toEqual(["work_creator"]);
+  undo(db, latest().id, T0);
+  expect(dump(db)).toEqual(before);
+});
+
+test("a creator merge is taken apart exactly, into a full creator and into a bare one", () => {
+  const shared = fullBook("Shared");
+  const source = fullCreator("Dropped", shared), full = fullCreator("Kept", shared);
+  const [bare] = db.insert(creator).values({ name: "Bare" }).returning().all();
+  for (const target of [full, bare.id]) {
+    const before = dump(db);
+    recordUndo(db, { label: "Merged", path: `/creators/${source}` }, () => mergeCreators(db, target, source), T0);
+    expect(unchanged(tablesAbout("creator", ["external_id"]), before, dump(db)).filter((t) => t !== "release" || target === full)).toEqual([]);
+    undo(db, latest().id, T0);
+    expect(dump(db)).toEqual(before);
+  }
+});
+
+test("undoing a series merge keeps what was done to the kept series since, and does without a book removed since", () => {
+  const books = [1, 2, 3].map((i) => ingestCandidate(db, {
+    provider: "t", externalId: `M${i}`, title: `M${i}`, authors: [], isbns: [], seriesName: i < 3 ? "Dropped" : "Kept", seriesPosition: i,
+  }).workId);
+  const id = (name: string) => db.select().from(series).where(eq(series.name, name)).get()!.id;
+  const [dropped, kept] = [id("Dropped"), id("Kept")];
+  recordUndo(db, { label: "Merged", path: "/" }, () => mergeSeries(db, kept, dropped), T0);
+  db.update(series).set({ name: "Kept, renamed" }).where(eq(series.id, kept)).run();
+  db.update(seriesWork).set({ position: 30 }).where(eq(seriesWork.workId, books[2])).run();
+  deleteWork(db, books[0]);
+  undo(db, latest().id, T0);
+  const links = (s: number) => db.select().from(seriesWork).where(eq(seriesWork.seriesId, s)).all().map((l) => [l.workId, l.position]);
+  expect(links(dropped)).toEqual([[books[1], 2]]);
+  expect(links(kept)).toEqual([[books[2], 30]]);
+  expect(db.select().from(series).where(eq(series.id, kept)).get()!.name).toBe("Kept, renamed");
+});
+
+test("a book merged away after its series was waits its turn, and undoing both leaves nothing behind", () => {
+  const a = fullBook("A", { seriesName: "Dropped" }), b = fullBook("B", { seriesName: "Elsewhere" }), c = fullBook("C", { seriesName: "Kept" });
+  const of = (w: number) => db.select().from(seriesWork).where(eq(seriesWork.workId, w)).get()!.seriesId;
+  const before = dump(db);
+  recordUndo(db, { label: "Series", path: "/" }, () => mergeSeries(db, of(c), of(a)), T0);
+  merge(b, a, T0 + 1);
+  const [book, seriesMerge] = undoable(db, T0 + 1);
+  expect(seriesMerge.blockedBy).toBe(book.label);
+  undo(db, book.id, T0 + 1);
+  undo(db, seriesMerge.id, T0 + 1);
+  expect(dump(db)).toEqual(before);
+});
+
+test("undo refuses when a creator or series of that name has been added again, and names it", () => {
+  const [c] = db.insert(creator).values({ name: "Back Again" }).returning().all();
+  recordUndo(db, { label: "Creator", path: "/" }, () => deleteCreator(db, c.id), T0);
+  db.insert(creator).values({ name: "Back Again" }).run();
+  expect(() => undo(db, latest().id, T0)).toThrow('"Back Again" is in the way');
+  const [s] = db.insert(series).values({ name: "Series Again" }).returning().all();
+  recordUndo(db, { label: "Series", path: "/" }, () => deleteSeries(db, s.id), T0);
+  db.insert(series).values({ name: "Series Again" }).run();
+  const before = dump(db);
+  expect(() => undo(db, latest().id, T0)).toThrow('"Series Again" is in the way');
+  expect(dump(db)).toEqual(before);
+});
+
+test("the merging of duplicate series the app does by itself records nothing", () => {
+  db.insert(series).values([{ name: "Twice" }, { name: "The Twice" }]).run();
+  expect(mergeDuplicateSeries(db)).toBe(1);
+  expect(undoable(db)).toEqual([]);
 });

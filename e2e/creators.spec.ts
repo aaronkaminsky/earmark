@@ -121,6 +121,7 @@ test("merge one creator into another", async ({ page }) => {
 
     await expect(page.getByRole("heading", { name: "Merge Keeper" })).toBeVisible();
     await expect(page.locator("text=Dune Messiah")).toBeVisible();
+    await expect(page.locator("div.fixed[aria-live=polite]")).toContainText('Merged creator "Merge Absorbed" into "Merge Keeper"');
 
     // The above two assertions hold even under a no-op merge (we're already on Merge
     // Keeper's page, and it was already credited on Dune Messiah by the loop above) — assert
@@ -133,19 +134,29 @@ test("merge one creator into another", async ({ page }) => {
     await page.goto(workUrl);
     await expect(page.locator("section li", { hasText: "Merge Absorbed" })).toHaveCount(0);
     await expect(page.locator("section li", { hasText: "Merge Keeper" })).toHaveCount(1);
+
+    // Undone from its page, the absorbed creator opens again and both are credited as before.
+    await page.goto("/undo");
+    await page.getByRole("button", { name: 'Undo: Merged creator "Merge Absorbed" into "Merge Keeper"' }).click();
+    await expect(page.getByRole("heading", { name: "Merge Absorbed" })).toBeVisible();
+    await page.goto(workUrl);
+    for (const name of ["Merge Keeper", "Merge Absorbed"]) await expect(page.locator("li", { hasText: name })).toHaveCount(1);
   } finally {
     // Leave the work as this spec found it: releases.spec.ts runs later in the same shared
     // database and seriesAuthors reads creator names straight from it.
     try {
       await page.goto(workUrl);
       await openEdit(page);
-      await page.locator("section li", { hasText: "Merge Keeper" }).getByRole("button", { name: /^Remove/ }).click();
+      for (const name of ["Merge Keeper", "Merge Absorbed"]) {
+        const row = page.locator("section li", { hasText: name });
+        if (await row.count()) await row.getByRole("button", { name: /^Remove/ }).click();
+      }
     } catch {
       // Cleanup-only failure must not replace the real assertion error above.
     }
   }
 
-  await expect(page.locator("li", { hasText: "Merge Keeper" })).toHaveCount(0);
+  for (const name of ["Merge Keeper", "Merge Absorbed"]) await expect(page.locator("li", { hasText: name })).toHaveCount(0);
 });
 
 test("renaming to a taken name says so and offers to merge into the other creator", async ({ page }) => {

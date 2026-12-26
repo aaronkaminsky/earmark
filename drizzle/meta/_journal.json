@@ -218,6 +218,13 @@
       "when": 1798230112705,
       "tag": "0030_undo_action",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798237444000,
+      "tag": "0031_drop_series_merge_undo",
+      "breakpoints": true
     }
   ]
 }

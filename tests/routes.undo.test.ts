@@ -101,6 +101,59 @@ test("undo refuses politely when it is too late or out of order", async () => {
   expect(await undoPost(first)).toMatchObject({ data: { error: "Undo this first: Second" }, init: { status: 409 } });
 });
 
+const nameOf = async (kind: "series" | "creator", id: number) => {
+  const { db, schema } = await lib();
+  return db.select().from(schema[kind]).where(eq(schema[kind].id, id)).get()?.name;
+};
+const add = async (kind: "series" | "creator", name: string) => {
+  const { db, schema } = await lib();
+  return db.insert(schema[kind]).values({ name }).returning().get().id;
+};
+const post = async (kind: "series" | "creators", id: number, fields: Record<string, string>) => {
+  const { action } = kind === "series" ? await import("../app/routes/_app.series_.$id") : await import("../app/routes/_app.creators_.$id");
+  return (action as any)({ request: await request(`/${kind}/${id}`, fields), params: { id: String(id) } });
+};
+
+test("deleting and merging series can be undone, and leads to the series that had gone", async () => {
+  const doomed = await add("series", "Doomed Saga");
+  await post("series", doomed, { intent: "delete_series" });
+  expect(await nameOf("series", doomed)).toBeUndefined();
+  expect(await waiting()).toEqual(['Deleted series "Doomed Saga"']);
+  expect(await undoPost(await latestId())).toEqual({ undone: 'Deleted series "Doomed Saga"', path: `/series/${doomed}` });
+  expect(await nameOf("series", doomed)).toBe("Doomed Saga");
+
+  const kept = await add("series", "Kept Saga");
+  await post("series", doomed, { intent: "merge", targetId: String(kept) });
+  expect(await waiting()).toEqual(['Merged series "Doomed Saga" into "Kept Saga"']);
+  expect(await undoPost(await latestId())).toMatchObject({ path: `/series/${doomed}` });
+  expect(await nameOf("series", doomed)).toBe("Doomed Saga");
+});
+
+test("deleting and merging creators can be undone, and leads to the creator that had gone", async () => {
+  const doomed = await add("creator", "Doomed Writer");
+  await post("creators", doomed, { intent: "delete_creator" });
+  expect(await nameOf("creator", doomed)).toBeUndefined();
+  expect(await waiting()).toEqual(['Deleted creator "Doomed Writer"']);
+  expect(await undoPost(await latestId())).toEqual({ undone: 'Deleted creator "Doomed Writer"', path: `/creators/${doomed}` });
+  expect(await nameOf("creator", doomed)).toBe("Doomed Writer");
+
+  const kept = await add("creator", "Kept Writer");
+  await post("creators", kept, { intent: "merge_creator", sourceId: String(doomed) });
+  expect(await waiting()).toEqual(['Merged creator "Doomed Writer" into "Kept Writer"']);
+  expect(await undoPost(await latestId())).toMatchObject({ path: `/creators/${doomed}` });
+  expect(await nameOf("creator", doomed)).toBe("Doomed Writer");
+});
+
+test("the creator page says a merge can be undone", async () => {
+  const id = await add("creator", "Says So");
+  await add("creator", "Someone Else");
+  const route = await import("../app/routes/_app.creators_.$id");
+  const data = await (route.loader as any)({ request: await request(`/creators/${id}`), params: { id: String(id) } });
+  const Stub = createRoutesStub([{ id: "c", path: "/creators/:id", Component: route.default as any, loader: () => data }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: [`/creators/${id}`], hydrationData: { loaderData: { c: data } } }));
+  expect(html).toContain("and then deleted. You can undo this for an hour.");
+});
+
 async function undoPage(): Promise<string> {
   const route = await import("../app/routes/_app.undo");
   const data = await (route.loader as any)({ request: await request("/undo") });

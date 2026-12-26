@@ -214,7 +214,6 @@ function between(html: string, startMarker: string, endMarker: string): string {
   return s < 0 ? "" : html.slice(s, html.indexOf(endMarker, s));
 }
 const menu = (html: string) => between(html, 'aria-label="Series actions"', "</details>");
-const detailsBlocks = (html: string) => [...html.matchAll(/<details[\s\S]*?<\/details>/g)].map((m) => m[0]);
 
 test("an unfollowed series offers Follow in the title row and whole-series actions in the menu", async () => {
   const id = seedSeries("Menu Saga", "9780000000311");
@@ -287,20 +286,6 @@ test("Find missing books and Rename keep the scroll position", () => {
     expect(forms.length).toBe(1);
     expect(forms[0][0]).toMatch(/<Form\b[^>]*\bpreventScrollReset\b/);
   }
-});
-
-test("a pending undo shows outside every details element", async () => {
-  const id = seedSeries("Undo Saga", "9780000000315");
-  const html = (await renderPage(id, "", { pendingUndo: "Old Saga" })).replaceAll("<!-- -->", "");
-  expect(html).toMatch(/Merged "Old Saga" into this series\.|Merged &quot;Old Saga&quot; into this series\./);
-  expect(html).toContain(">Undo merge<");
-  expect(html).toContain('value="undo_merge"');
-  expect(detailsBlocks(html).length).toBeGreaterThan(0);
-  for (const d of detailsBlocks(html)) {
-    expect(d).not.toContain("Undo merge");
-    expect(d).not.toContain("Old Saga");
-  }
-  expect(await renderPage(id)).not.toContain(">Undo merge<");
 });
 
 const section = (html: string, id: string) => between(html, `id="${id}-heading"`, "</section>");

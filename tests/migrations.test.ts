@@ -14,6 +14,8 @@ function dataStatements(tag: string): string[] {
 }
 
 function runDataStatements(db: ReturnType<typeof createTestDb>) {
+  // 0008 also updates this table, which 0031 has dropped since.
+  db.$client.exec("CREATE TABLE IF NOT EXISTS series_merge_undo (deleted_follow_status text)");
   for (const stmt of dataStatements("0008")) db.$client.exec(stmt);
 }
 

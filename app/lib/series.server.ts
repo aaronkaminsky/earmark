@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
-import { follow, followSuppression, release, series, seriesWork } from "../db/schema";
+import { externalId, follow, followSuppression, release, series, seriesWork } from "../db/schema";
 import { coverSql } from "./covers.server";
 import { isReading, isWatching, READING_SQL, WATCHING_SQL, type MediaType, type SeriesType } from "./media";
 import { normalizeSeriesName } from "./normalize";
@@ -116,6 +116,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       SELECT ${targetId}, work_id, created_at FROM unlisted_ok WHERE series_id = ${sourceId}`);
     db.run(sql`DELETE FROM unlisted_ok WHERE series_id = ${sourceId}`);
 
+    db.update(externalId).set({ entityId: targetId }).where(and(eq(externalId.entityType, "series"), eq(externalId.entityId, sourceId))).run();
     db.delete(series).where(eq(series.id, sourceId)).run();
   });
 }
@@ -216,6 +217,7 @@ export function deleteSeries(db: Db, seriesId: number): void {
     }
     db.delete(followSuppression)
       .where(and(eq(followSuppression.targetType, "series"), eq(followSuppression.targetId, seriesId))).run();
+    db.delete(externalId).where(and(eq(externalId.entityType, "series"), eq(externalId.entityId, seriesId))).run();
     db.delete(series).where(eq(series.id, seriesId)).run();
   });
 }

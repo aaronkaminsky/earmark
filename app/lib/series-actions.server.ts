@@ -17,6 +17,7 @@ import { seriesFamilies, setSeriesType } from "./series-type.server";
 import {
   addWorksToSeries, deleteSeries, mergeSeries, removeWorkFromSeries, setSeriesKind, setWorkPosition,
 } from "./series.server";
+import { deleteWorks, onlyListedIn } from "./screen.server";
 import { deleted, merged, recordUndo } from "./undo.server";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
@@ -95,8 +96,10 @@ export async function handleSeriesAction(db: Db, seriesId: number, form: FormDat
     const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
     if (!s) throw new Response("series not found", { status: 404 });
     if (intent === "remove_work") {
+      const unlisted = onlyListedIn(db, seriesId).filter((id) => id === workId);
       removeWorkFromSeries(db, seriesId, workId);
       clearAnswers(db, seriesId, workId);
+      deleteWorks(db, unlisted);
     } else if (intent === "set_kind") {
       const rawKind = String(form.get("kind") ?? "");
       if (rawKind !== "" && !isSeriesKind(rawKind)) throw new Response("bad kind", { status: 400 });
@@ -116,7 +119,11 @@ export async function handleSeriesAction(db: Db, seriesId: number, form: FormDat
   if (intent === "delete_series") {
     const s = db.select().from(series).where(eq(series.id, seriesId)).get();
     if (!s) throw new Response("series not found", { status: 404 });
-    recordUndo(db, deleted("series", s), () => deleteSeries(db, seriesId));
+    recordUndo(db, deleted("series", s), () => {
+      const unlisted = onlyListedIn(db, seriesId);
+      deleteSeries(db, seriesId);
+      deleteWorks(db, unlisted);
+    });
     return redirect("/series");
   }
   if (intent === "find_missing") {

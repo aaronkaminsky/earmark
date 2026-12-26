@@ -80,6 +80,16 @@ function savePages(db: Db, w: Work, form: FormData): Fields {
   return { intent: "set_pages", pages: text(w.pageCount), own: w.pageCountOwn ? "1" : "0" };
 }
 
+function saveEpisodes(db: Db, w: Work, form: FormData): Fields {
+  const typed = String(form.get("episodes") ?? "").trim();
+  if (typed && !/^[1-9]\d{0,3}$/.test(typed)) throw new Refused("Enter a whole number of episodes.");
+  const episodeCount = typed ? Number(typed) : null;
+  if (episodeCount !== w.episodeCount) {
+    db.update(work).set({ episodeCount, episodeCountOwn: ownOnSave(form, episodeCount !== null), ...(episodeCount ? {} : { detailsCheckedAt: null }) }).where(eq(work.id, w.id)).run();
+  }
+  return { intent: "set_episodes", episodes: text(w.episodeCount), own: w.episodeCountOwn ? "1" : "0" };
+}
+
 /** Undo posts whose the value was; anything else the user saves is theirs. */
 const ownOnSave = (form: FormData, filled: boolean) => filled && form.get("own") !== "0";
 
@@ -264,6 +274,7 @@ function save(db: Db, w: Work, form: FormData): EditResult {
     case "set_plot": return { ok: true, saved: "Plot saved", undo: savePlot(db, w, form) };
     case "set_tagline": return { ok: true, saved: "Tagline saved", undo: saveTagline(db, w, form) };
     case "set_pages": return { ok: true, saved: "Pages saved", undo: savePages(db, w, form) };
+    case "set_episodes": return { ok: true, saved: "Episodes saved", undo: saveEpisodes(db, w, form) };
     case "add_tag": case "remove_tag": case "set_tags": return saveTags(db, w, form);
     case "set_collection": {
       const answer = String(form.get("collection") ?? "");

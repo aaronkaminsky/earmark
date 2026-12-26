@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Form, Link } from "react-router";
 import {
-  eventsText, CAN_UNDO, removalSummaryText, seriesText, STATUS_LABEL,
+  eventsText, CAN_UNDO, removalSummaryText, seriesText,
   type MergeCandidate, type MergePreview, type WorkSnapshot,
 } from "../lib/merge-entries";
-import { mediaTypeLabel } from "../lib/media";
+import { isWatching, mediaTypeLabel, nounFor } from "../lib/media";
+import { statusWord } from "../lib/status-label";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -32,8 +33,8 @@ function SnapshotColumn({ heading, s }: { heading: string; s: WorkSnapshot }) {
     <div role="group" aria-label={heading} className="min-w-56 flex-1 space-y-1 text-sm">
       <h3 className="font-semibold">{heading}: {s.title}</h3>
       <p>{s.authors.join(", ") || "no creators"} · {mediaTypeLabel(s.mediaType)}{s.firstPublicationYear ? ` · ${s.firstPublicationYear}` : ""}</p>
-      <p>ISBNs: {s.isbns.join(", ") || "none"}</p>
-      <p>Status: {s.entry ? STATUS_LABEL[s.entry.status] : "not in library"}{s.entry?.rating ? ` · rating ${s.entry.rating}` : ""}</p>
+      {isWatching(s.mediaType) ? null : <p>ISBNs: {s.isbns.join(", ") || "none"}</p>}
+      <p>Status: {s.entry ? statusWord(s.entry.status, s.mediaType, "title") : "not in library"}{s.entry?.rating ? ` · rating ${s.entry.rating}` : ""}</p>
       {s.entry?.notes ? <p className="whitespace-pre-wrap">Notes: {s.entry.notes}</p> : null}
       <p>{eventsText(s.eventCount, s.lastReadAt)}</p>
       <p>Series: {s.series.map(seriesText).join(", ") || "none"}</p>
@@ -68,7 +69,7 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
       <div role="group" aria-label="Combined result" className="space-y-1 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-900">
         <h3 className="font-semibold">Combined result</h3>
         <p>Title: {kept.title}</p>
-        <p>Status: {outcome.entry ? STATUS_LABEL[outcome.entry.status] : "not in library"}</p>
+        <p>Status: {outcome.entry ? statusWord(outcome.entry.status, kept.mediaType, "title") : "not in library"}</p>
         <p>Rating: {outcome.entry?.rating ?? "none"}</p>
         <p className="whitespace-pre-wrap">Notes: {outcome.entry?.notes ?? "none"}</p>
         <p>{eventsText(outcome.eventCount, null)}</p>
@@ -93,6 +94,7 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, op
   preview: MergePreview | null;
 }) {
   const [confirmed, setConfirmed] = useState(false);
+  const noun = nounFor(snapshot.mediaType);
   const hasHistory = snapshot.eventCount > 0;
   return (
     <Card className="mt-6 scroll-mt-4">
@@ -109,14 +111,14 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, op
                   type="checkbox" name="confirmHistory" value="1"
                   checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}
                 />
-                I understand this book's read history will be deleted
+                I understand this {noun}'s {isWatching(snapshot.mediaType) ? "watching" : "read"} history will be deleted
               </label>
             ) : null}
             <Button type="submit" variant="danger" disabled={hasHistory && !confirmed}>Remove</Button>
           </Form>
         </details>
         <details open={open === "merge" || mergeQ !== "" || preview !== null ? true : undefined}>
-          <summary className="cursor-pointer text-sm font-medium">Merge into another book…</summary>
+          <summary className="cursor-pointer text-sm font-medium">Merge into another {noun}…</summary>
           <Form method="get" preventScrollReset className="mt-2 flex flex-wrap items-center gap-2">
             <Input
               name="mergeQ" defaultValue={mergeQ} className="min-w-48 flex-1"

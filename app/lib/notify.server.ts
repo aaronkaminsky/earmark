@@ -3,6 +3,7 @@ import type { Db } from "../db/client.server";
 import { jobRun, work } from "../db/schema";
 import type { MetadataProvider, SeriesSource } from "../providers/types";
 import { fillDailyDetails } from "./book-details.server";
+import { isWatching } from "./media";
 import { sendPush, waitForServer, type NtfyConfig, type Push } from "./ntfy.server";
 import { formatReleaseDate, parseReleaseDate } from "./release-date";
 import { ENGLISH_OR_UNKNOWN, hasStaleFollows, isReleaseCheckRunning, runReleaseCheck } from "./releases.server";
@@ -68,19 +69,21 @@ export function weeklySummary(db: Db, mark: WeeklyMark | null, now: Date, upTo =
   });
   if (finds.length > MAX_LISTED) lines.push(`and ${finds.length - MAX_LISTED} more in Releases`);
 
+  let onlyBooks = true;
   const year = now.getFullYear();
   if (!mark || new Date(mark.at).getFullYear() !== year) {
     const undated = db.$client.prepare(
-      `SELECT w.title title FROM work w JOIN library_entry le ON le.work_id = w.id AND le.status = 'want_to_read'
+      `SELECT w.title title, w.media_type mediaType FROM work w JOIN library_entry le ON le.work_id = w.id AND le.status = 'want_to_read'
        WHERE w.unpublished = 1 AND w.release_date IS NULL AND w.first_publication_year = ? ORDER BY w.title COLLATE NOCASE`,
-    ).all(year) as { title: string }[];
+    ).all(year) as { title: string; mediaType: string }[];
     if (undated.length) {
+      onlyBooks = undated.every((w) => !isWatching(w.mediaType));
       const more = undated.length > MAX_LISTED ? ` and ${undated.length - MAX_LISTED} more` : "";
       lines.push(`Expected in ${year}, no release date yet: ${undated.slice(0, MAX_LISTED).map((w) => short(w.title)).join(", ")}${more}`);
     }
   }
   if (!lines.length) return null;
-  const title = finds.length ? `${finds.length} new book${finds.length === 1 ? "" : "s"} in what you follow` : "Books expected this year";
+  const title = finds.length ? `${finds.length} new book${finds.length === 1 ? "" : "s"} in what you follow` : onlyBooks ? "Books expected this year" : "Expected this year";
   return { title, message: lines.join("\n") };
 }
 

@@ -1,14 +1,14 @@
-import { and, eq, isNull, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { externalId, libraryEntry, work } from "../db/schema";
-import type { ScreenFacts, ScreenMovie, ScreenSeason, ScreenShow } from "../providers/types";
+import { externalId, libraryEntry, seriesWork, work } from "../db/schema";
+import type { ScreenFacts, ScreenMovie, ScreenSeason, ScreenShow, ScreenSource } from "../providers/types";
 import { cleanPlot } from "./book-text";
 import { deleteWork, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { setSeriesFollowStatus } from "./follows.server";
 import type { LibraryStatus } from "./import.server";
 import { WATCHING_SQL } from "./media";
 import { normalizeSeriesName } from "./normalize";
-import { addWorkToSeries, createSeries } from "./series.server";
+import { addWorkToSeries, createSeries, deleteSeries, removeWorkFromSeries } from "./series.server";
 
 /**
  * Films and shows. A film is a work; a show is a series and each of its seasons a work in it. TMDB numbers films, shows
@@ -213,4 +213,163 @@ export function onlyListedIn(db: Db, seriesId: number): number[] {
 
 export function deleteWorks(db: Db, workIds: number[]): void {
   for (const id of workIds) deleteWork(db, id);
+}
+
+/** Moves the bookmark of a season being watched; empty takes it away. */
+export function setBookmark(db: Db, workId: number, typed: string): { ok: true } | { error: string } {
+  const text = typed.trim();
+  const entry = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
+  const w = db.select().from(work).where(eq(work.id, workId)).get();
+  if (w?.mediaType !== "tv" || entry?.status !== "in_progress") return { error: "Mark the season Watching first." };
+  const episode = text ? Number(text) : null;
+  const bad = episode === null ? null : badEpisode(episode, w.episodeCount);
+  if (bad) return { error: bad };
+  upsertLibraryEntry(db, workId, { lastEpisode: episode });
+  return { ok: true };
+}
+
+type Matched = { ok: true } | { error: string; book?: { id: number; title: string } };
+
+const hasEntry = (db: Db, workId: number) => !!db.select({ id: libraryEntry.id }).from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
+
+/** Ties a work to one of TMDB's films or seasons. Another work may hold it only when nothing is recorded on that one, which then goes. */
+function claim(db: Db, workId: number, provider: string, value: number): { replaced: boolean } | { error: string; book: { id: number; title: string } } {
+  const holder = idAt(db, "work", provider, value);
+  if (holder !== null && holder !== workId) {
+    if (hasEntry(db, holder)) {
+      const { title } = db.select().from(work).where(eq(work.id, holder)).get()!;
+      return { error: `That one is already in your library as ${title}.`, book: { id: holder, title } };
+    }
+    deleteWork(db, holder);
+  }
+  const mine = and(eq(externalId.entityType, "work"), eq(externalId.entityId, workId), inArray(externalId.provider, [TMDB_MOVIE, TMDB_SEASON]));
+  const before = db.select().from(externalId).where(mine).get();
+  db.delete(externalId).where(mine).run();
+  link(db, "work", workId, provider, value);
+  return { replaced: !!before && !(before.provider === provider && before.value === String(value)) };
+}
+
+/** "This is that film": fills in what is missing and keeps the title. Correcting an earlier match takes the new year too. */
+export function matchMovie(db: Db, workId: number, m: ScreenMovie, now = new Date()): Matched {
+  return db.transaction(() => {
+    const claimed = claim(db, workId, TMDB_MOVIE, m.id);
+    if ("error" in claimed) return claimed;
+    writeFacts(db, workId, m, { now, replace: claimed.replaced });
+    return { ok: true as const };
+  });
+}
+
+/** Takes a season out of a show it was wrongly matched to. A show in which nothing is recorded then goes. */
+function leaveWrongShows(db: Db, workId: number, rightShow: number): void {
+  const wrong = (db.$client.prepare(
+    `SELECT sw.series_id id FROM series_work sw JOIN external_id x ON x.entity_type = 'series' AND x.entity_id = sw.series_id AND x.provider = ?
+     WHERE sw.work_id = ? AND x.value <> ?`,
+  ).all(TMDB_SHOW, workId, String(rightShow)) as { id: number }[]).map((r) => r.id);
+  for (const seriesId of wrong) {
+    removeWorkFromSeries(db, seriesId, workId);
+    const works = db.select({ id: seriesWork.workId }).from(seriesWork).where(eq(seriesWork.seriesId, seriesId)).all();
+    if (works.some((w) => hasEntry(db, w.id))) continue;
+    const unlisted = onlyListedIn(db, seriesId);
+    deleteSeries(db, seriesId);
+    deleteWorks(db, unlisted);
+  }
+}
+
+/** "This is that season": joins its show's series, which lists the other seasons with no status. */
+export function matchSeason(db: Db, workId: number, show: ScreenShow, number: number, now = new Date()): Matched {
+  const season = show.seasons.find((s) => s.number === number);
+  if (!season) return { error: "Choose a season the show has." };
+  return db.transaction(() => {
+    const claimed = claim(db, workId, TMDB_SEASON, season.id);
+    if ("error" in claimed) return claimed;
+    leaveWrongShows(db, workId, show.id);
+    const { seriesId } = listSeasons(db, show, now);
+    addWorkToSeries(db, seriesId, workId, number);
+    writeFacts(db, workId, season, { now, replace: claimed.replaced });
+    return { ok: true as const };
+  });
+}
+
+const DAY_MS = 86_400_000;
+/** TMDB's terms allow keeping its data for six months. It is asked again well before that; what it hasn't confirmed since goes. */
+const REFRESH_DAYS = 90;
+const KEEP_DAYS = 180;
+/** Something not out yet is asked about more often: its date moves. */
+const REFRESH_UPCOMING_DAYS = 7;
+
+type Due = { workId: number; provider: string; value: number; showId: number | null; checkedAt: string | null };
+
+function dueForRefresh(db: Db, now: Date): Due[] {
+  const ago = (d: number) => new Date(now.getTime() - d * DAY_MS).toISOString();
+  return db.$client.prepare(
+    `SELECT w.id workId, x.provider, CAST(x.value AS INTEGER) value, w.details_checked_at checkedAt,
+       (SELECT CAST(sx.value AS INTEGER) FROM series_work sw JOIN external_id sx ON sx.entity_type = 'series' AND sx.entity_id = sw.series_id AND sx.provider = '${TMDB_SHOW}'
+        WHERE sw.work_id = w.id LIMIT 1) showId
+     FROM work w JOIN external_id x ON x.entity_type = 'work' AND x.entity_id = w.id AND x.provider IN ('${TMDB_MOVIE}', '${TMDB_SEASON}')
+     WHERE w.details_checked_at IS NULL OR w.details_checked_at < CASE WHEN w.unpublished THEN ? ELSE ? END
+     ORDER BY w.details_checked_at, w.id`,
+  ).all(ago(REFRESH_UPCOMING_DAYS), ago(REFRESH_DAYS)) as Due[];
+}
+
+/** Clears what TMDB said and has not confirmed for six months. Titles, years and everything the user entered stay. */
+function clearUnconfirmed(db: Db, now: Date): void {
+  const stale = `media_type IN ${WATCHING_SQL} AND COALESCE(details_checked_at, created_at) < ?
+    AND EXISTS (SELECT 1 FROM external_id x WHERE x.entity_type = 'work' AND x.entity_id = work.id AND x.provider IN ('${TMDB_MOVIE}', '${TMDB_SEASON}'))`;
+  const limit = new Date(now.getTime() - KEEP_DAYS * DAY_MS).toISOString();
+  db.transaction(() => {
+    db.$client.prepare(`UPDATE work SET poster_url = NULL WHERE poster_url IS NOT NULL AND ${stale}`).run(limit);
+    db.$client.prepare(`UPDATE work SET episode_count = NULL WHERE episode_count_own = 0 AND episode_count IS NOT NULL AND ${stale}`).run(limit);
+    db.$client.prepare(`UPDATE work SET description = NULL, description_source = NULL WHERE description_source = 'tmdb' AND ${stale}`).run(limit);
+    db.$client.prepare("DELETE FROM provider_cache WHERE provider = 'tmdb' AND expires_at < ?").run(now.toISOString());
+  });
+}
+
+/** Asks TMDB again about what is due, then clears what has gone unconfirmed too long, which needs no token. */
+export async function refreshScreen(db: Db, source: ScreenSource | null, o: { now: Date }): Promise<{ failed: string | null }> {
+  let failed: string | null = null;
+  if (source) {
+    const shows = new Map<number, ScreenShow | null>();
+    try {
+      for (const d of dueForRefresh(db, o.now)) {
+        let facts: Facts | null | undefined = null;
+        if (d.provider === TMDB_MOVIE) facts = await source.movie(d.value);
+        else if (d.showId !== null) {
+          if (!shows.has(d.showId)) shows.set(d.showId, await source.show(d.showId));
+          facts = shows.get(d.showId)?.seasons.find((s) => s.id === d.value);
+        }
+        // It may have been removed or matched to something else while TMDB was answering.
+        if (facts && idAt(db, "work", d.provider, d.value) === d.workId) writeFacts(db, d.workId, facts, { now: o.now });
+      }
+    } catch (e) {
+      failed = e instanceof Error ? e.message : String(e);
+    }
+  }
+  clearUnconfirmed(db, o.now);
+  return { failed };
+}
+
+const SWEEP_MS = 6 * 60 * 60_000;
+const REST_AFTER_FAILURE_MS = 10 * 60_000;
+let refreshing = false;
+let sweepAt = 0;
+let restUntil = 0;
+
+export const isScreenRefreshRunning = () => refreshing;
+
+/** Runs refreshScreen in the background: every few hours, or at once for something whose looked-up field the user just emptied. */
+export function maybeStartScreenRefresh(db: Db, source: ScreenSource | null): boolean {
+  const at = Date.now();
+  if (refreshing || at < restUntil) return false;
+  const now = new Date(at);
+  if (at < sweepAt && !(source && dueForRefresh(db, now).some((d) => d.checkedAt === null && (d.provider === TMDB_MOVIE || d.showId !== null)))) return false;
+  refreshing = true;
+  sweepAt = at + SWEEP_MS;
+  void refreshScreen(db, source, { now })
+    .then((r) => { if (r.failed) throw new Error(r.failed); })
+    .catch((e) => {
+      restUntil = Date.now() + REST_AFTER_FAILURE_MS;
+      console.error("looking up films and shows failed:", e);
+    })
+    .finally(() => { refreshing = false; });
+  return true;
 }

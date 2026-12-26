@@ -1,5 +1,5 @@
 import type { ReadingRow, RecentRow } from "./dashboard.server";
-import { STATUS_LABEL } from "./merge-entries";
+import { statusWord } from "./status-label";
 
 /**
  * The Reading list as shown: every row seen since the page opened, in that order, refreshed from
@@ -19,7 +19,7 @@ export function keepFinished(shown: ReadingRow[], current: ReadingRow[]): (Readi
 export function describeChange(row: RecentRow): { text: string; badge: boolean } {
   switch (row.kind) {
     case "added": return { text: "added as", badge: true };
-    case "status": return { text: `${row.fromStatus ? STATUS_LABEL[row.fromStatus] : "changed"} →`, badge: true };
+    case "status": return { text: `${row.fromStatus ? statusWord(row.fromStatus, row.mediaType ?? "book", "title") : "changed"} →`, badge: true };
     case "rating": return { text: row.rating ? `rated ${"★".repeat(row.rating)}` : "rating cleared", badge: false };
     case "note": return { text: "note edited", badge: false };
     default: return { text: "changed, now", badge: true };

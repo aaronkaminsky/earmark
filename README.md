@@ -11,6 +11,8 @@ the bookstore again.
 - **Your reading history in one place.** Read, reading, want to read and abandoned, with ratings,
   notes and covers. Full-text search across titles, authors, series and notes.
 - **Books and graphic novels.** Each has its own type, and lists can show just one.
+- **Films and shows too.** A show is a series with an entry for each season, and a bookmark for the
+  last episode you watched.
 - **Series that know where you are.** Reading order, last read, next up, and the books you're
   missing. With a [Hardcover](https://hardcover.app) token, series are matched against
   Hardcover's lists, and spinoffs, novellas and other editions are grouped and tucked away.
@@ -99,6 +101,7 @@ notification settings and `APP_URL`, which the image can't use yet.
 | `APP_URL` | no | The `https://` address you reach the app at through a proxy. See [Reaching it from your phone anywhere](#reaching-it-from-your-phone-anywhere). |
 | `GOOGLE_BOOKS_API_KEY` | no | Raises the Google Books quota for book lookups. |
 | `HARDCOVER_API_TOKEN` | no | Series lists from Hardcover. See below. |
+| `TMDB_TOKEN` | no | Looks up films and shows. See below. |
 | `ANTHROPIC_API_KEY` | no | Enables shelf scanning. See below. |
 | `VISION_MODEL` | no | Model for shelf scanning: `opus` (default), `sonnet` or `haiku`, each meaning the version the app lists. |
 | `SCANS_DIR` | no | Where scanned photographs are kept. Defaults to `data/scans` (`/data/scans` under Docker). |
@@ -121,6 +124,17 @@ translations and box sets are hidden unless you own them.
 
 Hardcover's API is in beta at the time of writing this, limited to 60 requests a minute and 5,000 a day, and tokens expire
 after a year. Without a token, or when Hardcover is down, series fall back to author search.
+
+### Films and shows from TMDB
+
+Films and shows are looked up at [TMDB](https://www.themoviedb.org), which is free for personal use.
+Create an account, ask for a key under Settings → API, and set `TMDB_TOKEN` to the long **API Read
+Access Token**, not the shorter API key. Then restart, and choose Movies & TV on the Add page.
+Without a token you can still add films and seasons by hand.
+
+TMDB doesn't allow its data to be kept for more than six months, so Earmark asks again every three
+months. If it can't for six months, the plots, posters and episode counts from TMDB are cleared. Your
+own records stay. New seasons and films aren't looked for yet.
 
 ### Scanning a shelf by photograph
 

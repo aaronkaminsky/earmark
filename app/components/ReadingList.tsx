@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import type { ReadingRow } from "../lib/dashboard.server";
 import { keepFinished } from "../lib/now";
+import { isWatching } from "../lib/media";
+import { Bookmark } from "./Bookmark";
 import { Button } from "./Button";
 import { CoverThumb } from "./CoverThumb";
 import { Hidden } from "./EditFields";
@@ -32,7 +34,7 @@ function ReadingItem({ row }: { row: ReadingRow & { finished: boolean } }) {
             <Hidden fields={undo ?? { intent: "set_status" }} />
             {finished ? (
               <>
-                <span className="text-sm text-gray-600 dark:text-gray-300">Marked read</span>
+                <span className="text-sm text-gray-600 dark:text-gray-300">{isWatching(row.mediaType) ? "Marked watched" : "Marked read"}</span>
                 <Button type="submit" name="status" value="in_progress" variant="secondary" size="sm">Undo</Button>
               </>
             ) : (
@@ -41,6 +43,7 @@ function ReadingItem({ row }: { row: ReadingRow & { finished: boolean } }) {
             <SaveFeedback fetcher={status} />
           </status.Form>
         </div>
+        {row.mediaType === "tv" && !finished ? <Bookmark compact last={row.lastEpisode ?? null} of={row.episodeCount ?? null} action={`/works/${row.workId}`} /> : null}
         <NoteField notes={row.notes} action={`/works/${row.workId}`} />
       </div>
     </li>

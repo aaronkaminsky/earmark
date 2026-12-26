@@ -34,40 +34,40 @@ function that takes the type, so book pages are untouched.
 `app/lib/media.ts`, `status-label.ts`, `series-type.server.ts`, `catalog.server.ts`, `covers.server.ts`, `undo.server.ts`,
 `drizzle/0032_movies_tv.sql`, `schema.ts`. Tests: `tests/screen-types.test.ts`.
 - Produces `isWatching(type)`, `WATCHING_SQL`, `statusWord(status, type, "lower" | "title")`, `familyOf` giving `"watching"`.
-- [ ] Columns `work.poster_url`, `work.episode_count`, `work.episode_count_own`, `library_entry.last_episode`.
-- [ ] A film series and a TV series of one name match; neither matches a book series. A Mixed series of films and seasons is `watching`.
-- [ ] Seasons 1 and 2 of a show are not possible duplicates; the same film twice is.
-- [ ] The poster shows when there is no cover of the user's own. Merging keeps poster, episode count and bookmark.
+- [x] Columns `work.poster_url`, `work.episode_count`, `work.episode_count_own`, `library_entry.last_episode`.
+- [x] A film series and a TV series of one name match; neither matches a book series. A Mixed series of films and seasons is `watching`.
+- [x] Seasons 1 and 2 of a show are not possible duplicates; the same film twice is.
+- [x] The poster shows when there is no cover of the user's own. Merging keeps poster, episode count and bookmark.
 
 ### 2. TMDB
 `app/providers/tmdb.server.ts`, `types.ts`, `http.server.ts` (headers on GET), `fixture.server.ts`, `index.server.ts`, `config.server.ts`.
 Tests: `tests/tmdb.test.ts`.
 - Produces `ScreenSource { search(q), movie(id), show(id) }` and `getScreenSource(db): ScreenSource | null`.
-- [ ] Token in the header and nowhere else, including the cache and errors. 401 is an outage. 404 is null. People are left out. Season 0 is left out.
+- [x] Token in the header and nowhere else, including the cache and errors. 401 is an outage. 404 is null. People are left out. Season 0 is left out.
 
 ### 3. Adding
 `app/lib/screen.server.ts`, `series-actions.server.ts`. Tests: `tests/screen.test.ts`.
 - Produces `addMovie(db, movie, status)`, `addShow(db, show, { through, current, episode, follow })`, `addScreenByHand(db, input)`.
-- [ ] Watched through 2, partway through 3 at episode 4; later seasons listed with no status.
-- [ ] Not started: Season 1 only is want to watch. Again: only missing seasons are added.
-- [ ] A remake gets its own series, named with its year. A future season is Unpublished.
-- [ ] A film already here without a TMDB link is linked, not doubled.
-- [ ] Deleting the series deletes its seasons that have no status, and Undo brings them back.
+- [x] Watched through 2, partway through 3 at episode 4; later seasons listed with no status.
+- [x] Not started: Season 1 only is want to watch. Again: only missing seasons are added.
+- [x] A remake gets its own series, named with its year. A future season is Unpublished.
+- [x] A film already here without a TMDB link is linked, not doubled.
+- [x] Deleting the series deletes its seasons that have no status, and Undo brings them back.
 
 ### 4. Tracking
 `screen.server.ts`, `read-dates.server.ts`, `book-edits*.ts`, `dashboard.server.ts`, `releases.server.ts`, `layout` loader.
 Tests: `tests/screen-track.test.ts`.
 - Produces `setBookmark`, `matchMovie`, `matchSeason`, `refreshScreen(db, source, { now, limit })`, `maybeStartScreenRefresh`.
-- [ ] Bookmark needs "watching" and stays within the episode count. Finished then Undo keeps it; watching again later starts clean.
-- [ ] A series with a season underway is not in Next up. The release check skips film and TV series.
-- [ ] Refresh updates counts and dates, never the user's; stale data clears at 180 days even without a token.
+- [x] Bookmark needs "watching" and stays within the episode count. Finished then Undo keeps it; watching again later starts clean.
+- [x] A series with a season underway is not in Next up. The release check skips film and TV series.
+- [x] Refresh updates counts and dates, never the user's; stale data clears at 180 days even without a token.
 
 ### 5. Pages
 `_app.add.tsx`, `ScreenAdd.tsx`, `ScreenMatch.tsx`, `Bookmark.tsx`, `_app.credits.tsx`, the work, series, Now and Library pages.
 Tests: `tests/routes.screen.test.ts`, `e2e/movies-tv.spec.ts`.
-- [ ] Search, add a film, add a show, add by hand, find a match, move the bookmark, finish a season, next season appears.
-- [ ] No Goodreads, Borrow, Buy, ISBN or Hardcover on a film or season, and "watched" wording throughout.
+- [x] Search, add a film, add a show, add by hand, find a match, move the bookmark, finish a season, next season appears.
+- [x] No Goodreads, Borrow, Buy, ISBN or Hardcover on a film or season, and "watched" wording throughout.
 
 ### 6. Docs and checks
 `README.md`, `.env.example`, `docker-compose.yml`, `ROADMAP.md`, `CLAUDE.md`.
-- [ ] Typecheck, unit tests, browser tests, look at the pages on desktop and phone, self-review, PR.
+- [x] Typecheck, unit tests, browser tests, look at the pages on desktop and phone, self-review, PR.

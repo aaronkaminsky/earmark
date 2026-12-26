@@ -188,6 +188,12 @@ async function checkFollow(
   } else {
     const [s] = db.select().from(series).where(eq(series.id, f.targetId)).all();
     if (!s) return { found: 0, unavailable: [] };
+    const { family } = seriesFamilies(db).find((x) => x.id === s.id)!;
+    // Book sources know nothing of films and shows, and an author search would only fail.
+    if (family === "watching") {
+      db.update(follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(follow.id, f.id)).run();
+      return { found: 0, unavailable: [] };
+    }
     if (seriesSource && s.hardcoverStatus !== "unlinked") {
       try {
         const found = await checkViaSeriesSource(db, f, s.id, seriesSource, opts);
@@ -203,7 +209,6 @@ async function checkFollow(
     }
     authors = seriesAuthors(db, s.id);
     knownTitles = seriesWorkTitles(db, s.id);
-    const { family } = seriesFamilies(db).find((x) => x.id === s.id)!;
     accept = (c) => isSeriesEntry(c, { name: s.name, family }, authors, knownTitles);
   }
   const candidates: WorkCandidate[] = [];

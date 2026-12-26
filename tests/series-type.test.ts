@@ -79,7 +79,7 @@ test("a graphic novel joins the series of that name whatever its type, but never
   setSeriesType(db, comics, "mixed");
   const { workId } = ingestCandidate(db, { provider: "openlibrary", externalId: "OL1W", title: "Saga 9", authors: ["B"], isbns: [], seriesName: "Saga" });
   expect(db.select().from(seriesWork).where(eq(seriesWork.workId, workId)).get()?.seriesId).toBe(comics);
-  expect(createSeries(db, { name: "Saga", mediaType: "tv" }).created).toBe(true);
+  expect(createSeries(db, { name: "Saga", mediaType: "podcast" }).created).toBe(true);
 });
 
 test("start-up merging joins same-named book and graphic novel series but leaves films apart", () => {

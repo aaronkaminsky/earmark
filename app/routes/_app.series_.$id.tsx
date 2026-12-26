@@ -14,6 +14,9 @@ import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { getSeriesFollow } from "../lib/follows.server";
+import { isWatching } from "../lib/media";
+import { shortSeasonTitle } from "../lib/season-title";
+import { seriesFamilies } from "../lib/series-type.server";
 import { pageTitle } from "../lib/page-title";
 import { seriesCandidates } from "../lib/releases.server";
 import { publishNotice } from "../lib/save-notice";
@@ -47,8 +50,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     }
   }
   const progress = seriesProgress(db, seriesId);
+  const watching = seriesFamilies(db).find((s) => s.id === seriesId)?.family === "watching";
+  // A show's own page needn't repeat its name before every season.
+  if (watching) for (const w of progress.works) w.title = shortSeasonTitle(w.title, progress.seriesName);
   return {
     ...progress,
+    watching,
     standing: pageStanding(progress, compare),
     addAuthor,
     mergeQ,
@@ -60,7 +67,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     findError: url.searchParams.get("findError") === "1",
     findUnavailable: parseUnavailable(url.searchParams.get("findUnavailable")),
     providerNames: getProviders(db).map((p) => p.name),
-    hardcover: source
+    hardcover: source && !watching
       ? { status: row.hardcoverStatus, name: row.hardcoverName, slug: row.hardcoverSlug }
       : null,
     hardcoverAuthRejected: hardcoverAuthRejected(),
@@ -111,6 +118,7 @@ export default function SeriesPage() {
   const p = useLoaderData<typeof loader>();
   const acted = useActionData<typeof action>();
   const rename = acted && "rename" in acted ? acted.rename : undefined;
+  const underway = p.works.filter((w) => isWatching(w.mediaType) && w.status === "in_progress");
   const { readUpTo: upTo, next, waitingFor } = p.standing;
   const ITEM = "block w-full rounded px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800";
   return (
@@ -131,21 +139,21 @@ export default function SeriesPage() {
                 <Form method="post" preventScrollReset>
                   <input type="hidden" name="intent" value="follow" />
                   <input type="hidden" name="status" value={p.follow.status === "active" ? "archived" : "active"} />
-                  <button type="submit" className={ITEM}>{p.follow.status === "active" ? "Archive" : "Resume watching"}</button>
+                  <button type="submit" className={ITEM}>{p.follow.status === "active" ? "Archive" : p.watching ? "Follow again" : "Resume watching"}</button>
                 </Form>
               ) : null}
-              <Form method="post" preventScrollReset>
+              {p.watching ? null : <Form method="post" preventScrollReset>
                 <input type="hidden" name="intent" value="find_missing" />
                 {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
                 {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
                 <button type="submit" className={ITEM}>Find missing books</button>
-              </Form>
+              </Form>}
               <Link to="?manage=rename#series-maintenance" className={ITEM}>Rename…</Link>
               <Link to="?manage=merge#series-maintenance" className={ITEM}>Merge into another series…</Link>
               <Form
                 method="post"
                 onSubmit={(e) => {
-                  if (!confirm(`Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
+                  if (!confirm(p.watching ? `Delete "${p.seriesName}"? Anything in it with a status stays in your library. What is only listed here goes too.` : `Delete "${p.seriesName}"? Its books will stay in your library, just no longer grouped into this series.`)) {
                     e.preventDefault();
                   }
                 }}
@@ -158,10 +166,13 @@ export default function SeriesPage() {
         )}
       />
       <Card className="mb-6 space-y-1 text-sm">
-        <p><strong className="font-semibold">Read up to:</strong> {upTo ?? "none"}</p>
+        {underway.map((w) => (
+          <p key={w.workId}><strong className="font-semibold">Watching now:</strong> {w.title}{w.lastEpisode ? `, episode ${w.lastEpisode}${w.episodeCount ? ` of ${w.episodeCount}` : ""}` : ""}</p>
+        ))}
+        <p><strong className="font-semibold">{p.watching ? "Watched" : "Read"} up to:</strong> {upTo ?? "none"}</p>
         <p><strong className="font-semibold">Next up:</strong> {next
           ? `${next.title}${next.groupName ? ` (${next.groupName})` : ""}`
-          : waitingFor ? `nothing to read yet. Waiting for ${waitingFor}` : "caught up (or nothing tracked)"}</p>
+          : waitingFor ? `nothing to ${p.watching ? "watch" : "read"} yet. Waiting for ${waitingFor}` : "caught up (or nothing tracked)"}</p>
       </Card>
 
       <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
@@ -189,13 +200,17 @@ export default function SeriesPage() {
         >
           Wikipedia
         </a>
-        {" · "}
-        <a
-          href={`https://www.google.com/search?q=${encodeURIComponent(`${p.seriesName} reading order`)}`} target="_blank" rel="noreferrer"
-          className="font-medium text-orange-600 hover:underline dark:text-orange-400"
-        >
-          Reading order
-        </a>
+        {p.watching ? null : (
+          <>
+            {" · "}
+            <a
+              href={`https://www.google.com/search?q=${encodeURIComponent(`${p.seriesName} reading order`)}`} target="_blank" rel="noreferrer"
+              className="font-medium text-orange-600 hover:underline dark:text-orange-400"
+            >
+              Reading order
+            </a>
+          </>
+        )}
       </p>
 
       <SeriesTypePicker type={p.mediaType} own={p.typeOwn} automatic={p.automaticType} />
@@ -226,7 +241,7 @@ export default function SeriesPage() {
 
       {p.compareError ? <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{p.compareError}</p> : null}
 
-      <SeriesHardcover page={p} />
+      {p.watching ? null : <SeriesHardcover page={p} />}
       <SeriesBooks page={p} />
       <SeriesCandidates page={p} />
       <SeriesMaintenance page={p} rename={rename} />

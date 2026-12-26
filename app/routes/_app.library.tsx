@@ -12,7 +12,8 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
-import { MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
+import { isWatching, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
+import { statusWord } from "../lib/status-label";
 import { searchLibrary } from "../lib/search.server";
 import { PRIORITIES, PRIORITY_LABEL } from "../lib/priority";
 import { pageTitle } from "../lib/page-title";
@@ -114,7 +115,7 @@ export default function Library() {
                       {mediaTypeLabel(r.mediaType)}
                     </span>
                   </td>
-                  <td className="px-4 py-2"><Badge tone={r.status}>{r.status}</Badge></td>
+                  <td className="px-4 py-2"><Badge tone={r.status}>{isWatching(r.mediaType) ? statusWord(r.status, r.mediaType) : r.status}</Badge></td>
                   <td className="px-4 py-2 tabular-nums">{r.rating ?? ""}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-gray-500 dark:text-gray-400">{r.updatedAt.slice(0, 10)}</td>
                 </tr>

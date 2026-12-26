@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
-import { Download, LogOut, Plus, Search, Undo2 } from "lucide-react";
+import { Download, Info, LogOut, Plus, Search, Undo2 } from "lucide-react";
 import { cn } from "../lib/cn";
 import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
 import { noticeOf, publishNotice, type Undoing } from "../lib/save-notice";
@@ -31,6 +31,9 @@ export function MenuRows({ items }: { items: readonly NavItem[] }) {
       <a href="/export?format=json" className={MENU_ROW}>
         <Download className="h-4 w-4" aria-hidden="true" />Export
       </a>
+      <Link to="/credits" className={MENU_ROW}>
+        <Info className="h-4 w-4" aria-hidden="true" />Credits
+      </Link>
       <Form method="post" action="/logout">
         <button type="submit" className={MENU_ROW}>
           <LogOut className="h-4 w-4" aria-hidden="true" />Log out

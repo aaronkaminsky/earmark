@@ -4,6 +4,7 @@ const LABELS: Record<string, string> = {
   openlibrary: "Open Library",
   googlebooks: "Google Books",
   hardcover: "Hardcover",
+  tmdb: "TMDB",
 };
 
 export function providerLabel(name: string): string {

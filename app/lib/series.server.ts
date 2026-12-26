@@ -239,7 +239,7 @@ export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.select({ name: series.name }).from(series).where(eq(series.id, seriesId)).all();
   const works = db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType, sw.position, sw.kind, le.status,
-            w.unpublished, w.release_date releaseDate, w.first_publication_year year,
+            le.last_episode lastEpisode, w.episode_count episodeCount, w.unpublished, w.release_date releaseDate, w.first_publication_year year,
             ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
@@ -265,6 +265,7 @@ export function seriesProgress(db: Db, seriesId: number) {
     workId: number; title: string; mediaType: MediaType; position: number | null; kind: SeriesKind | null; status: string | null;
     unpublished: number; releaseDate: string | null; year: number | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
+    lastEpisode: number | null; episodeCount: number | null;
   }[];
 
   const isMain = (w: { kind: SeriesKind | null }) => w.kind == null || w.kind === "main";

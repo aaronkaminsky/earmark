@@ -103,7 +103,7 @@ test("the add loader reports the outage even when nothing came back", async () =
 test("the add loader returns an empty outage list with no query", async () => {
   const { loader } = await import("../app/routes/_app.add");
   const data = await (loader as any)({ request: await authedRequest("http://x/add") });
-  expect(data).toEqual({ candidates: [], unavailable: [], providerNames: [], bookSeries: expect.any(Array) });
+  expect(data).toEqual({ candidates: [], unavailable: [], providerNames: [], bookSeries: expect.any(Array), screen: null });
 });
 
 test("action rejects an invalid status with 400", async () => {

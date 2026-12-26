@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow } from "../db/schema";
+import { follow, work } from "../db/schema";
 import type { SeriesSource } from "../providers/types";
 import { coverSql, displayCover } from "./covers.server";
 import type { LibraryStatus } from "./import.server";
@@ -8,6 +8,7 @@ import { loadComparison } from "./series-compare.server";
 import { groupLabel, standingMember, standingRef, standingRows, standingStatus } from "./series-standing";
 import type { SeriesKind } from "./series-kinds";
 import type { Priority } from "./priority";
+import type { MediaType } from "./media";
 import { recentReleases } from "./recent-release.server";
 import { seriesProgress } from "./series.server";
 
@@ -23,6 +24,7 @@ export type NextUpRow = {
   read: number; total: number;
   /** The next work's cover; null for a book only Hardcover lists. */
   coverUrl: string | null;
+  mediaType?: MediaType;
   /** Why it sits where it does: the user's High, just released, the default order, or the user's Low. */
   band: Band;
   priority: Priority | null;
@@ -42,9 +44,11 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
   const active = db.select().from(follow)
     .where(and(eq(follow.targetType, "series"), eq(follow.status, "active"))).all();
   // sourceCover: the series source's cover, shown only for a next book with no library work.
-  const rows: (Omit<NextUpRow, "coverUrl" | "band" | "priority"> & { sortKey: string; sourceCover: string | null })[] = [];
+  const rows: (Omit<NextUpRow, "coverUrl" | "mediaType" | "band" | "priority"> & { sortKey: string; sourceCover: string | null })[] = [];
   for (const f of active) {
     const p = seriesProgress(db, f.targetId);
+    // A season underway is on Now already, and is what comes next until it is finished.
+    if (p.works.some((w) => w.mediaType === "tv" && w.status === "in_progress")) continue;
     const last = p.works.find((w) => w.workId === p.lastReadWorkId);
     const sortKey = last ? `${last.lastReadAt ?? ""}|${String(last.lastOrdinal ?? "").padStart(12, "0")}` : "";
     const base = { seriesId: f.targetId, seriesName: p.seriesName, sortKey };
@@ -91,10 +95,11 @@ export async function nextUpWidget(db: Db, source: SeriesSource | null, limit = 
   return prioritize(db, rows, active.map((f) => f.targetId)).slice(0, limit).map(({ sortKey: _sk, sourceCover, ...r }) => ({
     ...r,
     coverUrl: r.workId == null ? sourceCover : displayCover(db, r.workId),
+    mediaType: (r.workId == null ? null : db.select({ t: work.mediaType }).from(work).where(eq(work.id, r.workId)).get()?.t) ?? "book",
   }));
 }
 
-type BuiltRow = Omit<NextUpRow, "coverUrl" | "band" | "priority"> & { sortKey: string; sourceCover: string | null };
+type BuiltRow = Omit<NextUpRow, "coverUrl" | "mediaType" | "band" | "priority"> & { sortKey: string; sourceCover: string | null };
 
 /**
  * Reshapes the followed-series rows by reading priority: High books first (added even when they aren't a series' next
@@ -158,6 +163,8 @@ function prioritize(db: Db, built: BuiltRow[], followedSeries: number[]): (Built
 export type ReadingRow = {
   workId: number; title: string; mediaType: string; coverUrl: string | null;
   seriesId: number | null; seriesName: string | null; position: number | null; notes: string | null;
+  /** A season's bookmark, and how many episodes it has. */
+  lastEpisode?: number | null; episodeCount?: number | null;
 };
 
 /**
@@ -168,7 +175,8 @@ export function readingNow(db: Db): ReadingRow[] {
   return db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType,
             ${coverSql("w")} coverUrl,
-            sw.series_id seriesId, s.name seriesName, sw.position, le.notes
+            sw.series_id seriesId, s.name seriesName, sw.position, le.notes,
+            le.last_episode lastEpisode, w.episode_count episodeCount
      FROM library_entry le
      JOIN work w ON w.id = le.work_id
      LEFT JOIN series_work sw ON sw.work_id = w.id
@@ -183,7 +191,7 @@ export function readingNow(db: Db): ReadingRow[] {
 export type ChangeKind = "added" | "status" | "rating" | "note" | "changed";
 
 export type RecentRow = {
-  workId: number; title: string; status: LibraryStatus; kind: ChangeKind;
+  workId: number; title: string; mediaType?: string; status: LibraryStatus; kind: ChangeKind;
   fromStatus: LibraryStatus | null; rating: number | null;
   /** UTC, "YYYY-MM-DD HH:MM:SS". */
   at: string;
@@ -196,7 +204,7 @@ export type RecentRow = {
  */
 export function recentlyChanged(db: Db, limit = 8): RecentRow[] {
   return db.$client.prepare(
-    `SELECT w.id workId, w.title, le.status,
+    `SELECT w.id workId, w.title, w.media_type mediaType, le.status,
             COALESCE(c.kind, CASE WHEN datetime(le.created_at) = datetime(le.updated_at) THEN 'added' ELSE 'changed' END) kind,
             c.from_status fromStatus, c.rating, COALESCE(c.at, datetime(le.updated_at)) at
      FROM library_entry le

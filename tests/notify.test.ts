@@ -338,3 +338,14 @@ test("the daily run looks up book details last, and a failure there is not a fai
   const good = await harness(db, { source: { ...source, async detailsById() { return new Map(); } } }).run();
   expect(good.line).toContain("details=1");
 });
+
+test("with a film among them, what is expected this year isn't called books", () => {
+  const db = createTestDb();
+  const add = (title: string, mediaType: "book" | "movie") => {
+    const id = db.insert(work).values({ title, mediaType, unpublished: true, firstPublicationYear: 2027 }).returning().get().id;
+    db.insert(libraryEntry).values({ workId: id, status: "want_to_read" }).run();
+  };
+  add("Salt Roads", "book");
+  add("Night Ferry", "movie");
+  expect(weeklySummary(db, null, new Date(2027, 0, 5))).toEqual({ title: "Expected this year", message: "Expected in 2027, no release date yet: Night Ferry, Salt Roads" });
+});

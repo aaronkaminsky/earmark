@@ -13,7 +13,7 @@ test("a healthy backup renders nothing, while a failed one renders its error and
 
   const failed = render({ kind: "failed", at: AT, error: "disk full.", lastOkAt: "2026-11-02T12:00:00.000Z" });
   expect(failed).toContain("The last backup (2026-11-03) failed: disk full. The last good backup was 2026-11-02.");
-  expect(failed).toContain("backup.log");
+  expect(failed).toContain("See <code>data/backup.log</code>.");
 });
 
 test("a stale backup names the threshold and the last good day, or says none was recorded", () => {

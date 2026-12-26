@@ -235,8 +235,8 @@ there hasn't been a good one for 36 hours.
 Pruning only deletes files named like `app-YYYYMMDD-HHMMSS.db`.
 
 **On macOS**, `scripts/install-backup-agent.sh` schedules the backup daily at 03:00 with
-launchd (`--uninstall` removes it). It reads `BACKUP_DIR` from `.env` and pins the current
-`node`, so re-run it after changing either. If `BACKUP_DIR` is under `~/Documents`, `~/Desktop`
+launchd (`--uninstall` removes it), logging to `data/backup.log`. It pins the current `node`, so
+re-run it after switching versions. If `BACKUP_DIR` is under `~/Documents`, `~/Desktop`
 or `~/Downloads`, grant that `node` access in System Settings → Privacy & Security.
 
 **Under Docker**, the library lives in the `appdata` volume at `/data/app.db`. Back it up from

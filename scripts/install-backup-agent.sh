@@ -21,33 +21,8 @@ REPO="$(cd "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-co
 # is built for this node, so re-run this script after switching node versions.
 NODE="$(node -p process.execPath)" || { echo "node not found on PATH" >&2; exit 1; }
 
-# BEGIN read_backup_dir
-# Prints BACKUP_DIR from an .env file: last assignment wins, optional leading `export `,
-# matching quotes taken verbatim, otherwise cut at an inline ` #` comment and trimmed.
-read_backup_dir() {
-  local file=$1 line val
-  [[ -f "$file" ]] || return 0
-  line="$(grep -E '^[[:space:]]*(export[[:space:]]+)?BACKUP_DIR=' "$file" | tail -1)" || true
-  [[ -n "$line" ]] || return 0
-  val="${line#*BACKUP_DIR=}"
-  val="${val#"${val%%[![:space:]]*}"}"
-  if [[ "$val" =~ ^\"([^\"]*)\" ]]; then
-    val="${BASH_REMATCH[1]}"
-  elif [[ "$val" =~ ^\'([^\']*)\' ]]; then
-    val="${BASH_REMATCH[1]}"
-  else
-    val="${val%%[[:space:]]#*}"
-    val="${val%"${val##*[![:space:]]}"}"
-  fi
-  printf '%s\n' "$val"
-}
-# END read_backup_dir
-
-# The log goes beside the snapshots. The launchd job has no shell env, so only .env reaches it.
-BACKUP_DIR="$(read_backup_dir "$REPO/.env")"
-BACKUP_DIR="${BACKUP_DIR:-data/backups}"
-[[ "$BACKUP_DIR" == /* ]] || BACKUP_DIR="$REPO/$BACKUP_DIR"
-LOG="$BACKUP_DIR/backup.log"
+# Never in BACKUP_DIR: a synced folder can keep the file online-only, and logging then stops silently.
+LOG="$REPO/data/backup.log"
 
 plist() {
   cat <<EOF
@@ -82,7 +57,7 @@ if [[ "${1:-}" == "--print" ]]; then
   exit 0
 fi
 
-mkdir -p "$BACKUP_DIR" "$(dirname "$PLIST")"
+mkdir -p "$(dirname "$LOG")" "$(dirname "$PLIST")"
 plist > "$PLIST"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 # bootout can return before removal completes; bootstrapping too early fails with I/O error 5.

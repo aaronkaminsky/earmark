@@ -106,6 +106,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Backup log moved to `data/backup.log`:** it sat beside the snapshots, and in a synced folder it could stop being written without any sign. Re-run `scripts/install-backup-agent.sh` once to switch.
 - 2026-12-25 — **Undo:** removing or merging books, series and creators can be undone for an hour, from any page, and puts everything back at the same address. It replaces series merge's own one-slot undo. Spec: `docs/superpowers/specs/2026-12-25-undo-design.md`. Part 1 (books) was #148; part 2 is series and creators.
 - 2026-12-25 — **Code and quality audit:** 14 findings, `docs/audits/2026-12-25-code-audit.md`. Fixed: backups that cover 14 days, clearer errors and old lookups cleared (#142); a fast Library page, page titles, labels and the app's own fonts (#143); a wait after repeated wrong passwords and an HTTPS-only login cookie (#144); browser tests on GitHub and faster unit tests (#145); the series page split into parts (#147); a project `CLAUDE.md`, README and roadmap brought up to date.
 - 2026-12-24 — **`npm run bounce`:** updates the running app in one command: pulls, installs packages if they changed, backs up before a database change, and rebuilds and restarts only when needed.

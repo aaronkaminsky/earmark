@@ -10,6 +10,7 @@ services:
       # SCANS_DIR) can't move the library out of the volume.
       GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
       HARDCOVER_API_TOKEN: ${HARDCOVER_API_TOKEN:-}
+      TMDB_TOKEN: ${TMDB_TOKEN:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       VISION_MODEL: ${VISION_MODEL:-}
       BORROW_SEARCH_URL: ${BORROW_SEARCH_URL:-}

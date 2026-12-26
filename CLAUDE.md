@@ -20,7 +20,7 @@ Run all three before a PR. Don't run Vitest and Playwright at the same time: a l
 - `app/routes/`: flat routes. `_app.*` pages need a login; each has a loader, an action and its page component.
 - `app/lib/*.server.ts`: queries and rules, taking `db` as the first argument. Routes stay thin and call these.
 - `app/lib/*.ts` without `.server`: pure code the browser may also load. Never import a `.server` file from a component, except as a type.
-- `app/providers/`: Open Library, Google Books, Hardcover and Claude vision. Every lookup goes through `cachedFetchJson` in `http.server.ts`, which caches, waits between requests, retries and cools down.
+- `app/providers/`: Open Library, Google Books, Hardcover, TMDB and Claude vision. Every lookup goes through `cachedFetchJson` in `http.server.ts`, which caches, waits between requests, retries and cools down.
 - `app/components/`, `app/app.css`: the interface, with Tailwind 4. Dark mode follows the system.
 - `app/db/schema.ts` and `drizzle/`: tables and migrations.
 - `scripts/`: jobs (`backup-db`, `notify`, `fill-details`), macOS agents, demo data. Files ending in a date, such as `-2026-09`, are finished one-off fixes kept as a record: don't edit or rerun them.
@@ -33,6 +33,8 @@ Run all three before a PR. Don't run Vitest and Playwright at the same time: a l
 - **Migrations run when the app opens the database**, so a new one reaches the real library at the next start. In a hand-written one, `when` in `drizzle/meta/_journal.json` must be later than the entry before it, or it is silently skipped.
 - **`data/app.db` is somebody's real library.** Test on `createTestDb()` or a copy. Copy it with SQLite's `.backup`, not `cp`: recent writes may still be in `app.db-wal`.
 - **A removal or merge the user makes goes through `recordUndo`** (`app/lib/undo.server.ts`), which compares the whole library before and after, so a new table needs nothing extra. Scripts and the start-up merge of duplicate series call `deleteWork`, `mergeSeries` and the like directly and record nothing.
+- **Films and seasons are works too.** A show is a series, each season a `work`. Use `isReading`/`isWatching` (`app/lib/media.ts`) before anything that assumes a book, and `statusWord` to show a status.
+- **TMDB data can't be kept over six months.** `refreshScreen` (`app/lib/screen.server.ts`) renews or clears it; a new TMDB field must be cleared there too.
 - **What a person typed wins.** Lookups fill gaps and never replace a field set by hand.
 - **The vision API costs money.** `FIXTURE_VISION=1` gives canned scans and `FIXTURE_PROVIDERS=1` canned book lookups.
 - **`NTFY_TOPIC` works as a password.** Never log or show it.

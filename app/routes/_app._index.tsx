@@ -16,7 +16,8 @@ import { borrowSearchUrl, ntfyConfig } from "../lib/config.server";
 import { nextUpWidget, readingNow, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
 import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
-import { STATUS_LABEL } from "../lib/merge-entries";
+import { isWatching } from "../lib/media";
+import { statusWord } from "../lib/status-label";
 import { jobHealth } from "../lib/job-health.server";
 import { describeChange } from "../lib/now";
 import { formatWhen } from "../lib/when";
@@ -83,6 +84,12 @@ export async function clientAction({ serverAction }: Route.ClientActionArgs) {
   }
 }
 
+/** The heading over what is in progress: books are read, films and seasons watched. */
+const underway = (rows: { mediaType: string }[]) => {
+  const watching = rows.filter((r) => isWatching(r.mediaType)).length;
+  return watching === 0 ? "Reading" : watching === rows.length ? "Watching" : "Reading and watching";
+};
+
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 function Section({ id, title, action, children }: { id?: string; title: string; action?: ReactNode; children: ReactNode }) {
@@ -108,7 +115,7 @@ export default function Now() {
       <NotifyNotice health={notify} />
       <ReleaseCheckNotice state={releaseCheck} />
 
-      <Section title="Reading">
+      <Section title={underway(reading)}>
         <ReadingList key={location.key} rows={reading} />
       </Section>
 
@@ -126,7 +133,7 @@ export default function Now() {
                 <li key={r.workId} className="flex flex-wrap items-center gap-2 py-2">
                   <Link to={`/works/${r.workId}`} className={`font-serif ${LINK}`}>{r.title}</Link>
                   <span className="text-xs text-gray-500 dark:text-gray-400">{text}</span>
-                  {badge ? <Badge tone={r.status}>{STATUS_LABEL[r.status]}</Badge> : null}
+                  {badge ? <Badge tone={r.status}>{statusWord(r.status, r.mediaType ?? "book", "title")}</Badge> : null}
                   <time
                     dateTime={when.iso} title={when.full} suppressHydrationWarning
                     className="ml-auto text-xs text-gray-500 tabular-nums dark:text-gray-400"

@@ -1,7 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { series } from "../db/schema";
-import { isReading, READING_SQL, type MediaType, type SeriesType } from "./media";
+import { isReading, isWatching, READING_SQL, WATCHING_SQL, type MediaType, type SeriesType } from "./media";
 
 /** The type a series' works share, or Mixed; the stored one when it has no works. */
 const automaticSql = (s: string) => `COALESCE((
@@ -30,17 +30,18 @@ export function setSeriesType(db: Db, seriesId: number, type: SeriesType | null)
   return { ok: true };
 }
 
-/** Types whose series match each other by name on their own: everything you read together, the rest each apart. */
-export const familyOf = (type: MediaType): string => (isReading(type) ? "reading" : type);
+/** Types whose series match each other by name on their own: everything you read together, films and shows together, podcasts apart. */
+export const familyOf = (type: MediaType): string => (isReading(type) ? "reading" : isWatching(type) ? "watching" : type);
 
-/** Every series with its family. A Mixed one is a reading series unless it holds only films, shows or podcasts. */
+/** Every series with its family. A Mixed one is a reading series when it holds anything you read, and a watching one when it holds only films and shows. */
 export function seriesFamilies(db: Db): { id: number; name: string; family: string }[] {
   return (db.$client.prepare(
-    `SELECT s.id, s.name, ${seriesTypeSql("s")} type, count(sw.work_id) works, COALESCE(sum(w.media_type IN ${READING_SQL}), 0) reading
+    `SELECT s.id, s.name, ${seriesTypeSql("s")} type, count(sw.work_id) works, COALESCE(sum(w.media_type IN ${READING_SQL}), 0) reading,
+       COALESCE(sum(w.media_type IN ${WATCHING_SQL}), 0) watching
      FROM series s LEFT JOIN series_work sw ON sw.series_id = s.id LEFT JOIN work w ON w.id = sw.work_id
      GROUP BY s.id ORDER BY s.id`,
-  ).all() as { id: number; name: string; type: SeriesType; works: number; reading: number }[])
-    .map(({ id, name, type, works, reading }) => ({
-      id, name, family: type !== "mixed" ? familyOf(type) : reading > 0 || works === 0 ? "reading" : "mixed",
+  ).all() as { id: number; name: string; type: SeriesType; works: number; reading: number; watching: number }[])
+    .map(({ id, name, type, works, reading, watching }) => ({
+      id, name, family: type !== "mixed" ? familyOf(type) : reading > 0 || works === 0 ? "reading" : watching === works ? "watching" : "mixed",
     }));
 }

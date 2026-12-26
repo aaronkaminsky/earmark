@@ -12,7 +12,7 @@ import type { WorkCandidate } from "../providers/types";
 import type { SeriesKind } from "./series-kinds";
 import type { LibraryStatus } from "./import.server";
 import { sortNewBook } from "./graphic-novels.server";
-import { READING_SQL, type MediaType } from "./media";
+import { isWatching, READING_SQL, type MediaType } from "./media";
 import { combineEntries } from "./merge-entries";
 import { addWorkToSeries, createSeries } from "./series.server";
 import { nameFits, sameTitle } from "./scan-title";
@@ -206,6 +206,7 @@ export function upsertLibraryEntry(
     statusOverridden?: boolean;
     priority?: Priority | null;
     prioritySetAt?: string;
+    lastEpisode?: number | null;
   },
 ): { entryId: number; existed: boolean } {
   const [existing] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
@@ -235,15 +236,16 @@ export function recordManualRead(db: Db, workId: number, status: LibraryStatus):
 
 export function findDuplicateWorkGroups(db: Db): { key: string; works: { id: number; title: string }[] }[] {
   const rows = db.$client.prepare(
-    `SELECT w.id, w.title, MIN(c.name) name
+    `SELECT w.id, w.title, w.media_type mediaType, w.first_publication_year year, MIN(c.name) name
      FROM work w
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
      GROUP BY w.id`,
-  ).all() as { id: number; title: string; name: string | null }[];
+  ).all() as { id: number; title: string; mediaType: string; year: number | null; name: string | null }[];
   const groups = new Map<string, { id: number; title: string }[]>();
   for (const r of rows) {
-    const key = looseDuplicateKey(r.title, r.name ?? undefined);
+    // The loose key drops what follows a colon, which is all that tells one season from the next.
+    const key = isWatching(r.mediaType) ? `${r.mediaType}|${matchKey(r.title)}|${r.year ?? ""}` : looseDuplicateKey(r.title, r.name ?? undefined);
     groups.set(key, [...(groups.get(key) ?? []), { id: r.id, title: r.title }]);
   }
   const dismissed = new Set(
@@ -341,6 +343,7 @@ export function mergeWorks(db: Db, targetId: number, sourceId: number): void {
       db.delete(libraryEntry).where(eq(libraryEntry.id, sourceEntry.id)).run();
       upsertLibraryEntry(db, targetId, {
         status: combined.status, rating: combined.rating, notes: combined.notes, statusOverridden: combined.statusOverridden,
+        lastEpisode: targetEntry.lastEpisode ?? sourceEntry.lastEpisode,
       });
     }
 

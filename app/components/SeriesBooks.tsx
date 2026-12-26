@@ -1,5 +1,6 @@
 import { Form, Link } from "react-router";
-import { mediaTypeLabel } from "../lib/media";
+import { isWatching, mediaTypeLabel } from "../lib/media";
+import { statusWord } from "../lib/status-label";
 import { SERIES_KINDS, type SeriesKind } from "../lib/series-kinds";
 import { groupLabel, shownGroups, type GroupedComparison } from "../lib/series-standing";
 import { GAP } from "../lib/ui";
@@ -13,7 +14,7 @@ import { Input } from "./Input";
 import { SeriesComparison } from "./SeriesComparison";
 import { KindForm } from "./SeriesRowForms";
 
-type BooksPage = Pick<SeriesPageData, "works" | "compare" | "follow" | "addAuthor" | "mergeQ" | "addableWorks">;
+type BooksPage = Pick<SeriesPageData, "works" | "watching" | "compare" | "follow" | "addAuthor" | "mergeQ" | "addableWorks">;
 
 function ComparisonSummary({ compare }: { compare: GroupedComparison }) {
   const groups = shownGroups(compare);
@@ -46,7 +47,7 @@ function AddBooks({ page: p }: { page: BooksPage }) {
   const picked = useSelection(p.addableWorks.map((w) => w.id));
   return (
     <div>
-      <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Add a book to this series</h3>
+      <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">{p.watching ? "Add a film or season to this series" : "Add a book to this series"}</h3>
       <Form method="get" preventScrollReset className="mb-3 flex flex-wrap items-center gap-2">
         {p.mergeQ ? <input type="hidden" name="mergeQ" value={p.mergeQ} /> : null}
         <Input
@@ -105,11 +106,27 @@ function AddBooks({ page: p }: { page: BooksPage }) {
   );
 }
 
+/** "Books", or what a series you watch holds. */
+const headingFor = (p: BooksPage) => (!p.watching ? "Books" : p.works.every((w) => w.mediaType === "tv") ? "Seasons" : p.works.every((w) => w.mediaType === "movie") ? "Films" : "Films and seasons");
+
+/** What a row says beside its title. A season listed with its show and not started is not missing from anything. */
+function RowStatus({ w }: { w: BooksPage["works"][number] }) {
+  if (!isWatching(w.mediaType)) return w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>;
+  const facts = [w.unpublished ? "not out yet" : null, w.year, w.episodeCount ? `${w.episodeCount} episodes` : null].filter(Boolean).join(" · ");
+  return (
+    <>
+      {w.status ? <Badge tone={w.status}>{statusWord(w.status, w.mediaType)}</Badge> : <span className="text-gray-500 dark:text-gray-400">not watched</span>}
+      {facts ? <span className="text-gray-500 dark:text-gray-400">{` · ${facts}`}</span> : null}
+    </>
+  );
+}
+
 /** The series' books: compared with Hardcover's list when there is one, else as the library has them. */
 export function SeriesBooks({ page: p }: { page: BooksPage }) {
+  const heading = headingFor(p);
   return (
     <EditSection
-      id="books" heading="Books" defaultOpen={p.addAuthor !== ""}
+      id="books" heading={heading} defaultOpen={p.addAuthor !== ""}
       summary={p.compare ? (
         <>
           <ComparisonSummary compare={p.compare} />
@@ -126,9 +143,9 @@ export function SeriesBooks({ page: p }: { page: BooksPage }) {
                     <CoverThumb coverUrl={w.coverUrl} mediaType={w.mediaType} />
                     <div>
                       <Link to={`/works/${w.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{w.title}</Link>
-                      {w.position !== null ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
+                      {w.position !== null && w.title !== `Season ${w.position}` ? <span className="text-gray-500 dark:text-gray-400">{` #${w.position}`}</span> : null}
                       {" — "}
-                      {w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
+                      <RowStatus w={w} />
                       {w.position === null && (w.kind === null || w.kind === "main") ? <>{" "}<span className={GAP}>#? set position</span></> : null}
                     </div>
                   </li>

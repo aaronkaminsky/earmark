@@ -22,10 +22,10 @@ export function IsbnList({ isbns }: { isbns: string[] }) {
 }
 
 /** What is known about the book, in the margin on a wide screen and under everything else on a phone. */
-export function BookFacts({ facts, links, className }: { facts: Fact[]; links: ExternalLink[]; className?: string }) {
+export function BookFacts({ facts, links, noun, className }: { facts: Fact[]; noun: string; links: ExternalLink[]; className?: string }) {
   return (
     <section aria-labelledby="facts-heading" className={cn("text-sm", className)}>
-      <h2 id="facts-heading" className={cn(HEADING, "md:sr-only")}>About this book</h2>
+      <h2 id="facts-heading" className={cn(HEADING, "md:sr-only")}>About this {noun}</h2>
       <dl className="grid grid-cols-2 gap-x-5 gap-y-3 md:grid-cols-1">
         {facts.map((f) => (
           <div key={f.label} className="min-w-0 break-words">

@@ -2,7 +2,7 @@ import type { Db } from "../db/client.server";
 import type { LibraryStatus } from "./import.server";
 import { readDay } from "./read-date";
 
-export type Neighbour = { workId: number; title: string; position: number; status: LibraryStatus | null; readAt: string | null; current: boolean };
+export type Neighbour = { workId: number; title: string; mediaType: string; position: number; status: LibraryStatus | null; readAt: string | null; current: boolean };
 export type NeighbourList = { seriesId: number; name: string; rows: Neighbour[] };
 
 const EACH_SIDE = 2;
@@ -13,7 +13,7 @@ const EACH_SIDE = 2;
  */
 export function seriesNeighbours(db: Db, workId: number): NeighbourList[] {
   const rows = db.$client.prepare(
-    `SELECT s.id seriesId, s.name, w.id workId, w.title, sw.position, le.status,
+    `SELECT s.id seriesId, s.name, w.id workId, w.title, w.media_type mediaType, sw.position, le.status,
        (SELECT MAX(ce.occurred_at) FROM consumption_event ce WHERE ce.work_id = w.id) readAt
      FROM series_work mine
      JOIN series s ON s.id = mine.series_id

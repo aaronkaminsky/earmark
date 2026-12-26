@@ -35,7 +35,7 @@ export function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
 
-export type ExternalLink = { label: "Wikipedia" | "Goodreads" | "Borrow" | "Buy"; href: string };
+export type ExternalLink = { label: "Wikipedia" | "Goodreads" | "Borrow" | "Buy" | "TMDB"; href: string };
 
 export function externalLinks(title: string, firstCreator: string | undefined, borrowUrl: string): ExternalLink[] {
   // Title plus one creator: enough to disambiguate a catalogue search without over-constraining it.
@@ -47,6 +47,12 @@ export function externalLinks(title: string, firstCreator: string | undefined, b
     { label: "Buy", href: `https://www.google.com/search?tbm=bks&q=${q}` },
   ];
 }
+
+/** Where else to read about a film or season. */
+export const screenLinks = (title: string, tmdb: string | null): ExternalLink[] => [
+  ...externalLinks(title, undefined, "").slice(0, 1),
+  ...(tmdb ? [{ label: "TMDB" as const, href: tmdb }] : []),
+];
 
 export const STATUS_BUTTONS: readonly { status: LibraryStatus; label: string }[] = [
   { status: "want_to_read", label: "Want to read" },

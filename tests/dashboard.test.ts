@@ -41,7 +41,7 @@ test("nextUpWidget returns next unread per active follow only", async () => {
   const rows = await nextUpWidget(db, null);
   expect(rows).toEqual([{
     seriesId: a, seriesName: "Alpha", workId: expect.any(Number), title: "A2", kind: "main", groupName: null,
-    bookId: null, status: null, read: 1, total: 2, coverUrl: null, band: "default", priority: null,
+    bookId: null, status: null, read: 1, total: 2, coverUrl: null, mediaType: "book", band: "default", priority: null,
   }]);
 });
 
@@ -380,7 +380,7 @@ test("nextUpWidget shows an unmatched series' unread story as an also row once t
   const rows = await nextUpWidget(db, null);
   expect(rows).toEqual([{
     seriesId: sid, seriesName: "Kinded", workId: links[2].workId, title: "S1", kind: "also",
-    groupName: "Short stories & novellas", bookId: null, status: null, read: 0, total: 1, coverUrl: null, band: "default", priority: null,
+    groupName: "Short stories & novellas", bookId: null, status: null, read: 0, total: 1, coverUrl: null, mediaType: "book", band: "default", priority: null,
   }]);
 });
 

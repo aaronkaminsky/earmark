@@ -1,9 +1,9 @@
 import { and, eq, sql } from "drizzle-orm";
 import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
-import { follow, followSuppression, release, series, seriesWork } from "../db/schema";
+import { externalId, follow, followSuppression, release, series, seriesWork } from "../db/schema";
 import { coverSql } from "./covers.server";
-import { isReading, READING_SQL, type MediaType, type SeriesType } from "./media";
+import { isReading, isWatching, READING_SQL, WATCHING_SQL, type MediaType, type SeriesType } from "./media";
 import { normalizeSeriesName } from "./normalize";
 import { notOutYet } from "./release-date";
 import type { SeriesKind } from "./series-kinds";
@@ -116,6 +116,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       SELECT ${targetId}, work_id, created_at FROM unlisted_ok WHERE series_id = ${sourceId}`);
     db.run(sql`DELETE FROM unlisted_ok WHERE series_id = ${sourceId}`);
 
+    db.update(externalId).set({ entityId: targetId }).where(and(eq(externalId.entityType, "series"), eq(externalId.entityId, sourceId))).run();
     db.delete(series).where(eq(series.id, sourceId)).run();
   });
 }
@@ -216,6 +217,7 @@ export function deleteSeries(db: Db, seriesId: number): void {
     }
     db.delete(followSuppression)
       .where(and(eq(followSuppression.targetType, "series"), eq(followSuppression.targetId, seriesId))).run();
+    db.delete(externalId).where(and(eq(externalId.entityType, "series"), eq(externalId.entityId, seriesId))).run();
     db.delete(series).where(eq(series.id, seriesId)).run();
   });
 }
@@ -237,7 +239,7 @@ export function seriesProgress(db: Db, seriesId: number) {
   const [meta] = db.select({ name: series.name }).from(series).where(eq(series.id, seriesId)).all();
   const works = db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType, sw.position, sw.kind, le.status,
-            w.unpublished, w.release_date releaseDate, w.first_publication_year year,
+            le.last_episode lastEpisode, w.episode_count episodeCount, w.unpublished, w.release_date releaseDate, w.first_publication_year year,
             ce.max_occurred lastReadAt, ce.max_ordinal lastOrdinal, ${coverSql("w")} coverUrl
      FROM series_work sw
      JOIN work w ON w.id = sw.work_id
@@ -263,6 +265,7 @@ export function seriesProgress(db: Db, seriesId: number) {
     workId: number; title: string; mediaType: MediaType; position: number | null; kind: SeriesKind | null; status: string | null;
     unpublished: number; releaseDate: string | null; year: number | null;
     lastReadAt: string | null; lastOrdinal: number | null; coverUrl: string | null;
+    lastEpisode: number | null; episodeCount: number | null;
   }[];
 
   const isMain = (w: { kind: SeriesKind | null }) => w.kind == null || w.kind === "main";
@@ -410,11 +413,11 @@ export function worksMatchingSearch(
      FROM work w
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
-     WHERE ${isReading(mediaType) ? `w.media_type IN ${READING_SQL}` : "w.media_type = ?"}
+     WHERE ${isReading(mediaType) ? `w.media_type IN ${READING_SQL}` : isWatching(mediaType) ? `w.media_type IN ${WATCHING_SQL}` : "w.media_type = ?"}
      GROUP BY w.id
      HAVING w.title LIKE ? ESCAPE '\\' OR matchedAuthor IS NOT NULL
      ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
-  ).all(like, ...(isReading(mediaType) ? [] : [mediaType]), like).map((r) => {
+  ).all(like, ...(isReading(mediaType) || isWatching(mediaType) ? [] : [mediaType]), like).map((r) => {
     const row = r as { id: number; title: string; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
     return {
       id: row.id,

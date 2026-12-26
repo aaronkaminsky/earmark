@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { Link, useFetcher } from "react-router";
 import type { NextUpRow } from "../lib/dashboard.server";
+import { isWatching } from "../lib/media";
 import { externalLinks } from "../lib/work-page";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -16,10 +17,12 @@ function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
   const save = useFetcher<SaveResult>();
   const priority = useFetcher<SaveResult>();
   const borrow = externalLinks(row.title, undefined, borrowUrl).find((l) => l.label === "Borrow")!.href;
+  const watched = isWatching(row.mediaType ?? "book");
+  const progress = `${row.read} of ${row.total} ${watched ? "watched" : "read"}`;
   const pct = row.total ? Math.round((row.read / row.total) * 100) : 0;
   return (
     <li className="flex gap-3 py-3">
-      <CoverThumb coverUrl={row.coverUrl} mediaType="book" />
+      <CoverThumb coverUrl={row.coverUrl} mediaType={row.mediaType ?? "book"} />
       <div className="min-w-0 flex-1 space-y-1">
         <div>
           {row.workId != null
@@ -33,9 +36,9 @@ function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
             <Link to={`/series/${row.seriesId}`} className={LINK}>{row.seriesName}</Link>
             <span aria-hidden="true">·</span>
-            <span aria-hidden="true" className="tabular-nums">{row.read} of {row.total} read</span>
+            <span aria-hidden="true" className="tabular-nums">{progress}</span>
             <div
-              role="img" aria-label={`${row.read} of ${row.total} read`}
+              role="img" aria-label={progress}
               className="h-1.5 w-16 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800"
             >
               <div className="h-full rounded-full bg-gray-500 dark:bg-gray-400" style={{ width: `${pct}%` }} />
@@ -45,7 +48,7 @@ function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
         ) : null}
         <div className="flex flex-wrap items-center gap-3 pt-0.5">
           {row.status === "in_progress" ? (
-            <span className="text-sm text-gray-500 dark:text-gray-400">Reading</span>
+            <span className="text-sm text-gray-500 dark:text-gray-400">{watched ? "Watching" : "Reading"}</span>
           ) : row.workId != null ? (
             <save.Form method="post" action={`/works/${row.workId}`}>
               <input type="hidden" name="intent" value="set_status" />
@@ -59,9 +62,11 @@ function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
               <Button type="submit" variant="secondary" size="sm">Add to want to read</Button>
             </save.Form>
           ) : null}
-          <a href={borrow} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300 ${LINK}`}>
-            Borrow<ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
+          {watched ? null : (
+            <a href={borrow} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300 ${LINK}`}>
+              Borrow<ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          )}
           <SaveFeedback fetcher={save} />
           {row.workId != null && row.status != null ? (
             <span className="ml-auto">

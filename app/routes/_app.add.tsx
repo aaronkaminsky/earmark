@@ -6,6 +6,7 @@ import { CoverThumb } from "../components/CoverThumb";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
+import { ScreenAdd, type ScreenAddResult } from "../components/ScreenAdd";
 import { Select } from "../components/Select";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
@@ -13,6 +14,8 @@ import { libraryEntry, series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { isValidCandidate, searchSources } from "../lib/book-search.server";
 import { addBookByHand, addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
+import { cn } from "../lib/cn";
+import { SCREEN_ADD_INTENTS, screenAddAction, screenAddData } from "../lib/screen-pages.server";
 import { isMediaType, isReading, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { seriesFamilies } from "../lib/series-type.server";
 import { cleanIsbn, isValidIsbn } from "../lib/normalize";
@@ -23,6 +26,8 @@ import { pageTitle } from "../lib/page-title";
 
 const STATUSES = ["want_to_read", "in_progress", "read", "abandoned"] as const;
 
+const NO_BOOKS = { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[] };
+
 export const meta = () => pageTitle("Add");
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -30,14 +35,17 @@ export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim();
   const db = getDb();
+  if (url.searchParams.get("kind") === "screen") {
+    return { ...NO_BOOKS, bookSeries: [], screen: await screenAddData(db, url) };
+  }
   // For the add-by-hand form: every series you read, by name.
   const bookSeries = seriesFamilies(db).filter((s) => s.family === "reading").map(({ id, name }) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
   if (!q) {
-    return { candidates: [] as WorkCandidate[], unavailable: [] as UnavailableProvider[], providerNames: [] as string[], bookSeries };
+    return { ...NO_BOOKS, bookSeries, screen: null };
   }
   const author = url.searchParams.get("author")?.trim() || undefined;
-  return { ...(await searchSources(getProviders(db), { title: q, author })), bookSeries };
+  return { ...(await searchSources(getProviders(db), { title: q, author })), bookSeries, screen: null };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -45,6 +53,7 @@ export async function action({ request }: Route.ActionArgs) {
   const db = getDb();
   const form = await request.formData();
 
+  if (SCREEN_ADD_INTENTS.has(String(form.get("intent")))) return screenAddAction(db, form);
   if (form.get("intent") === "add_by_hand") return addByHand(db, form);
 
   let parsed: unknown;
@@ -112,13 +121,35 @@ function addByHand(db: ReturnType<typeof getDb>, form: FormData) {
 }
 
 export default function AddPage() {
-  const { candidates, unavailable, providerNames, bookSeries } = useLoaderData<typeof loader>();
-  const actionData = useActionData<{ error?: string; duplicate?: { workId: number; title: string } }>();
+  const { candidates, unavailable, providerNames, bookSeries, screen } = useLoaderData<typeof loader>();
+  const actionData = useActionData<ScreenAddResult & { duplicate?: { workId: number; title: string } }>();
   const [sp] = useSearchParams();
   const notice = unavailable.length ? outageNotice(unavailable, providerNames) : null;
+  const kinds = (
+    <nav aria-label="What to add" className="mb-4 inline-flex rounded-lg border border-gray-200 p-0.5 text-sm dark:border-gray-700">
+      {[{ to: "/add", label: "Books", on: !screen }, { to: "/add?kind=screen", label: "Movies & TV", on: !!screen }].map((k) => (
+        <Link
+          key={k.to} to={k.to} aria-current={k.on ? "page" : undefined}
+          className={cn("rounded-md px-3 py-1", k.on ? "bg-gray-900 font-medium text-white dark:bg-gray-100 dark:text-gray-900" : "text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-50")}
+        >
+          {k.label}
+        </Link>
+      ))}
+    </nav>
+  );
+  if (screen) {
+    return (
+      <div>
+        <PageHeader title="Add" />
+        {kinds}
+        <ScreenAdd data={screen} result={actionData} />
+      </div>
+    );
+  }
   return (
     <div>
       <PageHeader title="Add" />
+      {kinds}
       <Form method="get" action="/add" className="mb-6 flex flex-wrap gap-2">
         <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="title" aria-label="Title" className="min-w-48 flex-1" />
         <Input name="author" defaultValue={sp.get("author") ?? ""} placeholder="author (optional)" aria-label="Author (optional)" className="min-w-48 flex-1" />

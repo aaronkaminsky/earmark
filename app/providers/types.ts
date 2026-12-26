@@ -86,3 +86,21 @@ export interface SourceDetails {
 }
 
 export type BookRelease = { releaseDate: string | null; releaseYear: number | null };
+
+/** A film or a show, as a search lists it. */
+export interface ScreenHit { kind: "movie" | "tv"; id: number; title: string; year: number | null; posterUrl: string | null; overview: string | null }
+
+/** What is known about a film or a season: the plot as the source has it, not cleaned. */
+export interface ScreenFacts { releaseDate: string | null; posterUrl: string | null; overview: string | null }
+export interface ScreenMovie extends ScreenFacts { id: number; title: string }
+export interface ScreenSeason extends ScreenFacts { id: number; number: number; episodes: number | null }
+/** Numbered seasons only, in order: specials are left out. */
+export interface ScreenShow { id: number; title: string; year: number | null; posterUrl: string | null; overview: string | null; seasons: ScreenSeason[] }
+
+/** Looks up films and shows. `movie` and `show` are null when the source has none by that number. */
+export interface ScreenSource {
+  name: string;
+  search(query: string): Promise<ScreenHit[]>;
+  movie(id: number): Promise<ScreenMovie | null>;
+  show(id: number): Promise<ScreenShow | null>;
+}

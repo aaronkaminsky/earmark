@@ -4,11 +4,14 @@ import type { CollectedIn } from "../lib/collected-in";
 import type { LibraryStatus } from "../lib/import.server";
 import { PRIORITIES, PRIORITY_LABEL, type Priority } from "../lib/priority";
 import type { Reading } from "../lib/read-dates.server";
+import { statusWord } from "../lib/status-label";
+import { isWatching } from "../lib/media";
 import { STATUS_BUTTONS } from "../lib/work-page";
+import { Bookmark } from "./Bookmark";
 import { ReadDates } from "./ReadDates";
 import { NoteField, SaveFeedback, type SaveResult } from "./NoteField";
 
-type Entry = { status: LibraryStatus; rating: number | null; notes: string | null; priority: Priority | null };
+type Entry = { status: LibraryStatus; rating: number | null; notes: string | null; priority: Priority | null; lastEpisode: number | null };
 
 const CHIP = "rounded-full border px-3 py-1 text-sm transition-colors";
 const CHIP_IDLE = "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800";
@@ -19,7 +22,9 @@ const CHIP_ON = "border-gray-800 bg-gray-800 font-semibold text-white dark:borde
  * of a field supersedes an earlier one. Every control is a real form, so it works without JS.
  * Render it with `key={workId}`: fetcher state must not carry over to another book.
  */
-export function YourCopy({ entry, readings, readWithin }: { entry: Entry | null; readings: Reading[]; readWithin: CollectedIn[] }) {
+export function YourCopy({ entry, readings, readWithin, mediaType = "book", episodeCount = null }: {
+  entry: Entry | null; readings: Reading[]; readWithin: CollectedIn[]; mediaType?: string; episodeCount?: number | null;
+}) {
   const status = useFetcher<SaveResult>();
   const rating = useFetcher<SaveResult>();
   const priority = useFetcher<SaveResult>();
@@ -46,7 +51,7 @@ export function YourCopy({ entry, readings, readWithin }: { entry: Entry | null;
             aria-pressed={shownStatus === b.status}
             className={cn(CHIP, shownStatus === b.status ? CHIP_ON : CHIP_IDLE)}
           >
-            {b.label}
+            {isWatching(mediaType) ? statusWord(b.status, mediaType, "title") : b.label}
           </button>
         ))}
         <SaveFeedback fetcher={status} />
@@ -54,6 +59,7 @@ export function YourCopy({ entry, readings, readWithin }: { entry: Entry | null;
 
       {entry ? (
         <>
+          {mediaType === "tv" && shownStatus === "in_progress" ? <Bookmark last={entry.lastEpisode} of={episodeCount} /> : null}
           {/* On a phone the date box lines up with this row, not with its date, so it stays on the screen. */}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 max-md:relative">
             <rating.Form method="post" className="flex items-center gap-2">
@@ -89,7 +95,7 @@ export function YourCopy({ entry, readings, readWithin }: { entry: Entry | null;
                 <SaveFeedback fetcher={priority} />
               </priority.Form>
             ) : null}
-            {shownStatus === "read" ? <ReadDates readings={readings} within={readWithin} /> : null}
+            {shownStatus === "read" ? <ReadDates readings={readings} within={readWithin} watched={isWatching(mediaType)} /> : null}
           </div>
 
           <NoteField notes={entry.notes} />

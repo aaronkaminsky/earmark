@@ -171,10 +171,11 @@ async function cachedRequestJson(
 }
 
 export async function cachedFetchJson(
-  db: Db, provider: string, url: string, opts: RequestOpts & { fetchUrl?: string } = {},
+  db: Db, provider: string, url: string, opts: RequestOpts & { fetchUrl?: string; headers?: Record<string, string> } = {},
 ): Promise<unknown> {
-  // `fetchUrl` may carry an API key, so the cache key and error messages use `url`.
-  return cachedRequestJson(db, provider, url, opts.fetchUrl ?? url, { headers: { "User-Agent": USER_AGENT } }, { ...opts, logUrl: url });
+  // `fetchUrl` and `headers` may carry an API key, so the cache key and error messages use `url` alone.
+  return cachedRequestJson(db, provider, url, opts.fetchUrl ?? url, { headers: { "User-Agent": USER_AGENT, ...opts.headers } },
+    { ...opts, logUrl: url, authIsOutage: !!opts.headers });
 }
 
 /**

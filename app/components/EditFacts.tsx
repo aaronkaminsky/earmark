@@ -24,16 +24,24 @@ export function EditPages({ pages }: { pages: number | null }) {
   );
 }
 
+export function EditEpisodes({ episodes }: { episodes: number | null }) {
+  return (
+    <div className="pt-1">
+      <TextField id="field-episodes" name="episodes" label="Episodes" value={String(episodes ?? "")} fields={{ intent: "set_episodes" }} placeholder="Episodes" inputMode="numeric" className={`${FIELD} min-w-14`} />
+    </div>
+  );
+}
+
 /** The type, and whether the book is a collection. `answer` is the user's own; null leaves it to Hardcover. */
-export function EditType({ mediaType, types, answer, hardcoverSays }: {
-  mediaType: MediaType; types: readonly (readonly [string, string])[]; answer: boolean | null; hardcoverSays: boolean;
+export function EditType({ mediaType, types, answer, hardcoverSays, stories }: {
+  mediaType: MediaType; types: readonly (readonly [string, string])[]; answer: boolean | null; hardcoverSays: boolean; stories: boolean;
 }) {
   const reset = useFetcher<EditResult>();
   const overrides = answer != null && answer !== hardcoverSays;
   return (
     <div className="space-y-1.5 pt-1">
       <PickField name="mediaType" label="Type" value={mediaType} options={types} fields={{ intent: "set_type" }} />
-      <CheckField name="collection" label="Collection of stories" checked={answer ?? hardcoverSays} fields={{ intent: "set_collection" }} />
+      {stories ? <CheckField name="collection" label="Collection of stories" checked={answer ?? hardcoverSays} fields={{ intent: "set_collection" }} /> : null}
       {answer == null && hardcoverSays ? <p className={NOTE}>Hardcover says so.</p> : null}
       {overrides ? (
         <reset.Form method="post" className={NOTE}>

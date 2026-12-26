@@ -1,6 +1,6 @@
 import { groupSeries, visibleMembers } from "../lib/series-groups";
 import type { RawSeriesEntry } from "../lib/series-match";
-import type { BookHit, CacheOpts, IsbnMembership, ListOpts, SourceDetails, MetadataProvider, SeriesSource, WorkCandidate } from "./types";
+import type { BookHit, CacheOpts, IsbnMembership, ListOpts, SourceDetails, MetadataProvider, SeriesSource, ScreenShow, ScreenSource, WorkCandidate } from "./types";
 
 const incrementalists: WorkCandidate = {
   provider: "fixture", externalId: "F-INC", title: "The Incrementalists",
@@ -363,5 +363,31 @@ export function fixtureSeriesSource(): SeriesSource {
     async findSeries(ref) {
       return seriesMatches.find((m) => ("id" in ref ? String(ref.id) === m.externalId : ref.slug === m.slug)) ?? null;
     },
+  };
+}
+
+// Reserved for e2e/movies-tv.spec.ts. The plots are long enough to be kept.
+const lights: ScreenShow = {
+  id: 501, title: "Harbor Lights", year: 2019, posterUrl: null, overview: "A lighthouse keeper and her brother look into the wrecks along their coast.",
+  seasons: [2019, 2020, 2021, 2022].map((y, i) => ({
+    id: 5010 + i + 1, number: i + 1, episodes: 10 - i, releaseDate: `${y}-03-01`, posterUrl: null,
+    overview: `In year ${i + 1} the keeper finds out who has been moving the lights along the coast.`,
+  })),
+};
+const ferry = { id: 601, title: "Night Ferry", releaseDate: "2021-06-04", posterUrl: null, overview: "The last crossing of the year is late, and nobody on board will say why." };
+
+/** Films and shows for tests and the e2e run. */
+export function fixtureScreenSource(): ScreenSource {
+  return {
+    name: "fixture",
+    async search(query) {
+      const q = query.toLowerCase();
+      return [
+        { kind: "tv" as const, id: lights.id, title: lights.title, year: lights.year, posterUrl: null, overview: lights.overview },
+        { kind: "movie" as const, id: ferry.id, title: ferry.title, year: 2021, posterUrl: null, overview: ferry.overview },
+      ].filter((h) => h.title.toLowerCase().includes(q));
+    },
+    async movie(id) { return id === ferry.id ? ferry : null; },
+    async show(id) { return id === lights.id ? lights : null; },
   };
 }

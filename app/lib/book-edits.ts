@@ -14,7 +14,7 @@ export class Refused extends Error {
 
 export const EDIT_INTENTS: ReadonlySet<string> = new Set([
   "set_title", "set_type", "set_published", "set_collection", "set_plot",
-  "set_tagline", "set_pages", "add_tag", "remove_tag", "set_tags",
+  "set_tagline", "set_pages", "set_episodes", "add_tag", "remove_tag", "set_tags",
   "add_edition", "set_isbn", "set_format", "remove_edition",
   "set_match", "unlink_match", "restore_match",
   "add_creator", "remove_creator", "set_creator_role",

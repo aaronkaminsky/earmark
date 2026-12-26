@@ -21,7 +21,7 @@ export const work = sqliteTable("work", {
   /** The plot, as plain text. See book-details.server.ts for how this and the fields below are filled. */
   description: text("description"),
   /** Where the plot came from. A user's own is never overwritten. */
-  descriptionSource: text("description_source", { enum: ["user", "hardcover", "openlibrary", "googlebooks"] }),
+  descriptionSource: text("description_source", { enum: ["user", "hardcover", "openlibrary", "googlebooks", "tmdb"] }),
   /** A JSON array of tags: up to six when found. */
   subjects: text("subjects").notNull().default("[]"),
   headline: text("headline"),
@@ -41,6 +41,11 @@ export const work = sqliteTable("work", {
   coverSource: text("cover_source", { enum: ["upload", "link"] }),
   /** Hardcover's cover, kept apart so removing the user's cover can fall back to it. */
   hardcoverCoverUrl: text("hardcover_cover_url"),
+  /** TMDB's poster for a film or season, kept apart from the user's own cover as Hardcover's is. */
+  posterUrl: text("poster_url"),
+  /** How many episodes a season has; the user's own is not replaced. */
+  episodeCount: integer("episode_count"),
+  episodeCountOwn: integer("episode_count_own", { mode: "boolean" }).notNull().default(false),
   /** Not out yet. Set by the user, or by saving a future year; cleared when it comes out. See unpublished.server.ts. */
   unpublished: integer("unpublished", { mode: "boolean" }).notNull().default(false),
   /** When the app saw an Unpublished book come out; Tidy lists it as newly published until the user marks it seen. */
@@ -189,6 +194,8 @@ export const libraryEntry = sqliteTable("library_entry", {
   priority: text("priority", { enum: PRIORITIES }),
   /** When the priority was last set (ISO). Orders High books; unlike updated_at, a rating or note edit leaves it alone. */
   prioritySetAt: text("priority_set_at"),
+  /** The last episode watched of a season underway. Means nothing in any other status. */
+  lastEpisode: integer("last_episode"),
   ...timestamps,
 });
 

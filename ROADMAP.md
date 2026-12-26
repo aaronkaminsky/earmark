@@ -44,10 +44,9 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Slice 2 — per-book crops.** Request a bounding box per spine, validate it against the image bounds, and render a CSS crop beside each review row. Split out because boxes are the least reliable part of the extraction and shouldn't gate the feature.
   - **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
-- **Release detection for movie/TV series.** Matching relies on shared-author overlap, and no metadata provider for movies/TV is wired up yet (e.g. TMDB).
 - **Don't let an acted-on item silently vanish from a filtered list.** When an action moves an item out of the current view, briefly leave a placeholder row or a toast. Examples are Follow from `/series?follow=none`, and Ignore or Dismiss on Tidy up. It should say what happened and link to the item's new home or its page, so continuing with that item is as natural as continuing down the list. Raised by the user 2026-12-12, after Follow from the "not followed" filter made the row disappear.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
-- **A mode for the whole app: Books, Movies and TV, or Both.** To brainstorm. Nearly everything so far is built around books, the main use. Now that the missing movie and TV data is about to be filled in, switching the pages between the two could make these separate collections easier to manage. An early idea, raised by the user 2026-12-26. Related: "Release detection for movie/TV series" above.
+- **Movies and TV, parts 2 to 4.** Part 1 (add and track) is done. Next: (2) load viewing history from the services' own files, once they arrive; (3) one switch for the whole app, Books, Movies & TV or Both; (4) new seasons and films in Releases and alerts. Part 3 may go before part 2. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
@@ -95,6 +94,8 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **"Unfinished" for the `/series` badge** (`UNFINISHED_COUNT` in `app/lib/series.server.ts`) is deliberately wider than `seriesProgress`'s `nextUnreadWorkId`, which ignores `in_progress`: one answers "how much is left", the other "what do I read next". `abandoned` and `excluded` count for neither.
 - **A wrong future date on Hardcover comes back.** For a want-to-read book with this year's year or none, the routine check of its series re-applies Hardcover's date after you clear it. Books from earlier years are safe. Fixing it needs a stored "it's out" answer.
 - Release alerts' contained-story check counts only books marked as collections by hand, not Hardcover-flagged ones.
+- **The release check skips film and TV series** until Movies and TV part 4: book sources know nothing of them.
+- **Export leaves out the episode bookmark and episode counts.**
 
 ### Watch for recurrence
 
@@ -106,6 +107,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Movies and TV, part 1:** films and shows are added from TMDB or by hand, each season is an entry in its show's series, and a season being watched keeps the last episode watched. Pages say watched rather than read. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
 - 2026-12-26 — **Missed scan rows are settled in place:** a "No match" or set-aside row has its own search, links to your copy if you own the book, and can add it by hand. The row stays put and says what happened.
 - 2026-12-26 — **Backup log moved to `data/backup.log`:** it sat beside the snapshots, and in a synced folder it could stop being written without any sign. Re-run `scripts/install-backup-agent.sh` once to switch.
 - 2026-12-25 — **Undo:** removing or merging books, series and creators can be undone for an hour, from any page, and puts everything back at the same address. It replaces series merge's own one-slot undo. Spec: `docs/superpowers/specs/2026-12-25-undo-design.md`. Part 1 (books) was #148; part 2 is series and creators.

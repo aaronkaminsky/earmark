@@ -60,6 +60,8 @@ export function setStatus(db: Db, workId: number, status: LibraryStatus): Status
       const manual = new Set(eventsOf(db, workId).filter((e) => e.source === "manual").map((e) => e.id));
       const last = today.filter((r) => manual.has(r.id)).at(-1) ?? today.at(-1);
       if (last) removeReading(db, workId, last.id);
+      // Taking back today's Finished returns to the same episode; watching again after that starts over.
+      else if (status === "in_progress") upsertLibraryEntry(db, workId, { lastEpisode: null });
     }
     const stories = status === "read" ? finishStories(db, workId) : [];
     return stories.length ? [{ workId, status: before ?? null, overridden: !!entry?.statusOverridden }, ...stories] : [];

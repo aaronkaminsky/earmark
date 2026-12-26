@@ -12,16 +12,17 @@ import { BookPlot } from "../components/BookPlot";
 import { ChangeCover } from "../components/ChangeCover";
 import { CoverThumb } from "../components/CoverThumb";
 import { addedFrom } from "../lib/added-from.server";
-import { expectsCreators, isReading, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
+import { expectsCreators, isReading, isWatching, MEDIA_TYPES, mediaTypeLabel, nounFor } from "../lib/media";
 import { GAP } from "../lib/ui";
 import { BookFacts, IsbnList, type Fact } from "../components/BookFacts";
-import { EditPages, EditPublished, EditType } from "../components/EditFacts";
+import { EditEpisodes, EditPages, EditPublished, EditType } from "../components/EditFacts";
 import { FIELD, FieldError, TextField } from "../components/EditFields";
 import { EditEditions, FORMAT_LABEL, MatchOffer } from "../components/EditEditions";
 import { EditMatch, HardcoverRating, MatchFinder } from "../components/HardcoverMatch";
 import { EditNames } from "../components/EditNames";
 import { Credits } from "../components/Credits";
 import { RowMenu } from "../components/RowMenu";
+import { ScreenMatch } from "../components/ScreenMatch";
 import { YourCopy } from "../components/YourCopy";
 import { getDb } from "../db/client.server";
 import { creator, edition, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
@@ -33,7 +34,7 @@ import { collectionListing, type CollectionListing } from "../lib/collection-lis
 import { bookLabels, COLLECTION_INTENTS, saveStoryEdit } from "../lib/collection-edit.server";
 import { statusSaved } from "../lib/collection-finish.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
-import { getProviders, getSeriesSource } from "../providers/index.server";
+import { getProviders, getScreenSource, getSeriesSource } from "../providers/index.server";
 import { formatReleaseDate } from "../lib/release-date";
 import { mergedBooks, recordUndo, removedBook } from "../lib/undo.server";
 import { isUnpublished } from "../lib/unpublished.server";
@@ -52,10 +53,12 @@ import { addReading, changeReading, readingsOf, removeReading, setStatus } from 
 import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { isPriority } from "../lib/priority";
-import { creditGroups, externalLinks } from "../lib/work-page";
+import { creditGroups, externalLinks, screenLinks } from "../lib/work-page";
 import { searchLibrary } from "../lib/search.server";
 import { KIND_LABEL, type SeriesKind } from "../lib/series-kinds";
 import { seriesNotContainingWork } from "../lib/series.server";
+import { isScreenRefreshRunning, maybeStartScreenRefresh, setBookmark } from "../lib/screen.server";
+import { screenMatch, screenMatchAction } from "../lib/screen-pages.server";
 import { mergePreview, workSnapshot } from "../lib/work-maintenance.server";
 import { pageTitle } from "../lib/page-title";
 
@@ -113,6 +116,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const readWithin = entry?.status === "read" && snapshot.eventCount === 0 ? collectedIn.filter((c) => c.status === "read") : [];
   // Started here too, not only by the layout: loaders run together, and this one has to know it is running.
   maybeStartDetailsFill(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
+  maybeStartScreenRefresh(db, getScreenSource(db));
   const isBook = isReading(w.mediaType);
   const source = getSeriesSource(db);
   const hcQ = url.searchParams.get("hcQ")?.trim();
@@ -125,7 +129,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     creatorNames: mode.editing ? creatorNames(db) : [],
     seriesNames: mode.editing ? seriesNotContainingWork(db, id).map((s) => s.name) : [],
     tags: JSON.parse(w.subjects) as string[],
-    lookingUp: isBook && w.detailsCheckedAt === null && isDetailsFillRunning(),
+    lookingUp: w.detailsCheckedAt === null && (isBook ? isDetailsFillRunning() : isScreenRefreshRunning()),
+    screen: isWatching(w.mediaType) ? await screenMatch(db, w, url) : null,
     neighbours: seriesNeighbours(db, id),
     contents, collectedIn, readWithin,
     bookNames: mode.editing && contents ? bookLabels(db, id).map((b) => b.label) : [],
@@ -194,11 +199,18 @@ export async function action({ request, params }: Route.ActionArgs) {
     return statusSaved(setStatus(getDb(), id, status));
   }
 
+  if (intent === "set_episode") {
+    const result = setBookmark(getDb(), id, String(form.get("episode") ?? ""));
+    return "error" in result ? data(result, { status: 400 }) : result;
+  }
+
+  if (intent === "match_movie" || intent === "match_season") return screenMatchAction(getDb(), id, form);
+
   if (intent === "add_reading" || intent === "set_reading" || intent === "remove_reading") {
     const db = getDb();
     const refuse = (error: string) => data({ error }, { status: 400 });
     const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).all();
-    if (entry?.status !== "read") return refuse("Mark the book Read first.");
+    if (entry?.status !== "read") return refuse(isWatching(db.select({ t: work.mediaType }).from(work).where(eq(work.id, id)).get()?.t ?? "book") ? "Mark it Watched first." : "Mark the book Read first.");
     // No date at all is the "Read today" button.
     const typed = form.get("date");
     const parsed = typed === null ? { date: localDay() } : parseReadDate(String(typed));
@@ -261,7 +273,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   throw new Response("bad intent", { status: 400 });
 }
 
-const AUTO_SAVE_INTENTS = new Set([...EDIT_INTENTS, "set_status", "set_rating", "set_notes", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
+const AUTO_SAVE_INTENTS = new Set([...EDIT_INTENTS, "set_status", "set_rating", "set_notes", "set_episode", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
 
 /**
  * The auto-saving fields post through fetchers. A dropped connection or a server error there
@@ -291,13 +303,17 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
   return result as Awaited<ReturnType<typeof serverAction>>;
 }
 
+/** What to search TMDB for: a season's title may name its season, which no show is called. */
+const searchTitle = (w: { title: string; mediaType: string }) => (w.mediaType === "tv" ? w.title.replace(/[\s:,(-]*\bseason\s+\d+\)?\s*$/i, "") || w.title : w.title);
+const LINKED = "underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-400";
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 
 /** The year, or "Unpublished" with its expected date or year, if any. */
-function YearLabel({ year, unpublished, releaseDate }: { year: number | null; unpublished: boolean; releaseDate: string | null }) {
-  if (unpublished && releaseDate) return <>Unpublished · expected {formatReleaseDate(releaseDate)}</>;
-  if (unpublished) return <>{year != null ? `Unpublished · expected ${year}` : "Unpublished"}</>;
+function YearLabel({ year, unpublished, releaseDate, watched }: { year: number | null; unpublished: boolean; releaseDate: string | null; watched: boolean }) {
+  const word = watched ? "Not out yet" : "Unpublished";
+  if (unpublished && releaseDate) return <>{word} · expected {formatReleaseDate(releaseDate)}</>;
+  if (unpublished) return <>{year != null ? `${word} · expected ${year}` : word}</>;
   return <>{year}</>;
 }
 
@@ -316,7 +332,7 @@ function useEditShortcut(editing: boolean) {
 }
 
 export default function WorkPage() {
-  const { w, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, screen, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const manage = sp.get("manage");
@@ -339,13 +355,16 @@ export default function WorkPage() {
   }, [editing, hash, w.id]);
 
   const isBook = isReading(w.mediaType);
+  const watched = isWatching(w.mediaType);
+  const noun = nounFor(w.mediaType);
   const isbns = editions.flatMap((e) => e.isbn13 ?? e.isbn10 ?? []);
   const rated = w.averageRating && (w.ratingsCount ?? 0) >= MIN_RATINGS;
   const known: (Fact | false)[] = [
-    editing ? { label: "Published", value: <EditPublished text={published} unpublished={unpublished} /> }
-      : (unpublished || w.firstPublicationYear != null) && { label: "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} /> },
+    editing ? { label: watched ? "Released" : "Published", value: <EditPublished text={published} unpublished={unpublished} /> }
+      : (unpublished || w.firstPublicationYear != null) && { label: watched ? "Released" : "Published", value: <YearLabel year={w.firstPublicationYear} unpublished={unpublished} releaseDate={w.releaseDate} watched={watched} /> },
     isBook && (editing ? { label: "Pages", value: <EditPages pages={w.pageCount} /> } : !!w.pageCount && { label: "Pages", value: w.pageCount }),
-    editing ? { label: "Type", value: <EditType mediaType={w.mediaType} types={MEDIA_TYPES.map((t) => [t, mediaTypeLabel(t)] as const)} answer={collectionAnswer} hardcoverSays={hcCollection} /> }
+    w.mediaType === "tv" && (editing ? { label: "Episodes", value: <EditEpisodes episodes={w.episodeCount} /> } : !!w.episodeCount && { label: "Episodes", value: w.episodeCount }),
+    editing ? { label: "Type", value: <EditType mediaType={w.mediaType} types={MEDIA_TYPES.map((t) => [t, mediaTypeLabel(t)] as const)} answer={collectionAnswer} hardcoverSays={hcCollection} stories={!watched} /> }
       : { label: "Type", value: `${mediaTypeLabel(w.mediaType)}${collectionIsOn ? " · collection" : ""}` },
     isBook && !editing && editions.length > 0 && { label: "Format", value: [...new Set(editions.map((e) => FORMAT_LABEL[e.format]))].join(", ") },
     isBook && editing && { label: "ISBN and format", value: <EditEditions editions={editions} matchId={match?.bookId ?? null} /> },
@@ -358,6 +377,10 @@ export default function WorkPage() {
           {match ? <EditMatch key={match.bookId} workId={w.id} match={match} query={[w.title, creators.find((c) => c.role === "author")?.name].filter(Boolean).join(" ")} /> : null}
         </>
       ),
+    },
+    !!screen?.canSearch && (editing || !screen.href) && {
+      label: "TMDB",
+      value: <Link to={`?tmdbQ=${encodeURIComponent(searchTitle(w))}`} preventScrollReset className={LINKED}>{screen.href ? "Change match…" : "Find a match…"}</Link>,
     },
     !!added.at && { label: "Added", value: <>{formatReleaseDate(added.at!)}{added.from ? <span className="block text-xs text-gray-500 dark:text-gray-400">{added.from}</span> : null}</> },
   ];
@@ -411,29 +434,31 @@ export default function WorkPage() {
               )}
               <CollectedInLine collections={collectedIn} />
             </div>
+            {screen?.finder ? <ScreenMatch workId={w.id} finder={screen.finder} /> : null}
             {finder ? <MatchFinder key={`match-${w.id}`} workId={w.id} {...finder} /> : null}
-            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} />
+            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} mediaType={w.mediaType} episodeCount={w.episodeCount} />
           </div>
-          {isBook || w.description || editing ? (
-            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook, own: w.headlineOwn || w.subjectsOwn || w.pageCountOwn } : undefined} />
+          {isBook || w.description || lookingUp || editing ? (
+            <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook, own: isBook && (w.headlineOwn || w.subjectsOwn || w.pageCountOwn) } : undefined} />
           ) : null}
           {contents ? <CollectionBooks key={`contents-${w.id}`} workId={w.id} listing={contents} editing={editing} bookNames={bookNames} /> : null}
           <SeriesNeighbours lists={neighbours} />
         </div>
         <BookFacts
-          key={`facts-${w.id}`} facts={facts} links={externalLinks(w.title, creators[0]?.name, borrowUrl)}
+          key={`facts-${w.id}`} facts={facts} noun={noun}
+          links={watched ? screenLinks(w.title, screen?.href ?? null) : externalLinks(w.title, creators[0]?.name, borrowUrl)}
           className="mt-8 border-t border-gray-200 pt-5 md:col-start-1 md:row-start-2 md:mt-5 md:border-0 md:pt-0 dark:border-gray-800"
         />
         <div className="absolute right-0 top-0 flex items-center gap-1">
           <Link
-            to={editing ? "?edit=0" : "?edit=1"} replace preventScrollReset title={editing ? undefined : "Edit this book (E)"}
+            to={editing ? "?edit=0" : "?edit=1"} replace preventScrollReset title={editing ? undefined : `Edit this ${noun} (E)`}
             className={cn("rounded-lg border px-3 py-1 text-sm font-medium", editing ? "border-orange-600 bg-orange-600 text-white hover:bg-orange-700"
               : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800")}
           >
             {editing ? "Done" : "Edit"}
           </Link>
-          <RowMenu label="Book actions">
-            <Link to="?manage=merge#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Merge into another book…</Link>
+          <RowMenu label={`${noun[0].toUpperCase()}${noun.slice(1)} actions`}>
+            <Link to="?manage=merge#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Merge into another {noun}…</Link>
             <Link to="?manage=remove#library-maintenance" className="block rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">Remove from library…</Link>
             <Form method="post">
               <input type="hidden" name="intent" value="set_status" />

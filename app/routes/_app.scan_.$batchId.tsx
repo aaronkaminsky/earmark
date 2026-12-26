@@ -1,17 +1,21 @@
 import { and, eq } from "drizzle-orm";
+import { useState } from "react";
 import { Form, Link, useActionData, useLoaderData, useNavigation } from "react-router";
 import type { Route } from "./+types/_app.scan_.$batchId";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { CoverThumb } from "../components/CoverThumb";
 import { PageHeader } from "../components/PageHeader";
+import { ScanFind } from "../components/ScanFind";
 import { Select } from "../components/Select";
 import { getDb } from "../db/client.server";
 import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
 import { processBatch, retryItem } from "../lib/import.server";
+import { isValidCandidate } from "../lib/book-search.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
-import { addScannedBooks, finishScan, scanBatch, scanCost, totalVisionSpend, type ScanItem } from "../lib/scan.server";
+import { addScannedBooks, finishScan, scanBatch, scanCost, settleScanItem, totalVisionSpend, type ScanItem, type ScanPick } from "../lib/scan.server";
+import { keepInPlace } from "../lib/scan-groups";
 import { formatUsd } from "../lib/vision-pricing";
 import { getProviders } from "../providers/index.server";
 import { providerLabels } from "../providers/outage";
@@ -138,6 +142,26 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
   }
 
+  if (intent === "settle") {
+    let pick: ScanPick;
+    const chosen = form.get("candidate");
+    if (chosen !== null) {
+      let parsed: unknown = null;
+      try { parsed = JSON.parse(String(chosen)); } catch { /* refused below */ }
+      if (!isValidCandidate(parsed)) return { error: "That result can't be added. Search again." };
+      pick = { candidate: parsed };
+    } else {
+      const title = String(form.get("title") ?? "").trim();
+      if (!title) return { error: "Enter a title." };
+      pick = { title, authors: String(form.get("authors") ?? "").split(",").map((a) => a.trim()).filter(Boolean) };
+    }
+    try {
+      return { settled: settleScanItem(db, batchId, Number(form.get("itemId")), pick, String(form.get("status"))) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
   if (intent === "retry_missing") {
     const missed = db.select().from(importItem)
       .where(and(eq(importItem.batchId, batchId), eq(importItem.status, "unresolved"))).all();
@@ -155,14 +179,17 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ScanBatchPage() {
-  const { batchId, status, groups, open, cost, spend } = useLoaderData<typeof loader>();
+  const { batchId, status, groups: loaded, open, cost, spend } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
   const busy = useNavigation().state !== "idle";
+  // Rows settled from their own search stay where they are, saying what happened, until the page is next opened.
+  const [kept, setKept] = useState<ReadonlyMap<number, GroupKey>>(new Map());
+  const groups = keepInPlace(loaded, kept);
 
   const selectable = groups
     .filter((g) => g.key === "pick" || g.key === "ready" || g.key === "owned" || g.key === "set_aside")
     .flatMap((g) => g.items)
-    .filter((i) => i.candidates.length > 0);
+    .filter((i) => !i.workId && i.candidates.length > 0);
 
   return (
     <div>
@@ -192,8 +219,8 @@ export default function ScanBatchPage() {
           return (
             <section key={group.key} className="mb-6">
               <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
-                {GROUP_LABELS[group.key]} <Badge>{group.items.length}</Badge>
-                {group.key === "no_match" ? (
+                {GROUP_LABELS[group.key]} <Badge>{group.key === "added" ? group.items.length : group.items.filter((i) => !i.workId).length}</Badge>
+                {group.key === "no_match" && group.items.some((i) => !i.workId) ? (
                   <Button
                     type="submit" name="intent" value="retry_missing" variant="secondary" size="sm"
                     disabled={busy} className="ml-auto"
@@ -205,15 +232,18 @@ export default function ScanBatchPage() {
               <ul className="space-y-2">
                 {group.items.map((item) => {
                   // A set-aside row can still be added if it has something to add.
-                  const addable = group.key === "pick" || group.key === "ready" || group.key === "owned"
-                    || (group.key === "set_aside" && item.candidates.length > 0);
+                  const addable = !item.workId && (group.key === "pick" || group.key === "ready" || group.key === "owned"
+                    || (group.key === "set_aside" && item.candidates.length > 0));
                   const top = item.candidates[0];
+                  // Has its own search, or did until it was settled there.
+                  const findable = group.key === "no_match" || (group.key === "set_aside" && !item.candidates.length)
+                    || (item.workId !== null && kept.has(item.id));
                   return (
                     <li
                       key={item.id}
                       className="rounded-xl bg-white p-3 text-sm shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className={`flex gap-3 ${findable ? "items-start" : "items-center"}`}>
                         {addable ? (
                           <input
                             type="checkbox"
@@ -253,28 +283,8 @@ export default function ScanBatchPage() {
                               </Badge>
                             </div>
                           ) : null}
-                          {group.key === "no_match" ? (
+                          {group.key === "no_match" && item.unavailable.length ? (
                             <div className="mt-1 flex flex-wrap items-center gap-2">
-                              {/*
-                                A new tab, so the review list keeps its place and its ticked
-                                boxes: the checkboxes and status pickers are uncontrolled, so
-                                navigating away and back would reset every one of them.
-                              */}
-                              <Link
-                                to={`/add?q=${encodeURIComponent(item.book.title)}${
-                                  item.book.authors[0]
-                                    ? `&author=${encodeURIComponent(item.book.authors[0])}`
-                                    : ""
-                                }`}
-                                target="_blank"
-                                rel="noopener"
-                                aria-label={`Search for ${item.book.title} (opens in a new tab)`}
-                                className="text-xs underline hover:text-orange-600 dark:hover:text-orange-400"
-                              >
-                                Search for it ↗
-                              </Link>
-                              {item.unavailable.length ? (
-                                <>
                                   <span className="text-xs text-amber-600 dark:text-amber-400">
                                     {providerLabels(item.unavailable)} unavailable during the run
                                   </span>
@@ -288,9 +298,13 @@ export default function ScanBatchPage() {
                                   >
                                     Retry
                                   </Button>
-                                </>
-                              ) : null}
                             </div>
+                          ) : null}
+                          {findable ? (
+                            <ScanFind
+                              itemId={item.id} book={item.book} workId={item.workId} status={status}
+                              onSettle={() => setKept((k) => new Map(k).set(item.id, group.key))}
+                            />
                           ) : null}
                           {group.key === "pick" || (group.key === "set_aside" && item.candidates.length > 1) ? (
                             <div className="mt-2 space-y-1">

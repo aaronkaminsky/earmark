@@ -43,11 +43,11 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **Add books by photograph — remaining slices.** Design: `docs/superpowers/specs/2026-08-13-photo-book-capture-design.md` (slices 1a and 1b are done).
   - **Slice 2 — per-book crops.** Request a bounding box per spine, validate it against the image bounds, and render a CSS crop beside each review row. Split out because boxes are the least reliable part of the extraction and shouldn't gate the feature.
   - **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
-  - **Resolve a no-match row without leaving the list.** A "No match" row links out to `/add?q=…`, which never touches `import_item`, so adding the book there leaves the scan row saying "No match" forever and the list can never be worked to completion. Fix: search providers from inside the row (a fetcher against the same `searchWorks` path `/add` uses) and resolve the item in place.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
 - **Release detection for movie/TV series.** Matching relies on shared-author overlap, and no metadata provider for movies/TV is wired up yet (e.g. TMDB).
 - **Don't let an acted-on item silently vanish from a filtered list.** When an action moves an item out of the current view, briefly leave a placeholder row or a toast. Examples are Follow from `/series?follow=none`, and Ignore or Dismiss on Tidy up. It should say what happened and link to the item's new home or its page, so continuing with that item is as natural as continuing down the list. Raised by the user 2026-12-12, after Follow from the "not followed" filter made the row disappear.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
+- **A mode for the whole app: Books, Movies and TV, or Both.** To brainstorm. Nearly everything so far is built around books, the main use. Now that the missing movie and TV data is about to be filled in, switching the pages between the two could make these separate collections easier to manage. An early idea, raised by the user 2026-12-26. Related: "Release detection for movie/TV series" above.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
@@ -106,6 +106,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Missed scan rows are settled in place:** a "No match" or set-aside row has its own search, links to your copy if you own the book, and can add it by hand. The row stays put and says what happened.
 - 2026-12-26 — **Backup log moved to `data/backup.log`:** it sat beside the snapshots, and in a synced folder it could stop being written without any sign. Re-run `scripts/install-backup-agent.sh` once to switch.
 - 2026-12-25 — **Undo:** removing or merging books, series and creators can be undone for an hour, from any page, and puts everything back at the same address. It replaces series merge's own one-slot undo. Spec: `docs/superpowers/specs/2026-12-25-undo-design.md`. Part 1 (books) was #148; part 2 is series and creators.
 - 2026-12-25 — **Code and quality audit:** 14 findings, `docs/audits/2026-12-25-code-audit.md`. Fixed: backups that cover 14 days, clearer errors and old lookups cleared (#142); a fast Library page, page titles, labels and the app's own fonts (#143); a wait after repeated wrong passwords and an HTTPS-only login cookie (#144); browser tests on GitHub and faster unit tests (#145); the series page split into parts (#147); a project `CLAUDE.md`, README and roadmap brought up to date.

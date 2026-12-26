@@ -49,7 +49,7 @@ function findByExternalId(db: Db, provider: string, value: string): number | nul
 }
 
 /** The provider of a candidate that is a book already in the library; its id is the work's own. */
-const LIBRARY = "library";
+export const LIBRARY = "library";
 
 /**
  * The library book a scanned spine names, as a candidate, or null. No source is asked, so it also finds books none
@@ -71,6 +71,12 @@ export function findOwnedByScan(db: Db, book: { title: string; authors: string[]
     provider: LIBRARY, externalId: String(id), title, isbns: [],
     authors: rows.filter((r) => r.id === id).map((r) => r.name),
   };
+}
+
+/** The book already here under exactly this title and first author. Films and shows don't count. */
+export function findBookByTitle(db: Db, title: string, author?: string): number | null {
+  const reading = new Set((db.$client.prepare(`SELECT id FROM work WHERE media_type IN ${READING_SQL}`).all() as { id: number }[]).map((r) => r.id));
+  return findWorkByMatchKey(db, matchKey(title, author), (id) => !reading.has(id));
 }
 
 function findByIsbns(db: Db, isbns: string[]): number | null {

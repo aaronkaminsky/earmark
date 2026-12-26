@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { useFetcher, useNavigate, useSubmit } from "react-router";
 import { Command } from "cmdk";
 import { paletteStatus } from "../lib/nav";
-import { ADD_LABEL, SIDE_LABEL, type Side } from "../lib/side";
+import { SIDE_LABEL, type Side } from "../lib/side";
 import { elsewhereText, useReturnTo } from "./SideSwitch";
 import type { loader } from "../routes/search";
 
 const ACTIONS = [
+  { label: "Add", to: "/add" },
   { label: "Scan", to: "/scan" },
   { label: "Import", to: "/import" },
   { label: "Export", href: "/export?format=json" },
@@ -26,7 +27,7 @@ export function CommandPalette({ side, open, onOpenChange }: { side: Side; open:
   const submit = useSubmit();
   const returnTo = useReturnTo();
   const elsewhere = results?.elsewhere;
-  const actions = [{ label: ADD_LABEL[side], to: "/add" }, ...ACTIONS.filter((a) => side !== "screen" || a.label !== "Scan")].filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
+  const actions = ACTIONS.filter((a) => side !== "screen" || a.label !== "Scan").filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
   const loading = fetcher.state !== "idle";
   const hits = (results?.works.length ?? 0) + (results?.series.length ?? 0) + (results?.creators.length ?? 0) + actions.length;
   const status = paletteStatus({ searching, loading, hits, failed: results?.failed });

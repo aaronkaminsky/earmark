@@ -3,7 +3,7 @@ import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
 import { Download, Info, LogOut, Plus, Search, Undo2 } from "lucide-react";
 import { cn } from "../lib/cn";
 import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
-import { ADD_LABEL, type Side } from "../lib/side";
+import type { Side } from "../lib/side";
 import { noticeOf, publishNotice, type Undoing } from "../lib/save-notice";
 import { Badge } from "./Badge";
 import { CommandPalette } from "./CommandPalette";
@@ -59,7 +59,6 @@ function useUndoNotice(undo: Undoing) {
 const onSide = (items: readonly NavItem[], side: Side) => (side === "screen" ? items.filter((i) => i.to !== "/scan") : items);
 
 export function AppShell({ side, tidyCount, undo }: { side: Side; tidyCount: number; undo: Undoing }) {
-  const addLabel = ADD_LABEL[side];
   const tabs = onSide(TAB_ITEMS, side);
   const navigate = useNavigate();
   useUndoNotice(undo);
@@ -108,7 +107,7 @@ export function AppShell({ side, tidyCount, undo }: { side: Side; tidyCount: num
             </NavLink>
           ) : null}
           <Link to="/add" className={cn(ITEM, "font-semibold text-gray-900 hover:bg-gray-200/60 dark:text-gray-100 dark:hover:bg-gray-800")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />{addLabel}
+            <Plus className="h-4 w-4" aria-hidden="true" />Add
             <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-600 dark:border-gray-700 dark:text-gray-400">A</kbd>
           </Link>
           <RowMenu label="More" placement="above-left">
@@ -128,7 +127,7 @@ export function AppShell({ side, tidyCount, undo }: { side: Side; tidyCount: num
           ) : null}
           <RowMenu label="Menu">
             <Link to="/add" className={MENU_ROW}>
-              <Plus className="h-4 w-4" aria-hidden="true" />{addLabel}
+              <Plus className="h-4 w-4" aria-hidden="true" />Add
             </Link>
             <MenuRows items={PHONE_MENU_ITEMS} />
           </RowMenu>

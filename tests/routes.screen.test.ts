@@ -156,6 +156,12 @@ test("a book's page is as it was", async () => {
   for (const word of ["TMDB", "Find a match", "watch"]) expect(page).not.toContain(word);
 });
 
+test("the credits page names who made Earmark and links to its source", async () => {
+  const html = await render("credits", "/credits");
+  expect(html).toContain("Made by Aaron Kaminsky.");
+  expect(html).toContain('href="https://github.com/aaronkaminsky/earmark"');
+});
+
 test("the credits page carries TMDB's notice word for word", async () => {
   expect(await render("credits", "/credits")).toContain("This product uses the TMDB API but is not endorsed or certified by TMDB.");
 });

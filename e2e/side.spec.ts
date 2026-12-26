@@ -26,7 +26,7 @@ test("the switch covers every page, is remembered, and points to what it leaves 
   await page.goto("/series");
   await expect(choose("Movies & TV")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("table").getByRole("link", { name: "Harbor Lights" })).toBeVisible();
-  await bar.getByRole("link", { name: "Add film/TV" }).click();
+  await bar.getByRole("link", { name: "Add" }).click();
   await expect(page.getByLabel("Film or show")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.locator("nav[aria-label=Tabs] > *")).toHaveCount(3);

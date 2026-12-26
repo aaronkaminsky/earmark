@@ -8,12 +8,14 @@ import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { RowMenu } from "../components/RowMenu";
 import { Select } from "../components/Select";
+import { ElsewhereNote } from "../components/SideSwitch";
 import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { series } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { viewOf } from "../lib/side.server";
 import { cn } from "../lib/cn";
 import { nextUpWidget } from "../lib/dashboard.server";
 import { FOLLOW_STATUSES, setSeriesFollowStatus } from "../lib/follows.server";
@@ -69,17 +71,18 @@ export async function loader({ request }: Route.LoaderArgs) {
   const q = url.searchParams.get("q") ?? undefined;
   const typeParam = url.searchParams.get("type");
   const mediaType = isSeriesType(typeParam) ? typeParam : undefined;
+  let list = listAllSeries(db, { q, followStatus: followParam === UP_NEXT ? "active" : followStatus, mediaType, sort, dir });
   if (followParam === UP_NEXT) {
     // Followed series with something to read next: the same rows Now's Up next counts.
     const ids = new Set((await nextUpWidget(db, getSeriesSource(db), Infinity)).map((r) => r.seriesId));
-    return { rows: withNew(listAllSeries(db, { q, followStatus: "active", mediaType, sort, dir }).filter((r) => ids.has(r.id))) };
+    list = list.filter((r) => ids.has(r.id));
   }
-  const rows = withNew(listAllSeries(db, { q, followStatus, mediaType, sort, dir }));
-  return { rows };
+  const { rows, elsewhere } = (await viewOf(db, request)).pick(list, (r, has) => has("series", r.id));
+  return { rows: withNew(rows), elsewhere };
 }
 
 export default function SeriesList() {
-  const { rows } = useLoaderData<typeof loader>();
+  const { rows, elsewhere } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const { search } = useLocation();
   return (
@@ -168,6 +171,7 @@ export default function SeriesList() {
         </table>
       </div>
       {rows.length === 0 ? <EmptyState icon={Layers} message="No series found." className="mt-4" /> : null}
+      <ElsewhereNote elsewhere={elsewhere} className="mt-4 text-center" />
     </div>
   );
 }

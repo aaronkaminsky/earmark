@@ -136,6 +136,9 @@ TMDB doesn't allow its data to be kept for more than six months, so Earmark asks
 months. If it can't for six months, the plots, posters and episode counts from TMDB are cleared. Your
 own records stay. New seasons and films aren't looked for yet.
 
+The switch in the sidebar (at the top on a phone) shows only books, only films and shows, or both. Each
+device remembers its own choice. A link always opens its page, whichever side is chosen.
+
 ### Scanning a shelf by photograph
 
 "Add book" → "Scan a photo" turns a photograph of a bookshelf into rows you review before

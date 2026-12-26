@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../db/client.server";
 import { libraryEntry, series, work } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { sideOf } from "../lib/side.server";
 import { isValidCandidate, searchSources } from "../lib/book-search.server";
 import { addBookByHand, addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../lib/catalog.server";
 import { cn } from "../lib/cn";
@@ -35,7 +36,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim();
   const db = getDb();
-  if (url.searchParams.get("kind") === "screen") {
+  // A search without a kind comes from a link about a book.
+  const kind = url.searchParams.get("kind") ?? (url.searchParams.has("q") ? "books" : await sideOf(request));
+  if (kind === "screen") {
     return { ...NO_BOOKS, bookSeries: [], screen: await screenAddData(db, url) };
   }
   // For the add-by-hand form: every series you read, by name.
@@ -127,7 +130,7 @@ export default function AddPage() {
   const notice = unavailable.length ? outageNotice(unavailable, providerNames) : null;
   const kinds = (
     <nav aria-label="What to add" className="mb-4 inline-flex rounded-lg border border-gray-200 p-0.5 text-sm dark:border-gray-700">
-      {[{ to: "/add", label: "Books", on: !screen }, { to: "/add?kind=screen", label: "Movies & TV", on: !!screen }].map((k) => (
+      {[{ to: "/add?kind=books", label: "Books", on: !screen }, { to: "/add?kind=screen", label: "Movies & TV", on: !!screen }].map((k) => (
         <Link
           key={k.to} to={k.to} aria-current={k.on ? "page" : undefined}
           className={cn("rounded-md px-3 py-1", k.on ? "bg-gray-900 font-medium text-white dark:bg-gray-100 dark:text-gray-900" : "text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-50")}

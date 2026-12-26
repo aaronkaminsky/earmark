@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { useFetcher, useNavigate } from "react-router";
+import { useFetcher, useNavigate, useSubmit } from "react-router";
 import { Command } from "cmdk";
 import { paletteStatus } from "../lib/nav";
+import { ADD_LABEL, SIDE_LABEL, type Side } from "../lib/side";
+import { elsewhereText, useReturnTo } from "./SideSwitch";
 import type { loader } from "../routes/search";
 
 const ACTIONS = [
-  { label: "Add book", to: "/add" },
   { label: "Scan", to: "/scan" },
   { label: "Import", to: "/import" },
   { label: "Export", href: "/export?format=json" },
@@ -15,14 +16,17 @@ const ACTIONS = [
 const ITEM = "flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 data-[selected=true]:bg-gray-100 dark:text-gray-200 dark:data-[selected=true]:bg-gray-800";
 const GROUP = "px-1 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-gray-500 dark:[&_[cmdk-group-heading]]:text-gray-400";
 
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function CommandPalette({ side, open, onOpenChange }: { side: Side; open: boolean; onOpenChange: (open: boolean) => void }) {
   const navigate = useNavigate();
   const fetcher = useFetcher<typeof loader>();
   const [query, setQuery] = useState("");
   const q = query.trim();
   const searching = q.length >= 2;
   const results = searching ? fetcher.data : undefined;
-  const actions = ACTIONS.filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
+  const submit = useSubmit();
+  const returnTo = useReturnTo();
+  const elsewhere = results?.elsewhere;
+  const actions = [{ label: ADD_LABEL[side], to: "/add" }, ...ACTIONS.filter((a) => side !== "screen" || a.label !== "Scan")].filter((a) => a.label.toLowerCase().includes(q.toLowerCase()));
   const loading = fetcher.state !== "idle";
   const hits = (results?.works.length ?? 0) + (results?.series.length ?? 0) + (results?.creators.length ?? 0) + actions.length;
   const status = paletteStatus({ searching, loading, hits, failed: results?.failed });
@@ -58,7 +62,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       </div>
       <Command.List className={`max-h-80 overflow-y-auto p-1${loading && searching ? " [&_[cmdk-group]]:opacity-60" : ""}`}>
         {results?.works.length ? (
-          <Command.Group heading="Books" className={GROUP}>
+          <Command.Group heading={side === "books" ? "Books" : side === "screen" ? "Films and shows" : "Books, films and shows"} className={GROUP}>
             {results.works.map((w) => (
               <Command.Item key={w.id} value={`work-${w.id}`} className={ITEM} onSelect={() => go(`/works/${w.id}`)}>
                 <span className="truncate">{w.title}</span>
@@ -83,6 +87,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 {c.name}
               </Command.Item>
             ))}
+          </Command.Group>
+        ) : null}
+        {elsewhere ? (
+          <Command.Group className={GROUP}>
+            {/* The palette stays open, and its search runs again on the other side. */}
+            <Command.Item value="switch-side" className={ITEM} onSelect={() => submit({ side: elsewhere.side, returnTo }, { method: "post", action: "/side", replace: true, preventScrollReset: true })}>
+              {elsewhereText(elsewhere)}. Show {SIDE_LABEL[elsewhere.side]}
+            </Command.Item>
           </Command.Group>
         ) : null}
         {searching ? (

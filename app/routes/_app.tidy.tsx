@@ -11,19 +11,18 @@ import { GraphicNovelQuestions } from "../components/GraphicNovelQuestions";
 import { WaitingScans } from "../components/WaitingScans";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
-import { dismissDuplicate, findDuplicateWorkGroups } from "../lib/catalog.server";
+import { viewOf } from "../lib/side.server";
+import { dismissDuplicate } from "../lib/catalog.server";
 import { handleCleanupAction } from "../lib/cleanup-actions.server";
-import { suggestedFollows } from "../lib/follows.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
 import { isSeriesKind, KIND_LABEL, SERIES_KINDS } from "../lib/series-kinds";
 import { setSeriesKind } from "../lib/series.server";
 import { isReading, mediaTypeLabel } from "../lib/media";
-import { graphicNovelQuestions, makeGraphicNovels, settleBooks, undoSorting } from "../lib/graphic-novels.server";
+import { makeGraphicNovels, settleBooks, undoSorting } from "../lib/graphic-novels.server";
 import { formatReleaseDate } from "../lib/release-date";
-import { waitingScans } from "../lib/scan.server";
 import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
-import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, listDataGaps, markPublishedSeen } from "../lib/tidy.server";
+import { GAP_KINDS, type GapKind, ignoreGap, ignoreMissingNumbers, ignoreSameNumber, markPublishedSeen, tidyLists } from "../lib/tidy.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
 
@@ -33,14 +32,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   await requireAuth(request);
   const db = getDb();
   maybeStartReleasePlots(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
+  const view = await viewOf(db, request);
   return {
-    duplicates: findDuplicateWorkGroups(db),
-    releases: { groups: inboxGroups(db, { showAll: false }).groups, looking: isReleasePlotsRunning() },
+    ...tidyLists(db, view),
+    releases: {
+      groups: inboxGroups(db, { showAll: false }).groups.filter((g) => view.has(g.targetType, g.targetId)), looking: isReleasePlotsRunning(),
+    },
     checkState: releaseCheckState(db),
-    suggestions: suggestedFollows(db, -1),
-    gaps: listDataGaps(db),
-    waiting: waitingScans(db),
-    comics: graphicNovelQuestions(db),
   };
 }
 

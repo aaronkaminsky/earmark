@@ -3,10 +3,12 @@ import { Form, Link, NavLink, Outlet, useNavigate } from "react-router";
 import { Download, Info, LogOut, Plus, Search, Undo2 } from "lucide-react";
 import { cn } from "../lib/cn";
 import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
+import { ADD_LABEL, type Side } from "../lib/side";
 import { noticeOf, publishNotice, type Undoing } from "../lib/save-notice";
 import { Badge } from "./Badge";
 import { CommandPalette } from "./CommandPalette";
 import { RowMenu } from "./RowMenu";
+import { SideSwitch } from "./SideSwitch";
 import { SaveToast } from "./SaveToast";
 
 const ITEM = "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors";
@@ -53,7 +55,12 @@ function useUndoNotice(undo: Undoing) {
   }, [undo]);
 }
 
-export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing }) {
+/** Scanning a shelf finds books only. */
+const onSide = (items: readonly NavItem[], side: Side) => (side === "screen" ? items.filter((i) => i.to !== "/scan") : items);
+
+export function AppShell({ side, tidyCount, undo }: { side: Side; tidyCount: number; undo: Undoing }) {
+  const addLabel = ADD_LABEL[side];
+  const tabs = onSide(TAB_ITEMS, side);
   const navigate = useNavigate();
   useUndoNotice(undo);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -84,6 +91,7 @@ export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing
           Search…
           <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-600 dark:border-gray-700 dark:text-gray-400">⌘K</kbd>
         </Link>
+        <SideSwitch side={side} />
         <nav aria-label="Main" className="flex flex-col gap-0.5">
           {SIDEBAR_ITEMS.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cn(ITEM, isActive ? ACTIVE : IDLE)}>
@@ -100,16 +108,18 @@ export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing
             </NavLink>
           ) : null}
           <Link to="/add" className={cn(ITEM, "font-semibold text-gray-900 hover:bg-gray-200/60 dark:text-gray-100 dark:hover:bg-gray-800")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />Add book
+            <Plus className="h-4 w-4" aria-hidden="true" />{addLabel}
             <kbd className="ml-auto rounded border border-gray-300 px-1 font-sans text-[10px] font-normal text-gray-600 dark:border-gray-700 dark:text-gray-400">A</kbd>
           </Link>
           <RowMenu label="More" placement="above-left">
-            <MenuRows items={MENU_ITEMS} />
+            <MenuRows items={onSide(MENU_ITEMS, side)} />
           </RowMenu>
         </div>
       </aside>
       <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95">
-        <span className="font-serif text-base font-semibold text-gray-900 dark:text-gray-50">Earmark</span>
+        {/* With Undo showing there is no room for the name. */}
+        <span className={cn("font-serif text-base font-semibold text-gray-900 dark:text-gray-50", undo.count > 0 && "max-[439px]:hidden")}>Earmark</span>
+        <SideSwitch side={side} />
         <div className="flex items-center gap-2">
           {undo.count > 0 ? (
             <NavLink to="/undo" className="flex min-h-10 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-orange-700 dark:text-orange-400">
@@ -118,7 +128,7 @@ export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing
           ) : null}
           <RowMenu label="Menu">
             <Link to="/add" className={MENU_ROW}>
-              <Plus className="h-4 w-4" aria-hidden="true" />Add book
+              <Plus className="h-4 w-4" aria-hidden="true" />{addLabel}
             </Link>
             <MenuRows items={PHONE_MENU_ITEMS} />
           </RowMenu>
@@ -130,9 +140,9 @@ export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing
       <SaveToast />
       <nav
         aria-label="Tabs"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-gray-200 bg-gray-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95"
+        className={cn("fixed inset-x-0 bottom-0 z-20 grid border-t border-gray-200 bg-gray-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-gray-800 dark:bg-gray-950/95", tabs.length === 3 ? "grid-cols-3" : "grid-cols-4")}
       >
-        {TAB_ITEMS.map((item) => {
+        {tabs.map((item) => {
           const inner = (
             <>
               <item.icon className="h-5 w-5" aria-hidden="true" />
@@ -163,7 +173,7 @@ export function AppShell({ tidyCount, undo }: { tidyCount: number; undo: Undoing
           );
         })}
       </nav>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <CommandPalette side={side} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

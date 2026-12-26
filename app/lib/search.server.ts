@@ -85,7 +85,10 @@ function quickMatch(q: string): string | null {
   return `content : (${tokens.map((t) => `"${t}"*`).join(" ")})`;
 }
 
-export function quickSearch(db: Db, q: string, limit = 6): QuickResults {
+/** How many of each kind the palette shows. */
+export const QUICK_LIMIT = 6;
+
+export function quickSearch(db: Db, q: string, limit = QUICK_LIMIT): QuickResults {
   const match = quickMatch(q);
   if (!match) return { works: [], series: [], creators: [] };
   const works = db.$client.prepare(

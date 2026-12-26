@@ -6,6 +6,7 @@ import { findDuplicateWorkGroups } from "./catalog.server";
 import { suggestedFollows } from "./follows.server";
 import { graphicNovelQuestions } from "./graphic-novels.server";
 import { newReleaseCount } from "./releases.server";
+import { sideView, type SideView } from "./side.server";
 import { waitingScans } from "./scan.server";
 import { thisYear } from "./unpublished.server";
 
@@ -160,13 +161,30 @@ export function ignoreGap(db: Db, kind: GapKind, workId: number, seriesId?: numb
   db.insert(gapIgnore).values({ kind, workId, seriesId: seriesId ?? 0 }).onConflictDoNothing().run();
 }
 
-export function tidyCount(db: Db): number {
-  const gaps = listDataGaps(db);
-  return findDuplicateWorkGroups(db).length
-    + newReleaseCount(db)
-    + graphicNovelQuestions(db).length
-    + waitingScans(db).length
-    + suggestedFollows(db, -1).length
+/** Everything on Tidy up but the releases, for the side being shown. Scans and graphic novels are books only. */
+export function tidyLists(db: Db, view: SideView) {
+  const { side, has } = view;
+  const all = listDataGaps(db);
+  const onWork = <T extends { workId: number }>(rows: T[]) => rows.filter((r) => has("work", r.workId));
+  const gaps: DataGaps = {
+    seriesPosition: onWork(all.seriesPosition), noCreators: onWork(all.noCreators), noYear: onWork(all.noYear),
+    newlyPublished: onWork(all.newlyPublished), waiting: onWork(all.waiting),
+    sameNumber: all.sameNumber.filter((g) => g.books.some((b) => has("work", b.workId))),
+    missingNumber: all.missingNumber.filter((g) => has("series", g.seriesId)),
+  };
+  return {
+    duplicates: findDuplicateWorkGroups(db).filter((g) => g.works.some((w) => has("work", w.id))),
+    suggestions: suggestedFollows(db, -1).filter((s) => has("series", s.seriesId)),
+    gaps,
+    waiting: side === "screen" ? [] : waitingScans(db),
+    comics: side === "screen" ? [] : graphicNovelQuestions(db),
+  };
+}
+
+export function tidyCount(db: Db, view: SideView = sideView(db, "both")): number {
+  const { duplicates, suggestions, gaps, waiting, comics } = tidyLists(db, view);
+  return duplicates.length + suggestions.length + waiting.length + comics.length
+    + newReleaseCount(db, view.side === "both" ? undefined : view.has)
     + gaps.seriesPosition.length + gaps.noCreators.length + gaps.noYear.length + gaps.newlyPublished.length
     + gaps.sameNumber.length + gaps.missingNumber.length;
 }

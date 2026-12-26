@@ -34,6 +34,7 @@ Run all three before a PR. Don't run Vitest and Playwright at the same time: a l
 - **`data/app.db` is somebody's real library.** Test on `createTestDb()` or a copy. Copy it with SQLite's `.backup`, not `cp`: recent writes may still be in `app.db-wal`.
 - **A removal or merge the user makes goes through `recordUndo`** (`app/lib/undo.server.ts`), which compares the whole library before and after, so a new table needs nothing extra. Scripts and the start-up merge of duplicate series call `deleteWork`, `mergeSeries` and the like directly and record nothing.
 - **Films and seasons are works too.** A show is a series, each season a `work`. Use `isReading`/`isWatching` (`app/lib/media.ts`) before anything that assumes a book, and `statusWord` to show a status.
+- **A page that lists or counts things follows the Books / Movies & TV switch.** Get `viewOf(db, request)` (`app/lib/side.server.ts`) in the loader and pass the rows through `pick`; cut a list to length after that, not before. Pages for one thing, scripts, alerts, Export and Undo ignore it.
 - **TMDB data can't be kept over six months.** `refreshScreen` (`app/lib/screen.server.ts`) renews or clears it; a new TMDB field must be cleared there too.
 - **What a person typed wins.** Lookups fill gaps and never replace a field set by hand.
 - **The vision API costs money.** `FIXTURE_VISION=1` gives canned scans and `FIXTURE_PROVIDERS=1` canned book lookups.

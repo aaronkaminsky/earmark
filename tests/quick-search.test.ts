@@ -136,5 +136,5 @@ test("the /search route reports a failed search instead of throwing", async () =
   getDb().$client.exec("DROP TABLE search_index");
   const { loader } = await import("../app/routes/search");
   const data: any = await (loader as any)({ request: await authedRequest("http://x/search?q=dun") });
-  expect(data).toEqual({ works: [], series: [], creators: [], failed: true });
+  expect(data).toEqual({ works: [], series: [], creators: [], elsewhere: null, failed: true });
 });

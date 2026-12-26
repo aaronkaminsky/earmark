@@ -1,10 +1,12 @@
 import { Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/_app.releases";
+import { ElsewhereNote } from "../components/SideSwitch";
 import { PageHeader } from "../components/PageHeader";
 import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import { ReleasesInbox } from "../components/ReleasesInbox";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { viewOf } from "../lib/side.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
 import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
 import { inboxGroups, releaseCheckState } from "../lib/releases.server";
@@ -18,7 +20,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   const db = getDb();
   maybeStartReleasePlots(db, { providers: getProviders(db), seriesSource: getSeriesSource(db) });
   const showAll = new URL(request.url).searchParams.get("lang") === "all";
-  return { ...inboxGroups(db, { showAll }), showAll, checkState: releaseCheckState(db), looking: isReleasePlotsRunning() };
+  const view = await viewOf(db, request);
+  const { rows: groups, elsewhere } = view.pick(inboxGroups(db, { showAll }).groups, (g, has) => has(g.targetType, g.targetId));
+  return { groups, elsewhere, hiddenCount: inboxGroups(db, { showAll, isOn: (r) => view.has(r.targetType, r.targetId) }).hiddenCount, showAll, checkState: releaseCheckState(db), looking: isReleasePlotsRunning() };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -33,7 +37,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Releases() {
-  const { groups, hiddenCount, showAll, checkState, looking } = useLoaderData<typeof loader>();
+  const { groups, elsewhere, hiddenCount, showAll, checkState, looking } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
@@ -56,6 +60,7 @@ export default function Releases() {
         </p>
       ) : null}
       <ReleasesInbox groups={groups} looking={looking} />
+      <ElsewhereNote elsewhere={elsewhere} className="mt-4 text-center" />
     </div>
   );
 }

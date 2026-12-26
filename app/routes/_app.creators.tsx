@@ -6,9 +6,11 @@ import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { Select } from "../components/Select";
+import { ElsewhereNote } from "../components/SideSwitch";
 import { SortLink } from "../components/SortLink";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { viewOf } from "../lib/side.server";
 import { listAllCreators } from "../lib/creators.server";
 import { pageTitle } from "../lib/page-title";
 
@@ -24,12 +26,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   const works = url.searchParams.get("works") === "none" ? "none" : undefined;
   const followParam = url.searchParams.get("follow");
   const follow = followParam === "active" || followParam === "archived" ? followParam : undefined;
-  const rows = listAllCreators(getDb(), { q: url.searchParams.get("q") ?? undefined, works, sort, dir, follow });
-  return { rows };
+  const db = getDb();
+  const list = listAllCreators(db, { q: url.searchParams.get("q") ?? undefined, works, sort, dir, follow });
+  return (await viewOf(db, request)).pick(list, (r, has) => has("creator", r.id));
 }
 
 export default function CreatorsList() {
-  const { rows } = useLoaderData<typeof loader>();
+  const { rows, elsewhere } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   return (
     <div>
@@ -68,6 +71,7 @@ export default function CreatorsList() {
         </table>
       </div>
       {rows.length === 0 ? <EmptyState icon={Users} message="No creators found." className="mt-4" /> : null}
+      <ElsewhereNote elsewhere={elsewhere} className="mt-4 text-center" />
     </div>
   );
 }

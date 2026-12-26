@@ -622,7 +622,15 @@ export function dismissReleases(db: Db, releaseIds: number[]): void {
   });
 }
 
-export function newReleaseCount(db: Db): number {
+/** Counts every follow's, or only those `isOn` accepts. */
+export function newReleaseCount(db: Db, isOn?: (targetType: "series" | "creator", targetId: number) => boolean): number {
+  if (isOn) {
+    const rows = db.$client.prepare(
+      `SELECT f.target_type type, f.target_id id, count(*) n FROM release r JOIN follow f ON f.id = r.follow_id
+       WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN} GROUP BY f.id`,
+    ).all() as { type: "series" | "creator"; id: number; n: number }[];
+    return rows.reduce((sum, r) => sum + (isOn(r.type, r.id) ? r.n : 0), 0);
+  }
   const [row] = db.$client.prepare(
     `SELECT count(*) n FROM release r WHERE r.state = 'new' AND ${ENGLISH_OR_UNKNOWN}`,
   ).all() as { n: number }[];
@@ -692,8 +700,8 @@ export type InboxGroup = {
   targetName: string; rows: InboxCandidate[];
 };
 
-export function inboxGroups(db: Db, opts: { showAll: boolean }): { groups: InboxGroup[]; hiddenCount: number } {
-  const all = listInboxCandidates(db);
+export function inboxGroups(db: Db, opts: { showAll: boolean; isOn?: (r: InboxCandidate) => boolean }): { groups: InboxGroup[]; hiddenCount: number } {
+  const all = opts.isOn ? listInboxCandidates(db).filter(opts.isOn) : listInboxCandidates(db);
   const foreign = all.filter((r) => isNonEnglish(r.language));
   const visible = opts.showAll ? all : all.filter((r) => !isNonEnglish(r.language));
 

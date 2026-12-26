@@ -6,7 +6,7 @@ import { AppShell } from "../app/components/AppShell";
 
 function render(path: string, tidyCount = 0, undoCount = 0): string {
   const Stub = createRoutesStub([
-    { path: "/", Component: () => createElement(AppShell, { tidyCount, undo: { count: undoCount, latest: null } }), children: [{ path: "*", Component: () => null }] },
+    { path: "/", Component: () => createElement(AppShell, { side: "both", tidyCount, undo: { count: undoCount, latest: null } }), children: [{ path: "*", Component: () => null }] },
   ]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: [path] }));
 }

@@ -4,6 +4,7 @@ import type { Route } from "./+types/_app.library";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { CoverThumb } from "../components/CoverThumb";
+import { ElsewhereNote } from "../components/SideSwitch";
 import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
@@ -12,6 +13,7 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { viewOf } from "../lib/side.server";
 import { isWatching, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { statusWord } from "../lib/status-label";
 import { searchLibrary } from "../lib/search.server";
@@ -31,22 +33,22 @@ export async function loader({ request }: Route.LoaderArgs) {
   const dirParam = url.searchParams.get("dir");
   const sort = ["title", "author", "series", "updated"].includes(sortParam ?? "") ? (sortParam as "title" | "author" | "series" | "updated") : undefined;
   const dir = dirParam === "asc" || dirParam === "desc" ? dirParam : undefined;
-  const rows = searchLibrary(db, {
+  const { rows, elsewhere } = (await viewOf(db, request)).pick(searchLibrary(db, {
     q: url.searchParams.get("q") ?? undefined,
     status: url.searchParams.get("status") ?? undefined,
     mediaType: url.searchParams.get("type") ?? undefined,
     priority: url.searchParams.get("priority") ?? undefined,
     sort,
     dir,
-  });
+  }), (r, has) => has("work", r.workId));
   // Every row drawn at once is slow on a phone, so a long list comes 100 at a time.
   const show = url.searchParams.get("show");
   const limit = show === "all" ? rows.length : Math.max(PAGE, Math.floor(Number(show)) || PAGE);
-  return { rows: rows.slice(0, limit), total: rows.length };
+  return { rows: rows.slice(0, limit), total: rows.length, elsewhere };
 }
 
 export default function Library() {
-  const { rows, total } = useLoaderData<typeof loader>();
+  const { rows, total, elsewhere } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const showing = (show: string) => {
     const next = new URLSearchParams(sp);
@@ -132,6 +134,7 @@ export default function Library() {
         </p>
       ) : null}
       {rows.length === 0 ? <EmptyState icon={Search} message="No matches." className="mt-4" /> : null}
+      <ElsewhereNote elsewhere={elsewhere} className="mt-4 text-center" />
     </div>
   );
 }

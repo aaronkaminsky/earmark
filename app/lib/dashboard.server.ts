@@ -202,7 +202,9 @@ export type RecentRow = {
  * library_entry_change row (by id, so same-second changes keep their order); a book with none
  * falls back to its entry timestamps (see readingNow on their two formats).
  */
-export function recentlyChanged(db: Db, limit = 8): RecentRow[] {
+export const RECENT_LIMIT = 8;
+
+export function recentlyChanged(db: Db, limit = RECENT_LIMIT): RecentRow[] {
   return db.$client.prepare(
     `SELECT w.id workId, w.title, w.media_type mediaType, le.status,
             COALESCE(c.kind, CASE WHEN datetime(le.created_at) = datetime(le.updated_at) THEN 'added' ELSE 'changed' END) kind,

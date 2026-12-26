@@ -5,15 +5,18 @@ import { Badge } from "../components/Badge";
 import { BackupNotice } from "../components/BackupNotice";
 import { NotifyNotice } from "../components/NotifyNotice";
 import { PageHeader } from "../components/PageHeader";
+import { ElsewhereNote } from "../components/SideSwitch";
 import { ReadingList } from "../components/ReadingList";
 import { ReleaseCheckNotice } from "../components/ReleaseCheck";
 import { UpNextList } from "../components/UpNextList";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import type { Side } from "../lib/side";
+import { viewOf, type SideView } from "../lib/side.server";
 import { backupHealth } from "../lib/backup.server";
 import { NOTIFY_STALE_HOURS } from "../lib/backup-health";
 import { borrowSearchUrl, ntfyConfig } from "../lib/config.server";
-import { nextUpWidget, readingNow, recentlyChanged } from "../lib/dashboard.server";
+import { nextUpWidget, readingNow, RECENT_LIMIT, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
 import { hardcoverErrorMessage } from "../lib/hardcover-link.server";
 import { isWatching } from "../lib/media";
@@ -37,15 +40,20 @@ export async function loader({ request }: Route.LoaderArgs) {
   const db = getDb();
   const source = getSeriesSource(db);
   maybeStartBackgroundReleaseCheck(db, getProviders(db), source);
-  const all = await nextUpWidget(db, source, Infinity);
+  const view = await viewOf(db, request);
+  const byWork = (r: { workId: number }, has: SideView["has"]) => has("work", r.workId);
+  const next = view.pick(await nextUpWidget(db, source, Infinity), (r, has) => (r.workId === null ? r.seriesId !== null && has("series", r.seriesId) : has("work", r.workId)));
+  const all = next.rows;
+  const reading = view.pick(readingNow(db), byWork);
   const newCounts = newReleasesBySeries(db);
   return {
-    upNext: { rows: all.map((r) => ({ ...r, newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length },
+    side: view.side,
+    upNext: { rows: all.map((r) => ({ ...r, newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length, elsewhere: next.elsewhere },
     backup: backupHealth(db),
     notify: ntfyConfig() ? jobHealth(db, "notify", NOTIFY_STALE_HOURS) : null,
     releaseCheck: releaseCheckState(db),
-    reading: readingNow(db),
-    recent: recentlyChanged(db),
+    reading: reading.rows, readingElsewhere: reading.elsewhere,
+    recent: view.side === "both" ? recentlyChanged(db) : view.pick(recentlyChanged(db, -1), byWork).rows.slice(0, RECENT_LIMIT),
     borrowUrl: borrowSearchUrl(),
   };
 }
@@ -85,7 +93,8 @@ export async function clientAction({ serverAction }: Route.ClientActionArgs) {
 }
 
 /** The heading over what is in progress: books are read, films and seasons watched. */
-const underway = (rows: { mediaType: string }[]) => {
+const underway = (rows: { mediaType: string }[], side: Side) => {
+  if (!rows.length && side === "screen") return "Watching";
   const watching = rows.filter((r) => isWatching(r.mediaType)).length;
   return watching === 0 ? "Reading" : watching === rows.length ? "Watching" : "Reading and watching";
 };
@@ -106,7 +115,7 @@ function Section({ id, title, action, children }: { id?: string; title: string; 
 }
 
 export default function Now() {
-  const { backup, notify, releaseCheck, reading, upNext, recent, borrowUrl } = useLoaderData<typeof loader>();
+  const { side, backup, notify, releaseCheck, reading, readingElsewhere, upNext, recent, borrowUrl } = useLoaderData<typeof loader>();
   const location = useLocation();
   return (
     <div className="max-w-3xl">
@@ -115,12 +124,14 @@ export default function Now() {
       <NotifyNotice health={notify} />
       <ReleaseCheckNotice state={releaseCheck} />
 
-      <Section title={underway(reading)}>
+      <Section title={underway(reading, side)}>
         <ReadingList key={location.key} rows={reading} />
+        <ElsewhereNote elsewhere={readingElsewhere} className="pb-3" />
       </Section>
 
       <Section id="up-next" title="Up next">
         <UpNextList rows={upNext.rows} borrowUrl={borrowUrl} />
+        <ElsewhereNote elsewhere={upNext.elsewhere} className="pb-3" />
       </Section>
 
       <Section title="Recently changed">

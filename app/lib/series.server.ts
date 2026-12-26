@@ -3,7 +3,7 @@ import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import { follow, followSuppression, release, series, seriesWork } from "../db/schema";
 import { coverSql } from "./covers.server";
-import { isReading, READING_SQL, type MediaType, type SeriesType } from "./media";
+import { isReading, isWatching, READING_SQL, WATCHING_SQL, type MediaType, type SeriesType } from "./media";
 import { normalizeSeriesName } from "./normalize";
 import { notOutYet } from "./release-date";
 import type { SeriesKind } from "./series-kinds";
@@ -410,11 +410,11 @@ export function worksMatchingSearch(
      FROM work w
      LEFT JOIN work_creator wc ON wc.work_id = w.id
      LEFT JOIN creator c ON c.id = wc.creator_id
-     WHERE ${isReading(mediaType) ? `w.media_type IN ${READING_SQL}` : "w.media_type = ?"}
+     WHERE ${isReading(mediaType) ? `w.media_type IN ${READING_SQL}` : isWatching(mediaType) ? `w.media_type IN ${WATCHING_SQL}` : "w.media_type = ?"}
      GROUP BY w.id
      HAVING w.title LIKE ? ESCAPE '\\' OR matchedAuthor IS NOT NULL
      ORDER BY w.first_publication_year IS NULL, w.first_publication_year, w.title COLLATE NOCASE`,
-  ).all(like, ...(isReading(mediaType) ? [] : [mediaType]), like).map((r) => {
+  ).all(like, ...(isReading(mediaType) || isWatching(mediaType) ? [] : [mediaType]), like).map((r) => {
     const row = r as { id: number; title: string; firstPublicationYear: number | null; matchedAuthor: string | null; anyAuthor: string | null };
     return {
       id: row.id,

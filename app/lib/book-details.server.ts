@@ -174,12 +174,13 @@ export function mergeDetails(db: Db, keptId: number, droppedId: number): void {
   const [kept, dropped] = [get(keptId), get(droppedId)];
   const useDropped = dropped.description !== null
     && (kept.description === null || (dropped.descriptionSource === "user" && kept.descriptionSource !== "user"));
-  const [ownLine, ownTags, ownPages] = (["headlineOwn", "subjectsOwn", "pageCountOwn"] as const).map((k) => dropped[k] && !kept[k]);
+  const [ownLine, ownTags, ownPages, ownEpisodes] = (["headlineOwn", "subjectsOwn", "pageCountOwn", "episodeCountOwn"] as const).map((k) => dropped[k] && !kept[k]);
   db.update(work).set({
     ...(useDropped ? { description: dropped.description, descriptionSource: dropped.descriptionSource } : {}),
     ...(ownTags || kept.subjects === "[]" ? { subjects: dropped.subjects, subjectsOwn: dropped.subjectsOwn } : {}),
     ...(ownLine || kept.headline === null ? { headline: dropped.headline, headlineOwn: dropped.headlineOwn } : {}),
     ...(ownPages || kept.pageCount === null ? { pageCount: dropped.pageCount, pageCountOwn: dropped.pageCountOwn } : {}),
+    ...(ownEpisodes || kept.episodeCount === null ? { episodeCount: dropped.episodeCount, episodeCountOwn: dropped.episodeCountOwn } : {}),
     ...(kept.averageRating === null ? { averageRating: dropped.averageRating, ratingsCount: dropped.ratingsCount } : {}),
     detailsCheckedAt: kept.detailsCheckedAt ?? dropped.detailsCheckedAt,
   }).where(eq(work.id, keptId)).run();

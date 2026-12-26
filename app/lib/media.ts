@@ -11,6 +11,11 @@ const READING: readonly string[] = ["book", "graphic_novel"];
 /** `isReading` for SQL: `w.media_type IN ${READING_SQL}`. */
 export const READING_SQL = `(${READING.map((t) => `'${t}'`).join(", ")})`;
 
+/** The types you watch: a film, or one season of a show. */
+const WATCHING: readonly string[] = ["movie", "tv"];
+export const WATCHING_SQL = `(${WATCHING.map((t) => `'${t}'`).join(", ")})`;
+
+export const isWatching = (mediaType: string): boolean => WATCHING.includes(mediaType);
 export const isReading = (mediaType: string): boolean => READING.includes(mediaType);
 export const expectsCreators = isReading;
 export const isMediaType = (v: unknown): v is MediaType => (MEDIA_TYPES as readonly unknown[]).includes(v);

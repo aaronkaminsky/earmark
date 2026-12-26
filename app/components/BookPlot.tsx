@@ -6,8 +6,8 @@ import { HEADING, TEXT_BUTTON } from "../lib/ui";
 import { FIELD, FieldError, Hidden, RemoveButton, TextField } from "./EditFields";
 import { useRefreshWhile } from "../lib/use-refresh-while";
 
-export type PlotSource = "user" | "hardcover" | "openlibrary" | "googlebooks";
-const SOURCE_LABEL = { hardcover: "Hardcover", openlibrary: "Open Library", googlebooks: "Google Books" } as const;
+export type PlotSource = "user" | "hardcover" | "openlibrary" | "googlebooks" | "tmdb";
+const SOURCE_LABEL = { hardcover: "Hardcover", openlibrary: "Open Library", googlebooks: "Google Books", tmdb: "TMDB" } as const;
 
 /** About six lines at the width the page gives it. */
 const LONG = 480;

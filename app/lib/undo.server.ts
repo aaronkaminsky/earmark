@@ -15,6 +15,7 @@ const TOGETHER: Record<string, string[][]> = {
   work: [
     ["cover_url", "cover_source"], ["description", "description_source"], ["subjects", "subjects_own"],
     ["headline", "headline_own"], ["page_count", "page_count_own"], ["media_type", "type_own"],
+    ["episode_count", "episode_count_own"],
     ["unpublished", "release_date", "published_notice_at"], ["average_rating", "ratings_count"],
   ],
   library_entry: [["status", "status_overridden"], ["priority", "priority_set_at"]],

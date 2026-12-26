@@ -28,6 +28,11 @@ export function anthropicApiKey(): string | undefined {
   return process.env.ANTHROPIC_API_KEY || undefined;
 }
 
+/** TMDB's API Read Access Token. Works as a password: never log or show it. */
+export function tmdbToken(): string | undefined {
+  return process.env.TMDB_TOKEN?.trim() || undefined;
+}
+
 /** The "Borrow" link's catalogue search; `{query}` is replaced by the encoded title and author. */
 export function borrowSearchUrl(): string {
   return process.env.BORROW_SEARCH_URL || "https://search.worldcat.org/search?q={query}";

@@ -21,7 +21,7 @@ type Work = typeof work.$inferSelect;
 export const publishedText = (w: Pick<Work, "releaseDate" | "firstPublicationYear">): string =>
   w.releaseDate ? formatReleaseDate(w.releaseDate) : String(w.firstPublicationYear ?? "");
 
-const PLOT_SOURCES = ["user", "hardcover", "openlibrary", "googlebooks"] as const;
+const PLOT_SOURCES = ["user", "hardcover", "openlibrary", "googlebooks", "tmdb"] as const;
 
 function savePublished(db: Db, w: Work, form: FormData): Fields {
   const typed = form.get("published");

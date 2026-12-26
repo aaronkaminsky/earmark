@@ -93,6 +93,19 @@ test("a show comes with its numbered seasons in order, without the specials", as
   ]);
 });
 
+test("a film says which collection it is in, and a collection lists its films", async () => {
+  answer = json({ id: 1, title: "Night Ferry", release_date: "2021-06-04", belongs_to_collection: { id: 70, name: "Night Ferry Collection" } });
+  expect(await source().movie(1)).toMatchObject({ id: 1, collectionId: 70 });
+  answer = json({ id: 2, title: "Fog", release_date: "" });
+  expect(await source().movie(2)).toMatchObject({ collectionId: null, releaseDate: null });
+  answer = json({ id: 70, parts: [{ id: 1, title: "Night Ferry", release_date: "2021-06-04" }, { id: 3, title: "Night Ferry Returns", release_date: "", overview: "Later." }] });
+  expect(await source().collection!(70)).toEqual([
+    { id: 1, title: "Night Ferry", releaseDate: "2021-06-04", posterUrl: null, overview: null },
+    { id: 3, title: "Night Ferry Returns", releaseDate: null, posterUrl: null, overview: "Later." },
+  ]);
+  expect(asked.at(-1)!.url).toBe("https://api.themoviedb.org/3/collection/70");
+});
+
 test("a number TMDB doesn't know is null", async () => {
   answer = () => new Response("{}", { status: 404 });
   expect(await source().movie(9)).toBeNull();

@@ -16,12 +16,12 @@ export type DueRelease = { id: number; candidate: WorkCandidate };
 
 /**
  * Rows to look up: those never looked up, then those still without a plot after 30 days. Only what Releases and a
- * creator's backlist show: undecided rows, and not a series' own backlist, which has no such list.
+ * creator's backlist show: undecided rows of books, and not a series' own backlist, which has no such list.
  */
 export function dueReleases(db: Db, now: Date): DueRelease[] {
   const rows = db.$client.prepare(
     `SELECT r.id, r.raw_data rawData FROM release r JOIN follow f ON f.id = r.follow_id
-     WHERE r.state IN ('new', 'seen') AND r.raw_data IS NOT NULL AND (f.target_type = 'creator' OR r.origin = 'sweep')
+     WHERE r.state IN ('new', 'seen') AND r.raw_data IS NOT NULL AND r.provider NOT IN ('tmdb_movie', 'tmdb_season') AND (f.target_type = 'creator' OR r.origin = 'sweep')
        AND (r.plot_checked_at IS NULL OR (r.plot IS NULL AND r.plot_checked_at < ?))
      ORDER BY r.plot_checked_at IS NOT NULL, r.plot_checked_at, r.id LIMIT ?`,
   ).all(new Date(now.getTime() - RETRY_MS).toISOString(), RUN_LIMIT) as { id: number; rawData: string }[];

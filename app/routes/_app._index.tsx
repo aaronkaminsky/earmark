@@ -25,7 +25,7 @@ import { jobHealth } from "../lib/job-health.server";
 import { describeChange } from "../lib/now";
 import { formatWhen } from "../lib/when";
 import { addSeriesMember, CompareError } from "../lib/series-compare.server";
-import { getProviders, getSeriesSource } from "../providers/index.server";
+import { getProviders, getScreenSource, getSeriesSource } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
 
 /** The library page's own query params. Any of them on `/` is an old library link. */
@@ -39,7 +39,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (LIBRARY_QUERY_PARAMS.some((p) => url.searchParams.has(p))) throw redirect(`/library${url.search}`);
   const db = getDb();
   const source = getSeriesSource(db);
-  maybeStartBackgroundReleaseCheck(db, getProviders(db), source);
+  maybeStartBackgroundReleaseCheck(db, getProviders(db), source, getScreenSource(db));
   const view = await viewOf(db, request);
   const byWork = (r: { workId: number }, has: SideView["has"]) => has("work", r.workId);
   const next = view.pick(await nextUpWidget(db, source, Infinity), (r, has) => (r.workId === null ? r.seriesId !== null && has("series", r.seriesId) : has("work", r.workId)));

@@ -46,7 +46,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
 - **Don't let an acted-on item silently vanish from a filtered list.** When an action moves an item out of the current view, briefly leave a placeholder row or a toast. Examples are Follow from `/series?follow=none`, and Ignore or Dismiss on Tidy up. It should say what happened and link to the item's new home or its page, so continuing with that item is as natural as continuing down the list. Raised by the user 2026-12-12, after Follow from the "not followed" filter made the row disappear.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
-- **Movies and TV, parts 2 and 4.** Parts 1 (add and track) and 3 (the switch) are done. Next: (2) load viewing history from the services' own files, once they arrive; (4) new seasons and films in Releases and alerts. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
+- **Movies and TV, part 2.** The rest is done. Left: load viewing history from the services' own files, once they arrive. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
@@ -94,7 +94,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **"Unfinished" for the `/series` badge** (`UNFINISHED_COUNT` in `app/lib/series.server.ts`) is deliberately wider than `seriesProgress`'s `nextUnreadWorkId`, which ignores `in_progress`: one answers "how much is left", the other "what do I read next". `abandoned` and `excluded` count for neither.
 - **A wrong future date on Hardcover comes back.** For a want-to-read book with this year's year or none, the routine check of its series re-applies Hardcover's date after you clear it. Books from earlier years are safe. Fixing it needs a stored "it's out" answer.
 - Release alerts' contained-story check counts only books marked as collections by hand, not Hardcover-flagged ones.
-- **The release check skips film and TV series** until Movies and TV part 4: book sources know nothing of them.
+- **A long run of connected films is only partly checked for new ones.** Films are found through the TMDB collections of the films already in the series, so one in a collection not yet represented has to be added by hand. Without a TMDB token, or for a show not matched at TMDB, the check passes over.
 - **Export leaves out the episode bookmark and episode counts.**
 
 ### Watch for recurrence
@@ -107,6 +107,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Movies and TV, part 4:** the release check asks TMDB about followed shows and series of films. New seasons and films land in Releases, the weekly summary and, once wanted, release-day alerts. A season already listed as announced counts as new until it has a status. A check also updates episode counts.
 - 2026-12-26 — **Movies and TV, part 3:** one switch, Books, Movies & TV or Both, for every list, search and count, remembered on each device. A list it leaves empty says what the other side has. Links, phone alerts, Export, Undo and backups ignore it.
 - 2026-12-26 — **Film and show search finds short titles:** films and shows are searched apart, exact titles come first, and a year narrows it ("Fog 1988"). TMDB's combined search filled its first page with shows.
 - 2026-12-26 — **Movies and TV, part 1:** films and shows are added from TMDB or by hand, each season is an entry in its show's series, and a season being watched keeps the last episode watched. Pages say watched rather than read. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.

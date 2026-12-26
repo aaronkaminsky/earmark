@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { jobRun, work } from "../db/schema";
-import type { MetadataProvider, SeriesSource } from "../providers/types";
+import type { MetadataProvider, ScreenSource, SeriesSource } from "../providers/types";
 import { fillDailyDetails } from "./book-details.server";
 import { isWatching } from "./media";
 import { sendPush, waitForServer, type NtfyConfig, type Push } from "./ntfy.server";
@@ -47,13 +47,22 @@ function newestReleaseId(db: Db): number {
   return (db.$client.prepare("SELECT COALESCE(max(id), 0) id FROM release").get() as { id: number }).id;
 }
 
+/** What the finds are, with a space after it; nothing when books come with films or seasons. */
+function nounOf(types: string[]): string {
+  const s = types.length === 1 ? "" : "s";
+  if (!types.some(isWatching)) return `book${s} `;
+  if (!types.every(isWatching)) return "";
+  return types.every((t) => t === "tv") ? `season${s} ` : types.every((t) => t === "movie") ? `film${s} ` : "seasons and films ";
+}
+
 /** New finds after the last summary, up to `upTo`, plus the year's reminder of undated books. Null when there are neither. */
 export function weeklySummary(db: Db, mark: WeeklyMark | null, now: Date, upTo = newestReleaseId(db)): Push | null {
   const since = mark?.lastReleaseId ?? 0;
   // Grouped by match_key: the same book found through a series and its author is one book. One follow can find it weeks
   // after another, so a book an earlier summary covered, or the user dismissed, is not new again either.
   const finds = db.$client.prepare(
-    `SELECT min(r.id) id, r.title title, r.publication_date date, COALESCE(s.name, c.name) source FROM release r
+    `SELECT min(r.id) id, r.title title, r.publication_date date, COALESCE(s.name, c.name) source,
+       COALESCE(json_extract(r.raw_data, '$.mediaType'), 'book') mediaType FROM release r
      JOIN follow f ON f.id = r.follow_id
      LEFT JOIN series s ON f.target_type = 'series' AND s.id = f.target_id
      LEFT JOIN creator c ON f.target_type = 'creator' AND c.id = f.target_id
@@ -61,7 +70,7 @@ export function weeklySummary(db: Db, mark: WeeklyMark | null, now: Date, upTo =
        AND NOT EXISTS (SELECT 1 FROM release p WHERE p.match_key = r.match_key AND p.match_key <> '' AND p.id <> r.id
          AND (p.state = 'dismissed' OR (p.id <= ? AND p.origin = 'sweep' AND (p.language IS NULL OR p.language = 'en'))))
      GROUP BY r.match_key ORDER BY id`,
-  ).all(since, upTo, since) as { title: string; date: string | null; source: string | null }[];
+  ).all(since, upTo, since) as { title: string; date: string | null; source: string | null; mediaType: string }[];
   const lines = finds.slice(0, MAX_LISTED).map((r) => {
     const full = parseReleaseDate(r.date);
     const date = full ? formatReleaseDate(full) : r.date;
@@ -83,7 +92,7 @@ export function weeklySummary(db: Db, mark: WeeklyMark | null, now: Date, upTo =
     }
   }
   if (!lines.length) return null;
-  const title = finds.length ? `${finds.length} new book${finds.length === 1 ? "" : "s"} in what you follow` : onlyBooks ? "Books expected this year" : "Expected this year";
+  const title = finds.length ? `${finds.length} new ${nounOf(finds.map((r) => r.mediaType))}in what you follow` : onlyBooks ? "Books expected this year" : "Expected this year";
   return { title, message: lines.join("\n") };
 }
 
@@ -116,7 +125,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * end, as for backups: a run that dies shows up on Now as a missing one. Never throws.
  */
 export async function runNotify(o: {
-  db: Db; providers: MetadataProvider[]; seriesSource: SeriesSource | null; config: NtfyConfig | null; now: Date;
+  db: Db; providers: MetadataProvider[]; seriesSource: SeriesSource | null; screenSource?: ScreenSource | null; config: NtfyConfig | null; now: Date;
   send?: typeof sendPush; wait?: typeof waitForServer;
 }): Promise<{ ok: boolean; line: string }> {
   const { db, config, now, send = sendPush, wait = waitForServer } = o;
@@ -141,7 +150,7 @@ export async function runNotify(o: {
           await checkUnpublished(db, o.seriesSource);
           return;
         }
-        const r = await runReleaseCheck(db, o.providers, { onlyStale: true, staleAfterMs, seriesSource: o.seriesSource });
+        const r = await runReleaseCheck(db, o.providers, { onlyStale: true, staleAfterMs, seriesSource: o.seriesSource, screenSource: o.screenSource });
         stats.checked = r.checked;
         stats.found = r.found;
       });

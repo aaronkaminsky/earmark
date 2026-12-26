@@ -1,7 +1,7 @@
 import { redirect } from "react-router";
 import { throwAsResponse } from "./action-error";
 import type { Db } from "../db/client.server";
-import { getProviders, getSeriesSource } from "../providers/index.server";
+import { getProviders, getScreenSource, getSeriesSource } from "../providers/index.server";
 import type { LibraryStatus } from "./import.server";
 import { addReleaseToLibrary, dismissReleases, startReleaseCheck } from "./releases.server";
 
@@ -15,7 +15,7 @@ export function handleReleaseAction(db: Db, form: FormData, redirectTarget: stri
 
   if (intent === "check") {
     // Runs in the background; the page shows its progress. Refused quietly if one is running.
-    startReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db) });
+    startReleaseCheck(db, getProviders(db), { seriesSource: getSeriesSource(db), screenSource: getScreenSource(db) });
     return redirect(redirectTarget);
   }
 

@@ -4,18 +4,18 @@ import type { SeriesPageData } from "../routes/_app.series_.$id";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 
-/** Books found by the series' authors, waiting to be added or dismissed. */
-export function SeriesCandidates({ page: p }: { page: Pick<SeriesPageData, "candidates" | "addAuthor" | "mergeQ"> }) {
+/** Books found by the series' authors, or seasons and films by TMDB, waiting to be added or dismissed. */
+export function SeriesCandidates({ page: p }: { page: Pick<SeriesPageData, "candidates" | "addAuthor" | "mergeQ" | "watching"> }) {
   const picked = useSelection(p.candidates.map((c) => c.id));
   if (!p.candidates.length) return null;
   return (
     <section className="mb-6">
       <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
-        Possible missing books
+        {p.watching ? "New seasons and films" : "Possible missing books"}
       </h2>
       <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-        Found by searching this series' authors. Books by the same author often aren't part of
-        the series — tick only the ones that belong, and dismiss the rest so they stop coming back.
+        {p.watching ? "Found at TMDB. Add what you want to watch, and dismiss the rest so they stop coming back." : `Found by searching this series' authors. Books by the same author often aren't part of
+        the series — tick only the ones that belong, and dismiss the rest so they stop coming back.`}
       </p>
       <Form method="post">
         {p.addAuthor ? <input type="hidden" name="addAuthor" value={p.addAuthor} /> : null}
@@ -43,7 +43,7 @@ export function SeriesCandidates({ page: p }: { page: Pick<SeriesPageData, "cand
                 />
                 <span>
                   {c.publicationDate ? `${c.publicationDate} · ` : ""}{c.title}{" "}
-                  <span className="text-gray-500 dark:text-gray-400">[{c.provider}]</span>
+                  <span className="text-gray-500 dark:text-gray-400">[{p.watching ? "TMDB" : c.provider}]</span>
                   {c.language && c.language !== "en" ? (
                     <Badge tone="dismissed">{c.language}</Badge>
                   ) : null}
@@ -54,7 +54,7 @@ export function SeriesCandidates({ page: p }: { page: Pick<SeriesPageData, "cand
         </ul>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button type="submit" name="intent" value="add_candidates" variant="secondary" size="sm">
-            {picked.count ? `Add ${picked.count} selected to this series` : "Add selected to this series"}
+            {`Add ${picked.count ? `${picked.count} ` : ""}selected ${p.watching ? "as want to watch" : "to this series"}`}
           </Button>
           <Button type="submit" name="intent" value="dismiss_candidates" variant="secondary" size="sm">
             {picked.count ? `Dismiss ${picked.count} selected` : "Dismiss selected"}

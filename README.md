@@ -134,7 +134,10 @@ Without a token you can still add films and seasons by hand.
 
 TMDB doesn't allow its data to be kept for more than six months, so Earmark asks again every three
 months. If it can't for six months, the plots, posters and episode counts from TMDB are cleared. Your
-own records stay. New seasons and films aren't looked for yet.
+own records stay.
+
+Follow a show to hear of its new seasons, or a series of films to hear of new films in the TMDB
+collections its films belong to. They arrive in Releases, as new books do.
 
 The switch in the sidebar (at the top on a phone) shows only books, only films and shows, or both. Each
 device remembers its own choice. A link always opens its page, whichever side is chosen.
@@ -169,11 +172,11 @@ For another library, a converter that writes the same JSONL shape is the place t
 
 Once a day, `npm run notify` checks the series and authors you follow, and sends your phone:
 
-- **a weekly summary**, on Sunday, of new books found since the last one. Nothing new, no message;
-- **a release-day alert** when a want-to-read book marked Unpublished comes out. It needs a release
-  date, which comes from Hardcover or from the book's Details.
+- **a weekly summary**, on Sunday, of new books, seasons and films found since the last one. Nothing new, no message;
+- **a release-day alert** when something you want to read or watch, and marked as not out yet, comes out. It
+  needs a release date, which comes from Hardcover, TMDB or the book's Details.
 
-Messages go through [ntfy](https://ntfy.sh), a free push service, so book titles pass through its
+Messages go through [ntfy](https://ntfy.sh), a free push service, so titles pass through its
 server.
 
 1. Install the ntfy app on your phone.

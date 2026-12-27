@@ -14,7 +14,7 @@ beforeEach(() => { vi.stubEnv("FIXTURE_PROVIDERS", "1"); vi.stubEnv("TMDB_TOKEN"
 afterEach(async () => {
   vi.unstubAllEnvs();
   const { getDb } = await import("../app/db/client.server");
-  getDb().$client.exec("DELETE FROM external_id; DELETE FROM series_work; DELETE FROM library_entry; DELETE FROM consumption_event; DELETE FROM follow; DELETE FROM edition; DELETE FROM work; DELETE FROM series;");
+  getDb().$client.exec("DELETE FROM external_id; DELETE FROM series_work; DELETE FROM library_entry; DELETE FROM consumption_event; DELETE FROM release; DELETE FROM follow; DELETE FROM edition; DELETE FROM work; DELETE FROM series;");
 });
 
 const ROUTES = {

@@ -6,7 +6,7 @@ import type { PlotFields } from "./backlist";
 import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
-import type { MetadataProvider, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
+import type { MetadataProvider, ScreenSource, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
 import { containedBookIds } from "./collection-contents.server";
@@ -15,8 +15,11 @@ import type { LibraryStatus } from "./import.server";
 import { sortNewBook } from "./graphic-novels.server";
 import { isNonEnglish, resolveCandidateLanguage } from "./language";
 import type { FollowFailure, ReleaseCheckState } from "./release-check";
+import { isWatching, type MediaType } from "./media";
 import { matchKey, normalizeSeriesName, stripParentheticals } from "./normalize";
 import { recencyFloor } from "./recency";
+import { parseReleaseDate } from "./release-date";
+import { addFound, checkScreenFollow } from "./screen-releases.server";
 import { numberLinePosition } from "./series-groups";
 import { addWorkToSeries } from "./series.server";
 import { familyOf, seriesFamilies } from "./series-type.server";
@@ -170,6 +173,7 @@ async function checkFollow(
   providers: MetadataProvider[],
   opts: { backlist?: boolean; initialState?: "new" | "seen" } = {},
   seriesSource: SeriesSource | null = null,
+  screenSource: ScreenSource | null = null,
 ): Promise<CheckResult> {
   const unavailable = new UnavailableProviders();
   // A series follow asks "anything new in this series?" and filters candidates through
@@ -191,8 +195,15 @@ async function checkFollow(
     const { family } = seriesFamilies(db).find((x) => x.id === s.id)!;
     // Book sources know nothing of films and shows, and an author search would only fail.
     if (family === "watching") {
+      let found = 0;
+      try {
+        if (screenSource) found = await checkScreenFollow(db, f.id, s.id, screenSource);
+      } catch (e) {
+        if (unavailable.record(e)) throw new AllProvidersFailedError(unavailable.list);
+        throw e;
+      }
       db.update(follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(follow.id, f.id)).run();
-      return { found: 0, unavailable: [] };
+      return { found, unavailable: [] };
     }
     if (seriesSource && s.hardcoverStatus !== "unlinked") {
       try {
@@ -294,7 +305,7 @@ function followLabel(db: Db, f: { id: number; targetType: string; targetId: numb
 export async function runReleaseCheck(
   db: Db,
   providers: MetadataProvider[],
-  opts: { onlyStale?: boolean; staleAfterMs?: number; seriesSource?: SeriesSource | null } = {},
+  opts: { onlyStale?: boolean; staleAfterMs?: number; seriesSource?: SeriesSource | null; screenSource?: ScreenSource | null } = {},
 ): Promise<ReleaseCheckStats> {
   const [run] = db.insert(jobRun).values({ type: "release_check" }).returning().all();
   const stats: ReleaseCheckStats = { checked: 0, found: 0, failures: 0, degraded: 0 };
@@ -314,7 +325,7 @@ export async function runReleaseCheck(
     while (next.length) {
       const f = next[0];
       try {
-        const result = await checkFollow(db, f, providers, {}, opts.seriesSource ?? null);
+        const result = await checkFollow(db, f, providers, {}, opts.seriesSource ?? null, opts.screenSource ?? null);
         stats.found += result.found;
         stats.checked++;
         if (result.unavailable.length) stats.degraded++;
@@ -346,7 +357,7 @@ export async function runReleaseCheck(
 export function startReleaseCheck(
   db: Db,
   providers: MetadataProvider[],
-  opts: { onlyStale?: boolean; seriesSource?: SeriesSource | null } = {},
+  opts: { onlyStale?: boolean; seriesSource?: SeriesSource | null; screenSource?: ScreenSource | null } = {},
 ): boolean {
   if (isReleaseCheckRunning(db)) return false;
   // runReleaseCheck inserts its running job_run row before its first await, so a second call in
@@ -468,9 +479,9 @@ function finishedRecently(db: Db): boolean {
   return !!row;
 }
 
-export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[], seriesSource: SeriesSource | null = null): boolean {
+export function maybeStartBackgroundReleaseCheck(db: Db, providers: MetadataProvider[], seriesSource: SeriesSource | null = null, screenSource: ScreenSource | null = null): boolean {
   if (!isReleaseCheckStale(db) || finishedRecently(db)) return false;
-  return startReleaseCheck(db, providers, { onlyStale: true, seriesSource });
+  return startReleaseCheck(db, providers, { onlyStale: true, seriesSource, screenSource });
 }
 
 export function addReleaseToLibrary(
@@ -483,9 +494,13 @@ export function addReleaseToLibrary(
   if (!r.rawData) throw new Error("release has no payload");
   const [f] = db.select().from(follow).where(eq(follow.id, r.followId)).all();
   if (!f) throw notFound("release");
-  const { seriesName: _sn, seriesPosition, ...bare } = JSON.parse(r.rawData) as WorkCandidate;
+  const candidate = JSON.parse(r.rawData) as WorkCandidate;
+  const { seriesName: _sn, seriesPosition, ...bare } = candidate;
+  const watched = isWatching(candidate.mediaType ?? "book");
   return db.transaction(() => {
-    const { workId, created } = ingestCandidate(db, bare as WorkCandidate);
+    const { workId, created } = watched
+      ? { workId: addFound(db, f.targetId, candidate, parseReleaseDate(r.publicationDate), opts.linkSeries), created: false }
+      : ingestCandidate(db, bare as WorkCandidate);
     // What the row showed is on the book's page at once; the book's own lookup still runs.
     if (r.plot) {
       db.update(work).set({ description: r.plot, descriptionSource: r.plotSource })
@@ -494,7 +509,7 @@ export function addReleaseToLibrary(
     }
     // f.targetId is only a series id when the follow targets a series; a creator follow's
     // targetId is a creator id, and linking that into seriesWork would be wrong.
-    if (opts.linkSeries && f.targetType === "series") {
+    if (opts.linkSeries && f.targetType === "series" && !watched) {
       addWorkToSeries(db, f.targetId, workId, seriesPosition ?? null);
       if (created) sortNewBook(db, workId);
     }
@@ -664,7 +679,7 @@ export type InboxCandidate = {
   id: number; title: string; publicationDate: string | null; provider: string;
   language: string | null; state: "new" | "seen";
   followId: number; targetType: "series" | "creator"; targetId: number; targetName: string;
-  author: string | null;
+  author: string | null; mediaType: MediaType;
 } & PlotFields;
 
 /**
@@ -682,7 +697,7 @@ export function listInboxCandidates(db: Db): InboxCandidate[] {
     `SELECT r.id, r.title, r.publication_date publicationDate, r.provider, r.state, r.language,
             f.id followId, f.target_type targetType, f.target_id targetId,
             COALESCE(s.name, c.name, '(unknown)') targetName,
-            json_extract(r.raw_data, '$.authors[0]') author,
+            json_extract(r.raw_data, '$.authors[0]') author, COALESCE(json_extract(r.raw_data, '$.mediaType'), 'book') mediaType,
             r.plot, r.plot_tags plotTags, r.plot_checked_at plotCheckedAt
      FROM release r
      JOIN follow f ON f.id = r.follow_id

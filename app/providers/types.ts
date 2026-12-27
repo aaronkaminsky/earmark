@@ -92,7 +92,8 @@ export interface ScreenHit { kind: "movie" | "tv"; id: number; title: string; ye
 
 /** What is known about a film or a season: the plot as the source has it, not cleaned. */
 export interface ScreenFacts { releaseDate: string | null; posterUrl: string | null; overview: string | null }
-export interface ScreenMovie extends ScreenFacts { id: number; title: string }
+/** `collectionId` is the run of films it belongs to, known only when the film was asked for by number. */
+export interface ScreenMovie extends ScreenFacts { id: number; title: string; collectionId?: number | null }
 export interface ScreenSeason extends ScreenFacts { id: number; number: number; episodes: number | null }
 /** Numbered seasons only, in order: specials are left out. */
 export interface ScreenShow { id: number; title: string; year: number | null; posterUrl: string | null; overview: string | null; seasons: ScreenSeason[] }
@@ -104,4 +105,6 @@ export interface ScreenSource {
   search(query: string, only?: { kind?: ScreenHit["kind"]; year?: number | null }): Promise<ScreenHit[]>;
   movie(id: number): Promise<ScreenMovie | null>;
   show(id: number): Promise<ScreenShow | null>;
+  /** The films of a collection, announced ones too. */
+  collection?(id: number): Promise<ScreenMovie[] | null>;
 }

@@ -3,10 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoutesStub } from "react-router";
 import { expect, test } from "vitest";
 import { ReleasesInbox } from "../app/components/ReleasesInbox";
+import type { MediaType } from "../app/lib/media";
 import type { InboxGroup } from "../app/lib/releases.server";
 
 const row = (id: number, g: Pick<InboxGroup, "followId" | "targetType" | "targetId" | "targetName">) => ({
-  id, title: `Release ${id}`, publicationDate: null, provider: "hardcover", language: null, state: "new" as const, author: "Writer", plot: null as string | null, plotTags: [] as string[], plotChecked: true, ...g,
+  id, title: `Release ${id}`, publicationDate: null, provider: "hardcover", mediaType: "book" as MediaType, language: null, state: "new" as const, author: "Writer", plot: null as string | null, plotTags: [] as string[], plotChecked: true, ...g,
 });
 function render(groups: InboxGroup[]) {
   const Stub = createRoutesStub([{ path: "/releases", Component: () => createElement(ReleasesInbox, { groups, looking: false }) }]);
@@ -42,4 +43,16 @@ test("a release shows its plot outside the row's label, so reading on doesn't ti
   const html = rowHtml(render([{ ...g, rows: [{ ...row(8, g), plot: "A ship leaves a dying world. ".repeat(10), plotTags: ["Space"] }] }]), 8);
   expect(html).toContain('aria-label="More about Release 8"');
   expect(html.match(/<label[\s\S]*?<\/label>/)![0]).not.toContain("A ship leaves");
+});
+
+test("a season is added to its own show in watching words; a film keeps the choice of series", () => {
+  const g = { followId: 1, targetType: "series" as const, targetId: 10, targetName: "Harbor Lights" };
+  const html = render([{ ...g, rows: [{ ...row(5, g), mediaType: "tv", provider: "tmdb_season" }, { ...row(6, g), mediaType: "movie", provider: "tmdb_movie" }, row(7, g)] }]);
+  const [season, film, book] = [5, 6, 7].map((id) => rowHtml(html, id));
+  expect(season).toMatch(/value="add"[^>]*>Add</);
+  for (const word of ["Library only", "Other series", "Add to series", "want to read", "tmdb_season"]) expect(season).not.toContain(word);
+  expect(season).toContain(">want to watch</option>");
+  expect(season).toContain("TMDB");
+  for (const word of ["Library only", "Other series", "Add to series", ">watched</option>"]) expect(film).toContain(word);
+  expect(book).toContain(">want to read</option>");
 });

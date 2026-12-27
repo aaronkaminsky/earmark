@@ -24,10 +24,10 @@ const idAt = (db: Db, entityType: "work" | "series", provider: string, value: nu
   db.select({ id: externalId.entityId }).from(externalId)
     .where(and(eq(externalId.entityType, entityType), eq(externalId.provider, provider), eq(externalId.value, String(value)))).get()?.id ?? null;
 
-const link = (db: Db, entityType: "work" | "series", entityId: number, provider: string, value: number) =>
+export const link = (db: Db, entityType: "work" | "series", entityId: number, provider: string, value: number) =>
   db.insert(externalId).values({ entityType, entityId, provider, value: String(value) }).onConflictDoNothing().run();
 
-const today = (now: Date) => now.toISOString().slice(0, 10);
+export const today = (now: Date) => now.toISOString().slice(0, 10);
 
 /**
  * Saves what TMDB says, leaving alone what the user typed. A date only fills a gap, or moves that of something not out yet:
@@ -60,7 +60,7 @@ function setIfNone(db: Db, workId: number, status: LibraryStatus, lastEpisode: n
 }
 
 /** The film already here: the one linked to it, else one of its name that no other film claims and whose year doesn't differ. */
-function movieHere(db: Db, m: ScreenMovie): number | null {
+export function movieHere(db: Db, m: ScreenMovie): number | null {
   const linked = idAt(db, "work", TMDB_MOVIE, m.id);
   if (linked) return linked;
   const year = m.releaseDate ? Number(m.releaseDate.slice(0, 4)) : null;
@@ -105,7 +105,7 @@ function seriesForShow(db: Db, show: ScreenShow): number {
 }
 
 /** The season already here: the linked one, else one at its number that no TMDB season claims. */
-function seasonHere(db: Db, seriesId: number, s: ScreenSeason): number | null {
+export function seasonHere(db: Db, seriesId: number, s: Pick<ScreenSeason, "id" | "number">): number | null {
   const linked = idAt(db, "work", TMDB_SEASON, s.id);
   if (linked) return linked;
   return (db.$client.prepare(
@@ -320,6 +320,7 @@ function clearUnconfirmed(db: Db, now: Date): void {
     db.$client.prepare(`UPDATE work SET poster_url = NULL WHERE poster_url IS NOT NULL AND ${stale}`).run(limit);
     db.$client.prepare(`UPDATE work SET episode_count = NULL WHERE episode_count_own = 0 AND episode_count IS NOT NULL AND ${stale}`).run(limit);
     db.$client.prepare(`UPDATE work SET description = NULL, description_source = NULL WHERE description_source = 'tmdb' AND ${stale}`).run(limit);
+    db.$client.prepare("UPDATE release SET plot = NULL, plot_source = NULL WHERE plot_source = 'tmdb' AND plot_checked_at < ?").run(limit);
     db.$client.prepare("DELETE FROM provider_cache WHERE provider = 'tmdb' AND expires_at < ?").run(now.toISOString());
   });
 }

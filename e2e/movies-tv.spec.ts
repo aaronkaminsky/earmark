@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("a film and a show: add, move the bookmark, finish a season, and the next one is up", async ({ page }) => {
+async function login(page: Page) {
   await page.goto("/");
   await page.fill('input[name="password"]', "e2e-password");
   await page.click("button[type=submit]");
   await page.waitForURL("/");
+}
+
+test("a film and a show: add, move the bookmark, finish a season, and the next one is up", async ({ page }) => {
+  await login(page);
 
   await page.goto("/add");
   await page.getByRole("link", { name: "Movies & TV" }).click();
@@ -49,4 +53,23 @@ test("a film and a show: add, move the bookmark, finish a season, and the next o
 
   await page.goto("/credits");
   await expect(page.getByRole("img", { name: "TMDB" })).toBeVisible();
+});
+
+test("an announced season of a followed show turns up in Releases and is added to its show", async ({ page }) => {
+  await login(page);
+  await page.goto("/releases");
+  await page.getByRole("button", { name: /^Check/ }).first().click();
+  const group = page.locator("details", { has: page.getByRole("heading", { name: /^Harbor Lights/ }) });
+  await expect(group).toBeVisible({ timeout: 20_000 });
+  await group.locator("summary").click();
+  const row = group.locator("li", { hasText: "Harbor Lights: Season 5" });
+  await expect(row.getByRole("button", { name: "Other series…" })).toHaveCount(0);
+  await row.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(group).toHaveCount(0);
+
+  await page.goto("/library?q=season+5");
+  const added = page.locator("tbody tr", { hasText: "Harbor Lights: Season 5" });
+  await expect(added).toContainText(/want to watch/i);
+  await added.getByRole("link", { name: "Harbor Lights: Season 5" }).click();
+  await expect(page.getByText(/Not out yet/).first()).toBeVisible();
 });

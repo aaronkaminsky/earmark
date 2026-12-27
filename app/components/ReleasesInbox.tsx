@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Form, Link, useSubmit } from "react-router";
 import { isNonEnglish } from "../lib/language";
 import type { InboxGroup } from "../lib/releases.server";
+import { isWatching } from "../lib/media";
+import { statusWord } from "../lib/status-label";
 import { useRefreshWhile } from "../lib/use-refresh-while";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -114,7 +116,7 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
                     <strong className="font-medium">{r.title}</strong>
                     {r.publicationDate ? ` (${r.publicationDate})` : ""}
                     {r.author ? ` · ${r.author}` : ""}
-                    {" · "}{r.provider}
+                    {" · "}{isWatching(r.mediaType) ? "TMDB" : r.provider}
                     {isNonEnglish(r.language) ? <> <Badge tone="neutral">{r.language}</Badge></> : null}
                     {" "}
                     <LookUpLink title={r.title} author={r.author} />
@@ -139,11 +141,12 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
               >
                 <input type="hidden" name="releaseId" value={r.id} />
                 <Select name="status" defaultValue="want_to_read" aria-label={`Status for ${r.title}`}>
-                  <option value="want_to_read">want to read</option>
-                  <option value="in_progress">in progress</option>
-                  <option value="read">read</option>
+                  {["want_to_read", "in_progress", "read"].map((s) => <option key={s} value={s}>{statusWord(s, r.mediaType)}</option>)}
                 </Select>
-                {group.targetType === "creator" ? (
+                {r.mediaType === "tv" ? (
+                  // A season belongs to its show, so there is no series to choose.
+                  <Button type="submit" name="intent" value="add" size="sm">Add</Button>
+                ) : group.targetType === "creator" ? (
                   // A creator follow has no series to add to, so its add is the library-only one.
                   <Button type="submit" name="intent" value="add_library" size="sm">Add</Button>
                 ) : (
@@ -152,7 +155,7 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
                     <Button type="submit" name="intent" value="add_library" variant="secondary" size="sm">Library only</Button>
                   </>
                 )}
-                <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>
+                {r.mediaType === "tv" ? null : <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>}
               </Form>
             </li>
           ))}

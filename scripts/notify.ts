@@ -21,10 +21,10 @@ if (process.argv.includes("--test")) {
   // Loaded only here, so --test never opens the library.
   const { getDb } = await import("../app/db/client.server");
   const { runNotify } = await import("../app/lib/notify.server");
-  const { getProviders, getSeriesSource } = await import("../app/providers/index.server");
+  const { getProviders, getScreenSource, getSeriesSource } = await import("../app/providers/index.server");
   const db = getDb();
   const { ok, line } = await runNotify({
-    db, providers: getProviders(db), seriesSource: getSeriesSource(db), config: ntfyConfig(), now: new Date(),
+    db, providers: getProviders(db), seriesSource: getSeriesSource(db), screenSource: getScreenSource(db), config: ntfyConfig(), now: new Date(),
   });
   if (ok) console.log(line);
   else {

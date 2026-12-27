@@ -240,7 +240,7 @@ export const release = sqliteTable("release", {
   rawData: text("raw_data"),
   /** The plot as plain text, where it came from, up to six tags as JSON, and when the sources last answered. See release-plots.server.ts. */
   plot: text("plot"),
-  plotSource: text("plot_source", { enum: ["hardcover", "openlibrary", "googlebooks"] }),
+  plotSource: text("plot_source", { enum: ["hardcover", "openlibrary", "googlebooks", "tmdb"] }),
   plotTags: text("plot_tags").notNull().default("[]"),
   plotCheckedAt: text("plot_checked_at"),
   ...timestamps,

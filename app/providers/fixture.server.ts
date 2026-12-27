@@ -369,7 +369,8 @@ export function fixtureSeriesSource(): SeriesSource {
 // Reserved for e2e/movies-tv.spec.ts. The plots are long enough to be kept.
 const lights: ScreenShow = {
   id: 501, title: "Harbor Lights", year: 2019, posterUrl: null, overview: "A lighthouse keeper and her brother look into the wrecks along their coast.",
-  seasons: [2019, 2020, 2021, 2022].map((y, i) => ({
+  // The fifth is still to come.
+  seasons: [2019, 2020, 2021, 2022, new Date().getFullYear() + 1].map((y, i) => ({
     id: 5010 + i + 1, number: i + 1, episodes: 10 - i, releaseDate: `${y}-03-01`, posterUrl: null,
     overview: `In year ${i + 1} the keeper finds out who has been moving the lights along the coast.`,
   })),

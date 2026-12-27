@@ -62,8 +62,12 @@ export function tmdbSource(db: Db, token: string): ScreenSource {
       return [...hits.values()].sort((x, y) => Number(isExact(y)) - Number(isExact(x)));
     },
     async movie(id) {
-      const r = await one<Raw>(`/movie/${id}`);
-      return r?.title ? { id: r.id, title: r.title, ...facts(r, r.release_date) } : null;
+      const r = await one<Raw & { belongs_to_collection?: { id: number } | null }>(`/movie/${id}`);
+      return r?.title ? { id: r.id, title: r.title, ...facts(r, r.release_date), collectionId: r.belongs_to_collection?.id ?? null } : null;
+    },
+    async collection(id) {
+      const r = await one<{ parts?: Raw[] }>(`/collection/${id}`);
+      return r && (r.parts ?? []).flatMap((p) => (p.title ? [{ id: p.id, title: p.title, ...facts(p, p.release_date) }] : []));
     },
     async show(id) {
       const r = await one<Raw & { seasons?: RawSeason[] }>(`/tv/${id}`);

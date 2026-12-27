@@ -87,3 +87,31 @@ test("select all, untick one, dismiss the rest", async ({ page }) => {
 
   await expect(boxes).toHaveCount(1);
 });
+
+// The find the test above left waiting.
+test("a find that is a book already owned is matched to it, and undo brings it back", async ({ page }) => {
+  await page.goto("/");
+  await page.fill('input[name="password"]', "e2e-password");
+  await page.click("button[type=submit]");
+  await page.waitForURL("/");
+
+  await page.goto("/releases");
+  await page.getByRole("button", { name: "Expand all" }).click();
+  const group = page.locator("section").filter({ has: page.getByRole("link", { name: "Open Triage Chronicles", exact: true }) });
+  await group.getByRole("button", { name: "Already have it…" }).click();
+  const panel = group.getByRole("group", { name: /^Which of your books is / });
+  await expect(panel.getByText("Triage Awakening", { exact: true })).toBeVisible();
+
+  await panel.getByLabel("Search your books").fill("zzzz");
+  await panel.getByRole("button", { name: "Search" }).click();
+  await expect(panel).toContainText("None of your books match.");
+  await panel.getByLabel("Search your books").fill("triage awakening");
+  await panel.getByLabel("Search your books").press("Enter");
+  await panel.getByRole("button", { name: "It's Triage Awakening" }).click();
+  await expect(page.getByRole("link", { name: "Open Triage Chronicles", exact: true })).toHaveCount(0);
+
+  await page.goto("/undo");
+  await page.getByRole("button", { name: /^Undo: Marked "Triage .+" as your copy of "Triage Awakening"/ }).click();
+  await page.waitForURL("/releases");
+  await expect(page.getByRole("link", { name: "Open Triage Chronicles", exact: true })).toBeVisible();
+});

@@ -7,7 +7,7 @@ import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
 import { UnavailableProviders } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, ScreenSource, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
-import { findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
+import { findByExternalId, findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { getCreatorFollow, getSeriesFollow, setCreatorFollowStatus, setSeriesFollowStatus } from "./follows.server";
 import { containedBookIds } from "./collection-contents.server";
 import { hardcoverBookIdsInLibrary, linkSeriesWorks, resolveSeries, UNMATCHED_RETRY_MS } from "./hardcover-link.server";
@@ -239,7 +239,10 @@ async function checkFollow(
   if (attempts > 0 && failures === attempts) throw new AllProvidersFailedError(unavailable.list);
   let found = 0;
   const seen = new Set<string>();
-  const seenTitles = new Set<string>();
+  // A book merged into another leaves its id there, under a title of its own. Its titles start as seen, so a second
+  // source's copy of the same one is skipped as well.
+  const seenTitles = new Set(candidates.filter((c) => findByExternalId(db, c.provider, c.externalId) !== null)
+    .map((c) => normalizeSeriesName(stripParentheticals(c.title))));
   for (const c of candidates) {
     const ref = `${c.provider}|${c.externalId}`;
     if (seen.has(ref)) continue;

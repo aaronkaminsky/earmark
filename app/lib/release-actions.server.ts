@@ -1,5 +1,6 @@
 import { redirect } from "react-router";
 import { throwAsResponse } from "./action-error";
+import { settleAsOwned } from "./already-have.server";
 import type { Db } from "../db/client.server";
 import { getProviders, getScreenSource, getSeriesSource } from "../providers/index.server";
 import type { LibraryStatus } from "./import.server";
@@ -23,6 +24,18 @@ export function handleReleaseAction(db: Db, form: FormData, redirectTarget: stri
     const ids = form.getAll("releaseId").map((v) => Number(v));
     if (ids.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad release", { status: 400 });
     if (ids.length) dismissReleases(db, ids);
+    return redirect(redirectTarget);
+  }
+
+  if (intent === "already_have") {
+    const [releaseId, workId] = ["releaseId", "workId"].map((k) => Number(form.get(k)));
+    if (!Number.isInteger(releaseId) || releaseId <= 0) throw new Response("bad release", { status: 400 });
+    if (!Number.isInteger(workId) || workId <= 0) throw new Response("bad work", { status: 400 });
+    try {
+      settleAsOwned(db, releaseId, workId);
+    } catch (e) {
+      throwAsResponse(e);
+    }
     return redirect(redirectTarget);
   }
 

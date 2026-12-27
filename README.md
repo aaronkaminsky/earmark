@@ -17,7 +17,7 @@ the bookstore again.
   missing. With a [Hardcover](https://hardcover.app) token, series are matched against
   Hardcover's lists, and spinoffs, novellas and other editions are grouped and tucked away.
 - **New releases from what you follow.** Follow a series or an author, and new books land in a
-  releases inbox to add or dismiss.
+  releases inbox to add, dismiss, or match to a book you already have.
 - **Several ways to add books.** Search OpenLibrary and Google Books, photograph a shelf and let
   Claude read the spines, or import a library borrowing history.
 - **Your data stays yours.** A single SQLite file, nightly verified backups, and export to JSON

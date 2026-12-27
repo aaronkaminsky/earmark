@@ -1,11 +1,13 @@
 import { Bell } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Form, Link, useSubmit } from "react-router";
 import { isNonEnglish } from "../lib/language";
-import type { InboxGroup } from "../lib/releases.server";
+import type { InboxCandidate, InboxGroup } from "../lib/releases.server";
+import { addedLabel, alreadyHaveLabel, dismissedLabel } from "../lib/settled";
 import { isWatching } from "../lib/media";
 import { statusWord } from "../lib/status-label";
 import { useRefreshWhile } from "../lib/use-refresh-while";
+import { useSettled } from "../lib/use-settled";
 import { AlreadyHave } from "./AlreadyHave";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -13,6 +15,7 @@ import { EmptyState } from "./EmptyState";
 import { LookUpLink } from "./LookUpLink";
 import { RowPlot } from "./RowPlot";
 import { Select } from "./Select";
+import { SettledLine } from "./SettledLine";
 
 const OPEN_KEY = "releases:open-groups";
 
@@ -39,10 +42,17 @@ function writeOpen(ids: number[]) {
   }
 }
 
-function GroupBlock({ group, looking, open, onOpenChange }: {
-  group: InboxGroup; looking: boolean; open: boolean; onOpenChange: (open: boolean) => void;
+function GroupBlock({ group, looking, books, open, onOpenChange, onSettle }: {
+  group: InboxGroup; looking: boolean; books: Record<number, number>; open: boolean; onOpenChange: (open: boolean) => void;
+  /** A row is being dealt with; if it was the last, the group has to stay for its line. */
+  onSettle: () => void;
 }) {
   const submit = useSubmit();
+  const { items, settle: settleRows } = useSettled(group.rows, (r) => String(r.id));
+  const settle = (rows: InboxCandidate[], text: string) => {
+    settleRows(rows, text);
+    onSettle();
+  };
   const ids = group.rows.map((r) => r.id);
   const [selectedRaw, setSelected] = useState<ReadonlySet<number>>(new Set());
   const selected = new Set([...selectedRaw].filter((id) => ids.includes(id)));
@@ -82,7 +92,13 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
           </h2>
         </summary>
 
-        <Form method="post" id={bulkId} preventScrollReset className="mb-2 flex flex-wrap items-center gap-3">
+        {group.rows.length ? <Form
+          method="post" id={bulkId} preventScrollReset className="mb-2 flex flex-wrap items-center gap-3"
+          onSubmit={() => {
+            const rows = group.rows.filter((r) => selected.has(r.id));
+            settle(rows, dismissedLabel(rows.map((r) => r.title)));
+          }}
+        >
           <input type="hidden" name="intent" value="dismiss_selected" />
           <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             <input
@@ -98,11 +114,13 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
           <Button type="submit" variant="secondary" size="sm" disabled={checked === 0}>
             {checked ? `Dismiss ${checked} selected` : "Dismiss selected"}
           </Button>
-        </Form>
+        </Form> : null}
 
         <ul className="space-y-2 text-sm">
-          {group.rows.map((r) => (
-            <li
+          {items.map((i) => {
+            if (!("row" in i)) return <SettledLine key={i.key} settled={i.settled} className="px-3" to={books[Number(i.key)] ? `/works/${books[Number(i.key)]}` : undefined} />;
+            const r = i.row;
+            return <li
               key={r.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-raised dark:bg-gray-900 dark:shadow-raised-dark"
             >
@@ -137,6 +155,7 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
                   const submitter = (e.nativeEvent as SubmitEvent).submitter;
                   if (!(submitter instanceof HTMLButtonElement)) return;
                   e.preventDefault();
+                  if (submitter.value !== "add_elsewhere") settle([r], addedLabel(r.title));
                   // "Other series…" redirects to the book's page, which should open at the top, so
                   // only the in-page adds keep the scroll position.
                   submit(submitter, { method: "post", preventScrollReset: submitter.value !== "add_elsewhere" });
@@ -169,17 +188,23 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
                   </Button>
                 )}
               </Form>
-              {matching === r.id ? <AlreadyHave id={`have-${r.id}`} releaseId={r.id} title={r.title} /> : null}
-            </li>
-          ))}
+              {matching === r.id ? <AlreadyHave id={`have-${r.id}`} releaseId={r.id} title={r.title} onChoose={(owned) => settle([r], alreadyHaveLabel(r.title, owned))} /> : null}
+            </li>;
+          })}
         </ul>
       </details>
     </section>
   );
 }
 
-/** `looking` means plots are being looked up, so the page checks back while a row still waits for one. */
-export function ReleasesInbox({ groups, looking }: { groups: InboxGroup[]; looking: boolean }) {
+/**
+ * `looking` means plots are being looked up, so the page checks back while a row still waits for one. `books` holds the
+ * library book each find just dealt with became. `empty` stands in for the usual message when there is nothing.
+ */
+export function ReleasesInbox({ groups, looking, books, empty }: {
+  groups: InboxGroup[]; looking: boolean; books: Record<number, number>; empty?: ReactNode;
+}) {
+  const kept = useSettled(groups, (g) => String(g.followId));
   useRefreshWhile(looking && groups.some((g) => g.rows.some((r) => !r.plotChecked)));
   const groupIds = groups.map((g) => g.followId);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => (hydrated ? readOpen() : new Set()));
@@ -224,15 +249,19 @@ export function ReleasesInbox({ groups, looking }: { groups: InboxGroup[]; looki
           </Button>
         </div>
       ) : null}
-      {groups.map((g) => (
-        <GroupBlock
-          key={g.followId} group={g} looking={looking}
-          open={open.has(g.followId)} onOpenChange={(isOpen) => setGroupOpen(g.followId, isOpen)}
-        />
-      ))}
-      {groups.length === 0 ? (
+      {kept.items.map((i) => {
+        const g = "row" in i ? i.row : { ...i.settled.rows[0], rows: [] };
+        return (
+          <GroupBlock
+            key={g.followId} group={g} looking={looking} books={books}
+            open={open.has(g.followId)} onOpenChange={(isOpen) => setGroupOpen(g.followId, isOpen)}
+            onSettle={() => kept.settle([g], "")}
+          />
+        );
+      })}
+      {kept.items.length ? null : empty ?? (
         <EmptyState icon={Bell} message="Nothing to triage. Follow a series or an author, then check." className="mt-4" />
-      ) : null}
+      )}
     </div>
   );
 }

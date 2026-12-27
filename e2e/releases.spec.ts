@@ -37,7 +37,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
   const row = page.locator("li", { hasText: "God Emperor of Dune" });
   await expect(row).toBeVisible();
   await row.locator("button", { hasText: "Add to series" }).click();
-  await expect(page.locator("li", { hasText: "God Emperor of Dune" })).toHaveCount(0);
+  await expect(page.locator("li:not([data-settled])", { hasText: "God Emperor of Dune" })).toHaveCount(0);
 
   await page.goto("/?q=god emperor");
   await expect(page.locator("table")).toContainText("God Emperor of Dune");
@@ -107,11 +107,23 @@ test("a find that is a book already owned is matched to it, and undo brings it b
   await expect(panel).toContainText("None of your books match.");
   await panel.getByLabel("Search your books").fill("triage awakening");
   await panel.getByLabel("Search your books").press("Enter");
+  const find = await group.locator("li strong").first().innerText();
   await panel.getByRole("button", { name: "It's Triage Awakening" }).click();
-  await expect(page.getByRole("link", { name: "Open Triage Chronicles", exact: true })).toHaveCount(0);
+  // The group's last find: the group stays for as long as its line does, and the message at the foot stays out of it.
+  const line = group.locator("li[data-settled]");
+  await expect(line).toContainText(`Marked "${find}" as your copy of "Triage Awakening"`);
+  await expect(line.getByRole("link", { name: "Open" })).toBeVisible();
+  await expect(page.locator("div.fixed[aria-live=polite]")).toBeEmpty();
+  await line.getByRole("button", { name: /^Undo: / }).click();
+  await expect(line).toHaveCount(0);
+  await expect(group.getByRole("checkbox", { name: `Select ${find}` })).toBeVisible();
 
+  // Dismissed instead, and undone from the Undo page after leaving.
+  await group.getByRole("checkbox", { name: `Select ${find}` }).check();
+  await group.getByRole("button", { name: "Dismiss 1 selected" }).click();
+  await expect(line).toContainText(`Dismissed "${find}"`);
   await page.goto("/undo");
-  await page.getByRole("button", { name: /^Undo: Marked "Triage .+" as your copy of "Triage Awakening"/ }).click();
+  await page.getByRole("button", { name: `Undo: Dismissed "${find}"` }).click();
   await page.waitForURL("/releases");
   await expect(page.getByRole("link", { name: "Open Triage Chronicles", exact: true })).toBeVisible();
 });

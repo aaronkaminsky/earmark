@@ -180,3 +180,19 @@ test("the Undo page and its action need a login", async () => {
   await expect((loader as any)({ request: new Request("http://x/undo") })).rejects.toMatchObject({ status: 302 });
   await expect((action as any)({ request: new Request("http://x/undo", { method: "POST", body: new FormData() }) })).rejects.toMatchObject({ status: 302 });
 });
+
+test("archiving or resuming a series can be undone; a first follow has nothing recorded", async () => {
+  const { db, schema, undo, undoable } = await lib();
+  const { action } = await import("../app/routes/_app.series");
+  const s = db.insert(schema.series).values({ name: "Undo Roads" }).returning().get();
+  const set = async (status: string) => (action as any)({ request: await request("/series", { intent: "set_follow", seriesId: String(s.id), status }), params: {} });
+  const status = () => db.select().from(schema.follow).where(eq(schema.follow.targetId, s.id)).get()?.status;
+  // A check may write on a new follow at any moment, and Undo would then leave it behind.
+  await set("active");
+  expect(await waiting()).toEqual([]);
+  await set("archived");
+  expect(await waiting()).toEqual(['Archived "Undo Roads"']);
+  db.update(schema.follow).set({ lastCheckedAt: new Date().toISOString() }).where(eq(schema.follow.targetId, s.id)).run();
+  undo(db, undoable(db)[0].id);
+  expect(status()).toBe("active");
+});

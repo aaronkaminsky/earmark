@@ -640,6 +640,15 @@ export function dismissReleases(db: Db, releaseIds: number[]): void {
   });
 }
 
+/** The books that finds added or matched in the last hour became, by find, so the line left in the inbox can lead there. */
+export function recentlySettled(db: Db, now = Date.now()): Record<number, number> {
+  return Object.fromEntries((db.$client.prepare(
+    `SELECT r.id, x.entity_id workId FROM release r
+     JOIN external_id x ON x.entity_type = 'work' AND x.provider = r.provider AND x.value = r.provider_ref
+     WHERE r.state IN ('added', 'dismissed') AND r.updated_at > ?`,
+  ).all(new Date(now - 60 * 60_000).toISOString()) as { id: number; workId: number }[]).map((r) => [r.id, r.workId]));
+}
+
 /** Counts every follow's, or only those `isOn` accepts. */
 export function newReleaseCount(db: Db, isOn?: (targetType: "series" | "creator", targetId: number) => boolean): number {
   if (isOn) {

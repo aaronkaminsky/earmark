@@ -487,3 +487,82 @@ test("the loader returns waiting scans and the page lists them under their secti
   expect(section).toContain("Unreviewed Title");
   expect(html).not.toContain("Already Added");
 });
+
+test("everything that clears a row can be undone, under the words its line uses", async () => {
+  const labels = await import("../app/lib/settled");
+  const { undo, undoable } = await import("../app/lib/undo.server");
+  const { undoAction } = await import("../app/db/schema");
+  const { loader } = await import("../app/routes/_app.tidy");
+  const db = getDb();
+  const lists = async () => {
+    const { duplicates, releases, suggestions, gaps } = await (loader as any)({ request: await authedRequest("http://x/tidy") });
+    // Not the plots: opening the page starts looking those up.
+    return JSON.stringify({ duplicates, finds: releases.groups.flatMap((g: any) => g.rows.map((r: any) => r.title)), suggestions, gaps });
+  };
+  const inSeries = (name: string, ...positions: (number | null)[]) => {
+    const s = db.insert(series).values({ name }).returning().get();
+    const works = positions.map((position, i) => {
+      const w = addWork(`${name} ${String.fromCharCode(65 + i)}`);
+      db.insert(seriesWork).values({ seriesId: s.id, workId: w, position }).run();
+      return w;
+    });
+    return { id: s.id, works };
+  };
+  const [noYear, noCreator, out] = [addWork("Undo Yearless", { year: null }), addWork("Undo Nobody", { creatorName: null }), addWork("Undo Out")];
+  db.update(work).set({ publishedNoticeAt: "2026-01-01T00:00:00.000Z" }).where(eq(work.id, out)).run();
+  const [twinA, twinB] = [addWork("Undo Twin", { creatorName: "Twin" }), addWork("Undo Twin: Harbor 1", { creatorName: "Twin" })];
+  const loose = inSeries("Undo Loose", null);
+  const clash = inSeries("Undo Clash", 1, 1);
+  const gap = inSeries("Undo Gap", 1, 3);
+  setSeriesFollowStatus(db, gap.id, "active");
+  const suggested = seedSuggestableSeries("Undo Suggested");
+  const [one, two, three] = ["Undo Fog", "Undo Salt", "Undo Ferry"].map((t) => seedInboxRelease(t).releaseId);
+
+  const actions: [Record<string, string>, string][] = [
+    [{ intent: "ignore_gap", kind: "no_year", workId: String(noYear) }, labels.ignoredLabel.no_year("Undo Yearless")],
+    [{ intent: "ignore_gap", kind: "no_creators", workId: String(noCreator) }, labels.ignoredLabel.no_creators("Undo Nobody")],
+    [{ intent: "ignore_gap", kind: "series_position", workId: String(loose.works[0]), seriesId: String(loose.id) }, labels.ignoredLabel.series_position("Undo Loose A", "Undo Loose")],
+    [{ intent: "set_series_kind", workId: String(loose.works[0]), seriesId: String(loose.id), kind: "stories" }, labels.kindLabel("Undo Loose A", "Undo Loose", "stories")],
+    [{ intent: "ignore_same_number", seriesId: String(clash.id), position: "1" }, labels.ignoredLabel.same_number("Undo Clash", 1)],
+    [{ intent: "ignore_missing_number", seriesId: String(gap.id) }, labels.ignoredLabel.missing_number("Undo Gap")],
+    [{ intent: "published_seen", workId: String(out) }, labels.seenLabel("Undo Out")],
+    [{ intent: "not_duplicate", workId: String(twinA), otherIds: String(twinB) }, labels.notDuplicateLabel("Undo Twin")],
+    [{ intent: "merge_duplicate_work", targetId: String(twinA), sourceIds: String(twinB) }, labels.mergedLabel(["Undo Twin: Harbor 1"], "Undo Twin")],
+    [{ intent: "dismiss", seriesId: String(suggested) }, labels.suggestionLabel("Undo Suggested")],
+    [{ intent: "dismiss_selected", releaseId: String(one) }, labels.dismissedLabel(["Undo Fog"])],
+    [{ intent: "already_have", releaseId: String(three), workId: String(noYear) }, labels.alreadyHaveLabel("Undo Ferry", "Undo Yearless")],
+  ];
+  for (const [form, label] of actions) {
+    db.delete(undoAction).run();
+    const before = await lists();
+    expect((await post(form)).headers.get("location"), label).toBe("/tidy");
+    expect(await lists(), label).not.toBe(before);
+    expect(undoable(db).map((u) => u.label)).toEqual([label]);
+    undo(db, undoable(db)[0].id);
+    expect(await lists(), label).toBe(before);
+  }
+
+  // Several at once are one action.
+  const { action } = await import("../app/routes/_app.tidy");
+  const fd = new FormData();
+  fd.set("intent", "dismiss_selected");
+  for (const id of [one, two]) fd.append("releaseId", String(id));
+  await (action as any)({ request: await authedRequest("http://x/tidy", { method: "POST", body: fd }) });
+  expect(undoable(db).map((u) => u.label)).toEqual([labels.dismissedLabel(["Undo Fog", "Undo Salt"])]);
+});
+
+test("a find just added or matched comes with the page of its book", async () => {
+  const { recentlySettled } = await import("../app/lib/releases.server");
+  const db = getDb();
+  const [a, b, c] = ["Paged Add", "Paged Have", "Paged Dismiss"].map((t) => seedInboxRelease(t).releaseId);
+  const owned = addWork("Paged Owned");
+  await post({ intent: "add", releaseId: String(a), status: "want_to_read" });
+  await post({ intent: "already_have", releaseId: String(b), workId: String(owned) });
+  await post({ intent: "dismiss_selected", releaseId: String(c) });
+  const books = recentlySettled(db);
+  expect(books[a]).toBe(db.select().from(work).where(eq(work.title, "Paged Add")).get()!.id);
+  expect(books[b]).toBe(owned);
+  expect(books[c]).toBeUndefined();
+  db.update(release).set({ updatedAt: "2026-01-01T00:00:00.000Z" }).where(eq(release.id, a)).run();
+  expect(recentlySettled(db)[a]).toBeUndefined();
+});

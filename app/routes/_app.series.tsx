@@ -7,6 +7,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Input } from "../components/Input";
 import { PageHeader } from "../components/PageHeader";
 import { RowMenu } from "../components/RowMenu";
+import { SettledLine } from "../components/SettledLine";
 import { Select } from "../components/Select";
 import { ElsewhereNote } from "../components/SideSwitch";
 import { SortLink } from "../components/SortLink";
@@ -18,10 +19,13 @@ import { requireAuth } from "../lib/auth.server";
 import { viewOf } from "../lib/side.server";
 import { cn } from "../lib/cn";
 import { nextUpWidget } from "../lib/dashboard.server";
-import { FOLLOW_STATUSES, setSeriesFollowStatus } from "../lib/follows.server";
+import { followOrUndo } from "../lib/cleanup-actions.server";
+import { FOLLOW_STATUSES } from "../lib/follows.server";
 import { isSeriesType, isWatching, mediaTypeLabel, SERIES_TYPES } from "../lib/media";
 import { newReleasesBySeries } from "../lib/releases.server";
 import { listAllSeries } from "../lib/series.server";
+import { followLabel } from "../lib/settled";
+import { useSettled } from "../lib/use-settled";
 import { getSeriesSource } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
 
@@ -45,8 +49,9 @@ export async function action({ request }: Route.ActionArgs) {
   if (!(FOLLOW_STATUSES as readonly string[]).includes(status)) throw new Response("Bad status", { status: 400 });
   const db = getDb();
   const seriesId = Number(idRaw);
-  if (db.select({ id: series.id }).from(series).where(eq(series.id, seriesId)).all().length === 0) throw new Response("Series not found", { status: 404 });
-  setSeriesFollowStatus(db, seriesId, status as (typeof FOLLOW_STATUSES)[number]);
+  const s = db.select({ id: series.id, name: series.name }).from(series).where(eq(series.id, seriesId)).get();
+  if (!s) throw new Response("Series not found", { status: 404 });
+  followOrUndo(db, s, status as (typeof FOLLOW_STATUSES)[number]);
   const returnTo = form.get("returnTo");
   return redirect("/series" + (typeof returnTo === "string" && returnTo.startsWith("?") ? returnTo : ""));
 }
@@ -85,6 +90,7 @@ export default function SeriesList() {
   const { rows, elsewhere } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const { search } = useLocation();
+  const { items, settle } = useSettled(rows, (r) => String(r.id), search);
   return (
     <div>
       <PageHeader title="Series" />
@@ -128,7 +134,9 @@ export default function SeriesList() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-            {rows.map((r) => {
+            {items.map((i) => {
+              if (!("row" in i)) return <SettledLine key={i.key} settled={i.settled} columns={5} to={`/series/${i.key}`} />;
+              const r = i.row;
               const TypeIcon = mediaTypeIcon(r.mediaType);
               return (
                 <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
@@ -153,7 +161,11 @@ export default function SeriesList() {
                   </td>
                   <td className="px-4 py-2 text-right">
                     <RowMenu label={`Actions for ${r.name}`}>
-                      <Form method="post" preventScrollReset>
+                      <Form
+                        method="post" preventScrollReset
+                        // With no follow filter the row stays, and shows the change itself.
+                        onSubmit={() => { if (sp.get("follow")) settle([r], followLabel(r.name, r.followStatus === "active" ? "archived" : "active")); }}
+                      >
                         <input type="hidden" name="intent" value="set_follow" />
                         <input type="hidden" name="seriesId" value={r.id} />
                         <input type="hidden" name="status" value={r.followStatus === "active" ? "archived" : "active"} />
@@ -170,7 +182,7 @@ export default function SeriesList() {
           </tbody>
         </table>
       </div>
-      {rows.length === 0 ? <EmptyState icon={Layers} message="No series found." className="mt-4" /> : null}
+      {items.length === 0 ? <EmptyState icon={Layers} message="No series found." className="mt-4" /> : null}
       <ElsewhereNote elsewhere={elsewhere} className="mt-4 text-center" />
     </div>
   );

@@ -4,8 +4,19 @@ import { notFound, throwAsResponse } from "./action-error";
 import type { Db } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { mergeWorks, notDuplicatesOf } from "./catalog.server";
-import { setSeriesFollowStatus, suppressSeriesSuggestion } from "./follows.server";
+import { type FollowStatus, getSeriesFollow, setSeriesFollowStatus, suppressSeriesSuggestion } from "./follows.server";
+import { followLabel, suggestionLabel } from "./settled";
 import { mergedBooks, recordUndo } from "./undo.server";
+
+/**
+ * Follows, archives or resumes a series. A first follow can't be undone: the next check writes on it, and Undo leaves
+ * alone what has changed since. Archive it instead.
+ */
+export function followOrUndo(db: Db, s: { id: number; name: string }, status: FollowStatus): void {
+  const set = () => setSeriesFollowStatus(db, s.id, status);
+  if (getSeriesFollow(db, s.id)) recordUndo(db, { label: followLabel(s.name, status), path: "/series" }, set);
+  else set();
+}
 
 export function handleCleanupAction(db: Db, form: FormData, redirectTarget: string): Response | null {
   const intent = String(form.get("intent"));
@@ -39,7 +50,7 @@ export function handleCleanupAction(db: Db, form: FormData, redirectTarget: stri
   if (!Number.isInteger(seriesId)) throw new Response("bad series", { status: 400 });
   const [s] = db.select().from(series).where(eq(series.id, seriesId)).all();
   if (!s) throw new Response("series not found", { status: 404 });
-  if (intent === "follow") setSeriesFollowStatus(db, seriesId, "active");
-  else suppressSeriesSuggestion(db, seriesId);
+  if (intent === "follow") followOrUndo(db, s, "active");
+  else recordUndo(db, { label: suggestionLabel(s.name), path: redirectTarget }, () => suppressSeriesSuggestion(db, seriesId));
   return redirect(redirectTarget);
 }

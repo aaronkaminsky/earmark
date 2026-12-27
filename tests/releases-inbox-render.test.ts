@@ -10,7 +10,7 @@ const row = (id: number, g: Pick<InboxGroup, "followId" | "targetType" | "target
   id, title: `Release ${id}`, publicationDate: null, provider: "hardcover", mediaType: "book" as MediaType, language: null, state: "new" as const, author: "Writer", plot: null as string | null, plotTags: [] as string[], plotChecked: true, ...g,
 });
 function render(groups: InboxGroup[]) {
-  const Stub = createRoutesStub([{ path: "/releases", Component: () => createElement(ReleasesInbox, { groups, looking: false }) }]);
+  const Stub = createRoutesStub([{ path: "/releases", Component: () => createElement(ReleasesInbox, { groups, looking: false, books: {} }) }]);
   return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/releases"] }));
 }
 const rowHtml = (html: string, id: number) => html.match(new RegExp(`<li[^>]*>(?:(?!</li>)[\\s\\S])*value="${id}"[\\s\\S]*?</li>`))?.[0] ?? "";

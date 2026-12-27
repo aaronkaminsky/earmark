@@ -34,10 +34,11 @@ export async function action({ request }: Route.ActionArgs) {
   }
 }
 
-/** Opens what came back, and says so there. */
-export async function clientAction({ serverAction }: Route.ClientActionArgs) {
+/** Opens what came back, and says so there. With `stay`, the list it was cleared from just shows it again. */
+export async function clientAction({ request, serverAction }: Route.ClientActionArgs) {
+  const stay = (await request.clone().formData()).has("stay");
   const result = await serverAction();
-  if (!("undone" in result)) return result;
+  if (stay || !("undone" in result)) return result;
   publishNotice({ workId: "", text: `Undone: ${result.undone}` });
   return redirect(result.path);
 }
@@ -49,7 +50,7 @@ export default function UndoPage() {
   return (
     <div>
       <PageHeader title="Undo" />
-      <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">What you removed, merged or matched in the last hour. Anything you changed since then stays.</p>
+      <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">What you removed, merged or cleared from a list in the last hour. Anything you changed since then stays.</p>
       {result && "error" in result ? (
         <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{result.error}</p>
       ) : null}

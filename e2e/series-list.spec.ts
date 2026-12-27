@@ -53,6 +53,23 @@ test("the row menu archives and resumes a followed series", async ({ page }) => 
   await act("Resume watching");
   await expect(status).toContainText("active");
   await expect(page).toHaveURL("/series?q=Rowmenu");
+
+  // Under a filter that drops it, the row leaves a line where it was, until the filter changes.
+  await page.goto("/series?q=Rowmenu&follow=active");
+  await act("Archive");
+  const line = page.locator("tr[data-settled]");
+  await expect(line).toContainText('Archived "Rowmenu Saga"');
+  await expect(line.getByRole("link", { name: "Open" })).toHaveAttribute("href", /^\/series\/\d+$/);
+  await expect(page.getByText("No series found.")).toHaveCount(0);
+  await line.getByRole("button", { name: /^Undo: / }).click();
+  await expect(status).toContainText("active");
+  await expect(line).toHaveCount(0);
+  await act("Archive");
+  await expect(line).toBeVisible();
+  await page.getByLabel("Filter by follow status").selectOption("none");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText("No series found.")).toBeVisible();
+  await expect(line).toHaveCount(0);
 });
 
 test("/follows lands on the Followed series filter", async ({ page }) => {

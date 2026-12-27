@@ -4,7 +4,7 @@ import { externalId, follow, release, work } from "../db/schema";
 import type { WorkCandidate } from "../providers/types";
 import { ActionError, notFound } from "./action-error";
 import { isReading, isWatching } from "./media";
-import { normalizeSeriesName } from "./normalize";
+import { normalizeSeriesName, SMALL_WORDS } from "./normalize";
 import { searchLibrary } from "./search.server";
 import { alreadyHaveLabel } from "./settled";
 import { recordUndo } from "./undo.server";
@@ -15,7 +15,6 @@ export type OwnedMatch = { workId: number; title: string; authors: string[]; ser
 
 const LIKELY = 8;
 const SEARCHED = 10;
-const SMALL_WORDS = new Set(["the", "a", "an", "of", "and", "in", "to"]);
 const words = (title: string) => new Set(normalizeSeriesName(title).split(" ").filter((w) => w && !SMALL_WORDS.has(w)));
 
 /** The share of the shorter title's words that the other one has too. */

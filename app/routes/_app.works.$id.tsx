@@ -39,7 +39,7 @@ import { formatReleaseDate } from "../lib/release-date";
 import { mergedBooks, recordUndo, removedBook } from "../lib/undo.server";
 import { isUnpublished } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
-import type { MergeCandidate } from "../lib/merge-entries";
+import { mergeCandidates } from "../lib/merge-search.server";
 import { cn } from "../lib/cn";
 import { EDIT_INTENTS, type EditResult } from "../lib/book-edits";
 import { publishedText } from "../lib/book-edits.server";
@@ -54,7 +54,6 @@ import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { isPriority } from "../lib/priority";
 import { creditGroups, externalLinks, screenLinks } from "../lib/work-page";
-import { searchLibrary } from "../lib/search.server";
 import { KIND_LABEL, type SeriesKind } from "../lib/series-kinds";
 import { seriesNotContainingWork } from "../lib/series.server";
 import { isScreenRefreshRunning, maybeStartScreenRefresh, setBookmark } from "../lib/screen.server";
@@ -85,10 +84,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const mode = await editMode(request);
   if (mode.done) throw redirect(`/works/${id}`, { headers: { "Set-Cookie": mode.setCookie! } });
   const mergeQ = url.searchParams.get("mergeQ")?.trim() ?? "";
-  const mergeResults: MergeCandidate[] = mergeQ.length >= 2
-    ? searchLibrary(db, { q: mergeQ }).filter((r) => r.workId !== id).slice(0, 10)
-      .map((r) => ({ workId: r.workId, title: r.title, authors: r.authors, status: r.status }))
-    : [];
+  const found = mergeQ.length >= 2 ? mergeCandidates(db, mergeQ, id) : { rows: [], total: 0 };
   const mergeWith = Number(url.searchParams.get("mergeWith"));
   const preview = Number.isInteger(mergeWith) && mergeWith > 0 ? mergePreview(db, id, mergeWith) : null;
   let hardcoverCollection = false;
@@ -139,7 +135,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     added: addedFrom(db, id),
     snapshot,
     mergeQ,
-    mergeResults,
+    mergeResults: found.rows,
+    mergeTotal: found.total,
     mergePreview: preview,
     borrowUrl: borrowSearchUrl(),
   };
@@ -332,7 +329,7 @@ function useEditShortcut(editing: boolean) {
 }
 
 export default function WorkPage() {
-  const { w, screen, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, screen, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergeTotal, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const manage = sp.get("manage");
@@ -469,7 +466,7 @@ export default function WorkPage() {
       </div>
 
       {showMaintenance ? (
-        <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} preview={mergePreview} open={maintenanceOpen} />
+        <LibraryMaintenance snapshot={snapshot} mergeQ={mergeQ} mergeResults={mergeResults} mergeTotal={mergeTotal} preview={mergePreview} open={maintenanceOpen} />
       ) : null}
     </div>
   );

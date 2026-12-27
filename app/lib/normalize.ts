@@ -102,3 +102,17 @@ function stripSeriesSuffix(title: string): string {
 export function looseDuplicateKey(title: string, author?: string): string {
   return matchKey(stripSeriesSuffix(title), author);
 }
+
+/** Words that say nothing about which book a title is. */
+export const SMALL_WORDS = new Set(["the", "a", "an", "of", "and", "in", "to"]);
+
+/** A word as it is compared: no case, accents or apostrophes, and "&" is "and". */
+export function foldWord(word: string): string {
+  return word === "&" ? "and" : word.normalize("NFD").replace(/[\p{M}'’]/gu, "").toLowerCase();
+}
+
+/** Each word of a text, with where it starts. */
+export function wordsIn(text: string): { word: string; start: number; end: number }[] {
+  return [...text.matchAll(/&|[\p{L}\p{N}][\p{L}\p{N}\p{M}'’]*/gu)]
+    .map((m) => ({ word: foldWord(m[0]), start: m.index, end: m.index + m[0].length }));
+}

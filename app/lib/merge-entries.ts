@@ -21,7 +21,10 @@ export type WorkSnapshot = {
   links: { provider: string; value: string }[];
 };
 
-export type MergeOutcome = { entry: EntryLike | null; eventCount: number; series: SeriesLinkLike[] };
+export type MergeOutcome = {
+  entry: EntryLike | null; eventCount: number; series: SeriesLinkLike[];
+  authors: string[]; isbns: string[]; links: WorkSnapshot["links"];
+};
 
 export type MergePreview = {
   current: WorkSnapshot;
@@ -31,7 +34,7 @@ export type MergePreview = {
   outcomes: Record<number, MergeOutcome>;
 };
 
-export type MergeCandidate = { workId: number; title: string; authors: string[]; status: string };
+export type MergeCandidate = { workId: number; title: string; mediaType: string; authors: string[]; status: string | null };
 
 export const STATUS_RANK: Record<LibraryStatus, number> = {
   read: 5, in_progress: 4, want_to_read: 3, abandoned: 2, excluded: 1,

@@ -5,7 +5,11 @@ import { Button } from "./Button";
 import { Input } from "./Input";
 
 /** Under a find's row: the books of yours it could be, likeliest first, and a search for any other. */
-export function AlreadyHave({ id, releaseId, title }: { id: string; releaseId: number; title: string }) {
+export function AlreadyHave({ id, releaseId, title, onChoose }: {
+  id: string; releaseId: number; title: string;
+  /** Told the chosen book's title as it is sent. */
+  onChoose: (owned: string) => void;
+}) {
   const { load, data, state, Form: SearchForm } = useFetcher<typeof loader>();
   useEffect(() => { load(`/releases/owned?release=${releaseId}`); }, [load, releaseId]);
   return (
@@ -30,7 +34,7 @@ export function AlreadyHave({ id, releaseId, title }: { id: string; releaseId: n
                 <p className="font-medium">{b.title}</p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">{[b.authors.join(", "), b.seriesName].filter(Boolean).join(" · ")}</p>
               </div>
-              <Form method="post" preventScrollReset>
+              <Form method="post" preventScrollReset onSubmit={() => onChoose(b.title)}>
                 <input type="hidden" name="releaseId" value={releaseId} />
                 <input type="hidden" name="workId" value={b.workId} />
                 <Button type="submit" name="intent" value="already_have" variant="secondary" size="sm" aria-label={`It's ${b.title}`}>This one</Button>

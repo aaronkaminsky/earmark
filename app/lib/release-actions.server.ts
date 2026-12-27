@@ -1,10 +1,14 @@
+import { inArray } from "drizzle-orm";
 import { redirect } from "react-router";
 import { throwAsResponse } from "./action-error";
 import { settleAsOwned } from "./already-have.server";
 import type { Db } from "../db/client.server";
+import { release } from "../db/schema";
 import { getProviders, getScreenSource, getSeriesSource } from "../providers/index.server";
 import type { LibraryStatus } from "./import.server";
 import { addReleaseToLibrary, dismissReleases, startReleaseCheck } from "./releases.server";
+import { dismissedLabel } from "./settled";
+import { recordUndo } from "./undo.server";
 
 // Narrower than addReleaseToLibrary accepts: a candidate that just arrived cannot sensibly be
 // "abandoned" or "excluded". The creator backlist offers the full vocabulary, because a backlist
@@ -23,7 +27,10 @@ export function handleReleaseAction(db: Db, form: FormData, redirectTarget: stri
   if (intent === "dismiss_selected") {
     const ids = form.getAll("releaseId").map((v) => Number(v));
     if (ids.some((n) => !Number.isInteger(n) || n <= 0)) throw new Response("bad release", { status: 400 });
-    if (ids.length) dismissReleases(db, ids);
+    if (ids.length) {
+      const titles = db.select({ title: release.title }).from(release).where(inArray(release.id, ids)).all().map((r) => r.title);
+      recordUndo(db, { label: dismissedLabel(titles), path: "/releases" }, () => dismissReleases(db, ids));
+    }
     return redirect(redirectTarget);
   }
 

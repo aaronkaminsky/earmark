@@ -65,7 +65,8 @@ test("an announced season of a followed show turns up in Releases and is added t
   const row = group.locator("li", { hasText: "Harbor Lights: Season 5" });
   await expect(row.getByRole("button", { name: "Other series…" })).toHaveCount(0);
   await row.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(group).toHaveCount(0);
+  await expect(group.locator("li[data-settled]")).toContainText('Added "Harbor Lights: Season 5"');
+  await expect(group.locator("li:not([data-settled])")).toHaveCount(0);
 
   await page.goto("/library?q=season+5");
   const added = page.locator("tbody tr", { hasText: "Harbor Lights: Season 5" });

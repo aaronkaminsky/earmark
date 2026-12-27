@@ -27,10 +27,16 @@ export const clearNotice = () => set({ notice: null });
 /** The book whose Edit view is on screen, where a failed save already shows beside its field. */
 export const setEditor = (editor: string | null) => set({ editor });
 
-const FRESH_MS = 15_000;
-export type Undoing = { count: number; latest: { id: number; label: string; ageMs: number } | null };
+/** Actions a list already answers for in the row's own place. */
+const quiet = new Set<string>();
+export const quietly = (label: string) => void quiet.add(label);
+/** Whether this one is answered for; asking uses it up. */
+export const isQuiet = (label: string) => quiet.delete(label);
 
-/** The notice for a removal or merge that happened since `seen`, the newest one the shell knew of. An older one, made on another device, stays quiet. */
+const FRESH_MS = 15_000;
+export type Undoing = { count: number; latest: { id: number; label: string; ageMs: number } | null; recent?: { id: number; label: string }[] };
+
+/** The notice for something undoable that happened since `seen`, the newest one the shell knew of. An older one, made on another device, stays quiet. */
 export function noticeOf({ latest }: Undoing, seen: number): Notice | null {
   return latest && latest.id > seen && latest.ageMs < FRESH_MS ? { workId: "", text: latest.label, undoId: latest.id } : null;
 }

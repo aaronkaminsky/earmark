@@ -55,11 +55,24 @@ test.describe("desktop", () => {
 
     await item.getByRole("button", { name: "Ignore" }).click();
 
-    await expect(list.locator("li", { hasText: "Tidygap One" })).toHaveCount(0);
+    const line = list.locator("li[data-settled]");
+    await expect(line).toContainText('Ignored the missing number of "Tidygap One" in "Tidygap Saga"');
+    await expect(list.locator("li:not([data-settled])", { hasText: "Tidygap One" })).toHaveCount(0);
     await expect(list).toHaveAttribute("open", "");
     const scrollAfter = await page.evaluate(() => window.scrollY);
     expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(50);
     await expect.poll(() => badgeCount(tidyLink)).toBe(before - 1);
+
+    // Undone from its line, it is back without leaving the page; ignored again, the line goes with the page.
+    await line.getByRole("button", { name: /^Undo: / }).click();
+    await expect(item.getByRole("button", { name: "Ignore" })).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect.poll(() => badgeCount(tidyLink)).toBe(before);
+    await item.getByRole("button", { name: "Ignore" }).click();
+    await expect(line).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /^Data gaps/ })).toBeVisible();
+    await expect(list.getByText("Tidygap One")).toHaveCount(0);
   });
 });
 

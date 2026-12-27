@@ -6,6 +6,7 @@ import { ActionError, notFound } from "./action-error";
 import { isReading, isWatching } from "./media";
 import { normalizeSeriesName } from "./normalize";
 import { searchLibrary } from "./search.server";
+import { alreadyHaveLabel } from "./settled";
 import { recordUndo } from "./undo.server";
 
 /** A new find that is a book already in the library, under another title or another record of it. */
@@ -68,7 +69,7 @@ export function settleAsOwned(db: Db, releaseId: number, workId: number): void {
     and(eq(release.provider, r.provider), eq(release.providerRef, r.providerRef)),
     r.matchKey && !r.matchKey.endsWith("|") ? eq(release.matchKey, r.matchKey) : undefined,
   );
-  recordUndo(db, { label: `Marked "${r.title}" as your copy of "${owned.title}"`, path: "/releases" }, () => {
+  recordUndo(db, { label: alreadyHaveLabel(r.title, owned.title), path: "/releases" }, () => {
     const others = db.select().from(release).where(and(ne(release.id, r.id), inArray(release.state, ["new", "seen"]), sameFind)).all();
     for (const row of [r, ...others]) {
       db.insert(externalId).values({ entityType: "work", entityId: workId, provider: row.provider, value: row.providerRef }).onConflictDoNothing().run();

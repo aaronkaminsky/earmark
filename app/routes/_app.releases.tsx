@@ -9,7 +9,7 @@ import { requireAuth } from "../lib/auth.server";
 import { viewOf } from "../lib/side.server";
 import { handleReleaseAction } from "../lib/release-actions.server";
 import { isReleasePlotsRunning, maybeStartReleasePlots } from "../lib/release-plots.server";
-import { inboxGroups, releaseCheckState } from "../lib/releases.server";
+import { inboxGroups, recentlySettled, releaseCheckState } from "../lib/releases.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
 
@@ -22,7 +22,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const showAll = new URL(request.url).searchParams.get("lang") === "all";
   const view = await viewOf(db, request);
   const { rows: groups, elsewhere } = view.pick(inboxGroups(db, { showAll }).groups, (g, has) => has(g.targetType, g.targetId));
-  return { groups, elsewhere, hiddenCount: inboxGroups(db, { showAll, isOn: (r) => view.has(r.targetType, r.targetId) }).hiddenCount, showAll, checkState: releaseCheckState(db), looking: isReleasePlotsRunning() };
+  return { groups, elsewhere, hiddenCount: inboxGroups(db, { showAll, isOn: (r) => view.has(r.targetType, r.targetId) }).hiddenCount, showAll, checkState: releaseCheckState(db), looking: isReleasePlotsRunning(), books: recentlySettled(db) };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -37,7 +37,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Releases() {
-  const { groups, elsewhere, hiddenCount, showAll, checkState, looking } = useLoaderData<typeof loader>();
+  const { groups, elsewhere, hiddenCount, showAll, checkState, looking, books } = useLoaderData<typeof loader>();
   return (
     <div>
       <PageHeader
@@ -59,7 +59,7 @@ export default function Releases() {
           )}
         </p>
       ) : null}
-      <ReleasesInbox groups={groups} looking={looking} />
+      <ReleasesInbox groups={groups} looking={looking} books={books} />
       <ElsewhereNote elsewhere={elsewhere} className="mt-4 text-center" />
     </div>
   );

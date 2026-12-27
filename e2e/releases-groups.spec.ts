@@ -35,7 +35,7 @@ test.describe.serial("releases groups", () => {
     await page.goto("/releases");
     await page.click("button:has-text('Check for new releases')");
 
-    const rows = shelfGroup(page).locator("li");
+    const rows = shelfGroup(page).locator("li:not([data-settled])");
     await expect(rows).toHaveCount(5);
     await expect(rows.first()).toBeHidden();
     // The series link lives outside <summary> and is reachable while the group is collapsed.
@@ -56,13 +56,19 @@ test.describe.serial("releases groups", () => {
     await shelfGroup(page).locator("li", { hasText: "Shelf Two" }).getByRole("button", { name: "Library only" }).click();
     await expect(rows).toHaveCount(4);
     await expect(rows.first()).toBeVisible();
+    // It leaves a line in its place, which leads to the book. An add can't be undone.
+    const line = shelfGroup(page).locator("li[data-settled]");
+    await expect(line).toContainText('Added "Shelf Two"');
+    await expect(line.getByRole("button")).toHaveCount(0);
+    await line.getByRole("link", { name: "Open" }).click();
+    await expect(page.getByRole("heading", { name: "Shelf Two" })).toBeVisible();
   });
 
   test("an expanded group is still open after Other series… and Back", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 400 });
     await login(page);
     await page.goto("/releases");
-    const rows = shelfGroup(page).locator("li");
+    const rows = shelfGroup(page).locator("li:not([data-settled])");
     await expect(rows.first()).toBeHidden();
     await expect(page.getByRole("button", { name: "Expand all" })).toBeVisible();
     await toggleShelf(page);
@@ -90,7 +96,7 @@ test.describe.serial("releases groups", () => {
     await page.goto("/releases");
     await page.getByRole("button", { name: "Expand all" }).click();
 
-    const rows = shelfGroup(page).locator("li");
+    const rows = shelfGroup(page).locator("li:not([data-settled])");
     await expect(rows).toHaveCount(3);
     const last = rows.last();
     await last.scrollIntoViewIfNeeded();

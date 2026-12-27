@@ -44,7 +44,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Slice 2 — per-book crops.** Request a bounding box per spine, validate it against the image bounds, and render a CSS crop beside each review row. Split out because boxes are the least reliable part of the extraction and shouldn't gate the feature.
   - **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
-- **Don't let an acted-on item silently vanish from a filtered list.** When an action moves an item out of the current view, briefly leave a placeholder row or a toast. Examples are Follow from `/series?follow=none`, and Ignore or Dismiss on Tidy up. It should say what happened and link to the item's new home or its page, so continuing with that item is as natural as continuing down the list. Raised by the user 2026-12-12, after Follow from the "not followed" filter made the row disappear.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
 - **Movies and TV, part 2.** The rest is done. Left: load viewing history from the services' own files, once they arrive. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
@@ -95,6 +94,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - Release alerts' contained-story check counts only books marked as collections by hand, not Hardcover-flagged ones.
 - **A long run of connected films is only partly checked for new ones.** Films are found through the TMDB collections of the films already in the series, so one in a collection not yet represented has to be added by hand. Without a TMDB token, or for a show not matched at TMDB, the check passes over.
 - **Export leaves out the episode bookmark and episode counts.**
+- **The line left by an add or a first follow has no Undo.** Background lookups start writing on the new book or follow at once, and Undo leaves alone whatever has changed since. The line's Open leads to it instead.
 
 ### Watch for recurrence
 
@@ -106,6 +106,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Rows no longer vanish:** on Tidy up, Releases and a filtered Series list, a row you deal with leaves a line in its place saying what happened, with Open and, where possible, Undo. Those actions are now on the Undo page too. Merging two followed series or creators keeps a dismissal made under either.
 - 2026-12-26 — **Already have it:** a new book in Releases or Tidy up can be matched to a book in the library, which saves the find's id on that book and clears it, with an hour to undo. A check by author now skips anything whose id is already on a library book, so a merged duplicate stays gone under every follow.
 - 2026-12-26 — **Movies and TV, part 4:** the release check asks TMDB about followed shows and series of films. New seasons and films land in Releases, the weekly summary and, once wanted, release-day alerts. A season already listed as announced counts as new until it has a status. A check also updates episode counts.
 - 2026-12-26 — **Movies and TV, part 3:** one switch, Books, Movies & TV or Both, for every list, search and count, remembered on each device. A list it leaves empty says what the other side has. Links, phone alerts, Export, Undo and backups ignore it.

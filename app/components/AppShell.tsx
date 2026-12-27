@@ -4,7 +4,7 @@ import { Download, Info, LogOut, Plus, Search, Undo2 } from "lucide-react";
 import { cn } from "../lib/cn";
 import { isAddShortcut, isPaletteShortcut, isPlainClick, MENU_ITEMS, PHONE_MENU_ITEMS, SIDEBAR_ITEMS, TAB_ITEMS, type NavItem } from "../lib/nav";
 import type { Side } from "../lib/side";
-import { noticeOf, publishNotice, type Undoing } from "../lib/save-notice";
+import { isQuiet, noticeOf, publishNotice, type Undoing } from "../lib/save-notice";
 import { Badge } from "./Badge";
 import { CommandPalette } from "./CommandPalette";
 import { RowMenu } from "./RowMenu";
@@ -45,13 +45,13 @@ export function MenuRows({ items }: { items: readonly NavItem[] }) {
   );
 }
 
-/** Says so when something has just been removed or merged. */
+/** Says so when something has just been removed or merged, unless its list does. */
 function useUndoNotice(undo: Undoing) {
   const seen = useRef(undo.latest?.id ?? 0);
   useEffect(() => {
     const notice = noticeOf(undo, seen.current);
     seen.current = Math.max(seen.current, undo.latest?.id ?? 0);
-    if (notice) publishNotice(notice);
+    if (notice && !isQuiet(notice.text)) publishNotice(notice);
   }, [undo]);
 }
 

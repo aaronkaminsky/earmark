@@ -1,11 +1,14 @@
 import type { Db } from "../db/client.server";
 import { ActionError } from "./action-error";
+import { mergedLabel } from "./settled";
 
 /**
- * Undo for removals and merges, for an hour. The whole library is compared just before and just after the action, so
+ * Undo for removals, merges and rows cleared from a list, for an hour. The whole library is compared just before and just after the action, so
  * whatever the action touched is recorded without anyone listing it here.
  */
 const LASTS_MS = 60 * 60_000;
+/** As many cleared rows as can still be undone from the list itself; the Undo page has them all. */
+const RECENT = 50;
 const LOG = "library_entry_change";
 /** Not the user's data, or kept right by triggers. */
 const SKIPPED = /^(sqlite_|__drizzle|search_index|provider_cache$|job_run$|undo_action$)/;
@@ -102,20 +105,20 @@ export function recordUndo<T>(db: Db, about: { label: string; path: string }, ac
 type Book = { id: number; title: string };
 export const removedBook = (b: Book) => ({ label: `Removed "${b.title}"`, path: `/works/${b.id}` });
 export const mergedBooks = (dropped: Book[], kept: Book) => (dropped.length === 1
-  ? { label: `Merged "${dropped[0].title}" into "${kept.title}"`, path: `/works/${dropped[0].id}` }
-  : { label: `Merged ${dropped.length} books into "${kept.title}"`, path: "/tidy" });
+  ? { label: mergedLabel([dropped[0].title], kept.title), path: `/works/${dropped[0].id}` }
+  : { label: mergedLabel(dropped.map((d) => d.title), kept.title), path: "/tidy" });
 type Named = { id: number; name: string };
 const PAGES = { series: "/series", creator: "/creators" };
 export const deleted = (kind: keyof typeof PAGES, x: Named) => ({ label: `Deleted ${kind} "${x.name}"`, path: `${PAGES[kind]}/${x.id}` });
 export const merged = (kind: keyof typeof PAGES, dropped: Named, kept: Named) =>
   ({ label: `Merged ${kind} "${dropped.name}" into "${kept.name}"`, path: `${PAGES[kind]}/${dropped.id}` });
 
-/** How many there are to undo, and the newest, for every page: cheap, as it leaves the changes unread. */
-export function undoSummary(db: Db, now = Date.now()): { count: number; latest: { id: number; label: string; ageMs: number } | null } {
+/** How many there are to undo, the newest, and the names of the last few, for every page: cheap, as it leaves the changes unread. */
+export function undoSummary(db: Db, now = Date.now()): { count: number; latest: { id: number; label: string; ageMs: number } | null; recent: { id: number; label: string }[] } {
   const rows = db.$client.prepare("SELECT id, label, created_at FROM undo_action WHERE created_at > ? ORDER BY id DESC")
     .all(cutoff(now)) as Pick<Stored, "id" | "label" | "created_at">[];
   const [r] = rows;
-  return { count: rows.length, latest: r ? { id: r.id, label: r.label, ageMs: now - Date.parse(r.created_at) } : null };
+  return { count: rows.length, latest: r ? { id: r.id, label: r.label, ageMs: now - Date.parse(r.created_at) } : null, recent: rows.slice(0, RECENT).map(({ id, label }) => ({ id, label })) };
 }
 
 type Loaded = Omit<Stored, "changes"> & { changes: Change[] };

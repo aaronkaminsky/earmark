@@ -566,3 +566,11 @@ test("a find just added or matched comes with the page of its book", async () =>
   db.update(release).set({ updatedAt: "2026-01-01T00:00:00.000Z" }).where(eq(release.id, a)).run();
   expect(recentlySettled(db)[a]).toBeUndefined();
 });
+
+test("render: near-identical duplicates have the differing part marked", async () => {
+  const html = await render({
+    duplicates: [{ key: "k", works: [{ id: 41, title: "Harbor Lights: Volume 1" }, { id: 42, title: "Harbor Lights: Volume 2" }] }],
+  });
+  expect(html).toMatch(/Volume <mark[^>]*>1<\/mark>/);
+  expect(html).toMatch(/Volume <mark[^>]*>2<\/mark>/);
+});

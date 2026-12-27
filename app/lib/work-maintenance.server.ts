@@ -9,7 +9,7 @@ export function workSnapshot(db: Db, workId: number): WorkSnapshot | null {
   const authors = db.selectDistinct({ name: creator.name }).from(workCreator)
     .innerJoin(creator, eq(creator.id, workCreator.creatorId)).where(eq(workCreator.workId, workId)).all()
     .map((r) => r.name);
-  const editions = db.select({ isbn13: edition.isbn13 }).from(edition).where(eq(edition.workId, workId)).all();
+  const editions = db.select({ isbn13: edition.isbn13, isbn10: edition.isbn10 }).from(edition).where(eq(edition.workId, workId)).all();
   const [e] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
   const events = db.select({ occurredAt: consumptionEvent.occurredAt }).from(consumptionEvent)
     .where(eq(consumptionEvent.workId, workId)).all();
@@ -24,7 +24,7 @@ export function workSnapshot(db: Db, workId: number): WorkSnapshot | null {
     mediaType: w.mediaType,
     firstPublicationYear: w.firstPublicationYear,
     authors,
-    isbns: editions.map((x) => x.isbn13).filter((i): i is string => !!i),
+    isbns: editions.map((x) => x.isbn13 ?? x.isbn10).filter((i): i is string => !!i),
     editionCount: editions.length,
     entry: e ? { status: e.status, rating: e.rating, notes: e.notes, statusOverridden: e.statusOverridden } : null,
     eventCount: events.length,
@@ -39,6 +39,9 @@ function outcome(kept: WorkSnapshot, dropped: WorkSnapshot): MergeOutcome {
     entry: combineEntries(kept.entry, dropped.entry),
     eventCount: kept.eventCount + dropped.eventCount,
     series: combineSeriesLinks(kept.series, dropped.series),
+    authors: [...new Set([...kept.authors, ...dropped.authors])],
+    isbns: [...new Set([...kept.isbns, ...dropped.isbns])],
+    links: [...kept.links, ...dropped.links],
   };
 }
 

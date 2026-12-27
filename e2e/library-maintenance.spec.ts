@@ -82,10 +82,12 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   // Merge Copy into Original. Original has the lower id, so "Keep the other book" is the default;
   // toggle to "Keep this book" first to prove the preview and the posted keepId follow the radio.
   await openAction("Merge into another book…");
-  await maintenance().getByLabel("Search your library by title or author").fill("Maint Original");
+  await maintenance().getByLabel("Search your library by title or author").fill("testauth orig");
   await maintenance().getByRole("button", { name: "Search" }).click();
   await maintenance().getByRole("link", { name: "Maint Original" }).click();
   await page.waitForURL(/mergeWith=\d+/);
+  await expect(maintenance().getByRole("group", { name: "This book" }).locator("mark")).toHaveText("Copy");
+  await expect(maintenance().getByRole("group", { name: "Other book" }).locator("mark")).toHaveText("Original");
   const workId = (url: string) => url.match(/\/works\/(\d+)/)![1];
   const combined = maintenance().getByRole("group", { name: "Combined result" });
   const keepId = maintenance().locator('input[name="keepId"]');
@@ -97,6 +99,7 @@ test("remove a mistaken book, then merge a duplicate through search and preview"
   await expect(keepId).toHaveValue(workId(originalUrl));
   await expect(combined).toContainText("Status: Read");
   await expect(combined).toContainText("Rating: 4");
+  await expect(combined).toContainText("(from this book)");
   await maintenance().getByRole("button", { name: "Confirm merge" }).click();
 
   await page.waitForURL(originalUrl);

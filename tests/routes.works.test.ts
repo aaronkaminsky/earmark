@@ -233,6 +233,7 @@ test("merge_work rejects merging a work into itself", async () => {
   const id = await seedWork("MG1", "Merge Self");
   const res = await postWork(id, { intent: "merge_work", keepId: String(id), otherId: String(id) });
   expect(res.status).toBe(400);
+  expect(await res.text()).toBe("can't merge a book into itself");
   expect(await workExists(id)).toBe(true);
 });
 

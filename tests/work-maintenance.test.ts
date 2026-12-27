@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { createTestDb } from "../app/db/client.server";
-import { addConsumptionEvent, ingestCandidate, upsertLibraryEntry } from "../app/lib/catalog.server";
+import { edition, externalId } from "../app/db/schema";
+import { addConsumptionEvent, ingestCandidate, mergeWorks, upsertLibraryEntry } from "../app/lib/catalog.server";
 import { mergePreview, workSnapshot } from "../app/lib/work-maintenance.server";
 
 const mk = (db: ReturnType<typeof createTestDb>, ext: string, title: string, extra: object = {}) =>
@@ -83,4 +84,33 @@ test("mergePreview outcome keeps the kept work's series position, not the droppe
   const p = mergePreview(db, a, b)!;
   expect(p.outcomes[a].series).toEqual([{ seriesId: expect.any(Number), seriesName: "Position Series", position: 1 }]);
   expect(p.outcomes[b].series).toEqual([{ seriesId: expect.any(Number), seriesName: "Position Series", position: 3 }]);
+});
+
+test("mergePreview lists every creator, ISBN and id the kept book ends up with, as the merge leaves them", () => {
+  const db = createTestDb();
+  const a = mk(db, "/works/OLMI1W", "Ids A", { authors: ["Ada Quill"], isbns: ["9780000000035"] });
+  const b = mk(db, "/works/OLMI2W", "Ids B", { authors: ["Ada Quill", "Zed Marlow"], isbns: ["9780000000042"] });
+  db.insert(externalId).values({ entityType: "work", entityId: b, provider: "hardcover", value: "77" }).run();
+
+  const { outcomes } = mergePreview(db, a, b)!;
+  expect(outcomes[a]).toMatchObject({
+    authors: ["Ada Quill", "Zed Marlow"],
+    isbns: ["9780000000035", "9780000000042"],
+    links: [{ value: "/works/OLMI1W" }, { value: "/works/OLMI2W" }, { provider: "hardcover", value: "77" }],
+  });
+  expect(outcomes[b].isbns).toEqual(["9780000000042", "9780000000035"]);
+
+  mergeWorks(db, a, b);
+  const after = workSnapshot(db, a)!;
+  expect([...after.authors].sort()).toEqual([...outcomes[a].authors].sort());
+  expect([...after.isbns].sort()).toEqual([...outcomes[a].isbns].sort());
+  expect(after.links.map((l) => l.value).sort()).toEqual(outcomes[a].links.map((l) => l.value).sort());
+});
+
+test("an ISBN both books have is listed once", () => {
+  const db = createTestDb();
+  const a = mk(db, "/works/OLMI3W", "Same A", { isbns: ["9780000000035"] });
+  const b = mk(db, "/works/OLMI4W", "Same B");
+  db.insert(edition).values({ workId: b, isbn13: "9780000000035" }).run();
+  expect(mergePreview(db, a, b)!.outcomes[a].isbns).toEqual(["9780000000035"]);
 });

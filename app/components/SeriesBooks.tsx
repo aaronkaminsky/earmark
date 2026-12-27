@@ -111,7 +111,7 @@ const headingFor = (p: BooksPage) => (!p.watching ? "Books" : p.works.every((w) 
 
 /** What a row says beside its title. A season listed with its show and not started is not missing from anything. */
 function RowStatus({ w }: { w: BooksPage["works"][number] }) {
-  if (!isWatching(w.mediaType)) return w.status ? <Badge tone={w.status}>{w.status}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>;
+  if (!isWatching(w.mediaType)) return w.status ? <Badge tone={w.status}>{statusWord(w.status, w.mediaType)}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>;
   const facts = [w.unpublished ? "not out yet" : null, w.year, w.episodeCount ? `${w.episodeCount} episodes` : null].filter(Boolean).join(" · ");
   return (
     <>

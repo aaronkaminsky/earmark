@@ -6,6 +6,7 @@ import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Select } from "../components/Select";
 import { SettledLine } from "../components/SettledLine";
+import { TitleDiff } from "../components/TitleDiff";
 import { PageHeader } from "../components/PageHeader";
 import { ReleaseCheckControl } from "../components/ReleaseCheck";
 import { ReleasesInbox } from "../components/ReleasesInbox";
@@ -216,7 +217,7 @@ export default function Tidy() {
             return <li key={g.key} className="space-y-1.5">
               {g.works.map((w) => (
                 <div key={w.id} className="flex items-center justify-between gap-2">
-                  <Link to={`/works/${w.id}`} className={LINK}>{w.title}</Link>
+                  <Link to={`/works/${w.id}`} className={LINK}><TitleDiff title={w.title} others={others(w.id).map((o) => o.title)} /></Link>
                   <div className="flex gap-1.5">
                     <Form method="post" preventScrollReset onSubmit={() => dups.settle([g], notDuplicateLabel(w.title))}>
                       <input type="hidden" name="intent" value="not_duplicate" />

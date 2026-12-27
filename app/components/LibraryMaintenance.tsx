@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Form, Link } from "react-router";
 import {
   eventsText, CAN_UNDO, removalSummaryText, seriesText,
@@ -10,35 +10,46 @@ import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Input } from "./Input";
+import { TitleDiff } from "./TitleDiff";
 
-function LinkList({ links }: { links: WorkSnapshot["links"] }) {
-  const shown = links.filter((l) => l.provider === "openlibrary" || l.provider === "hardcover");
-  if (!shown.length) return <>none</>;
-  return (
-    <>
-      {shown.map((l, i) => (
-        <span key={`${l.provider}-${l.value}`}>
-          {i > 0 ? ", " : ""}
-          {l.provider === "openlibrary" ? (
-            <a href={`https://openlibrary.org${l.value}`} target="_blank" rel="noreferrer" className="underline">Open Library</a>
-          ) : `Hardcover #${l.value}`}
-        </span>
-      ))}
-    </>
-  );
+type WorkLink = WorkSnapshot["links"][number];
+
+const LINK_NAMES: Record<string, string> = { hardcover: "Hardcover", googlebooks: "Google Books", sjpl: "San Jose library", tmdb_movie: "TMDB", tmdb_season: "TMDB" };
+
+function LinkName({ link: l }: { link: WorkLink }) {
+  if (l.provider !== "openlibrary") return <>{LINK_NAMES[l.provider] ?? l.provider} #{l.value}</>;
+  return <a href={`https://openlibrary.org${l.value}`} target="_blank" rel="noreferrer" className="underline">Open Library {l.value.replace("/works/", "")}</a>;
 }
 
-function SnapshotColumn({ heading, s }: { heading: string; s: WorkSnapshot }) {
+/** Values in a row. With `had`, those the kept book didn't have already are marked with `from`, the book they come from. */
+function Values<T>({ items, keyOf, had, from, show }: { items: T[]; keyOf: (item: T) => string; had?: T[]; from?: string; show?: (item: T) => ReactNode }) {
+  const before = had && new Set(had.map(keyOf));
+  if (!items.length) return <>none</>;
+  return items.map((item, i) => {
+    const gained = before && !before.has(keyOf(item));
+    return (
+      <Fragment key={keyOf(item)}>
+        {i > 0 ? ", " : ""}
+        <span className={gained ? "font-semibold" : undefined}>{show ? show(item) : keyOf(item)}</span>
+        {gained ? ` (from ${from})` : ""}
+      </Fragment>
+    );
+  });
+}
+const itself = (text: string) => text;
+const linkKey = (l: WorkLink) => `${l.provider} ${l.value}`;
+
+function SnapshotColumn({ heading, s, beside }: { heading: string; s: WorkSnapshot; beside: WorkSnapshot }) {
   return (
     <div role="group" aria-label={heading} className="min-w-56 flex-1 space-y-1 text-sm">
-      <h3 className="font-semibold">{heading}: {s.title}</h3>
+      <h3 className="font-semibold">{heading}: <TitleDiff title={s.title} others={[beside.title]} /></h3>
       <p>{s.authors.join(", ") || "no creators"} · {mediaTypeLabel(s.mediaType)}{s.firstPublicationYear ? ` · ${s.firstPublicationYear}` : ""}</p>
       {isWatching(s.mediaType) ? null : <p>ISBNs: {s.isbns.join(", ") || "none"}</p>}
       <p>Status: {s.entry ? statusWord(s.entry.status, s.mediaType, "title") : "not in library"}{s.entry?.rating ? ` · rating ${s.entry.rating}` : ""}</p>
       {s.entry?.notes ? <p className="whitespace-pre-wrap">Notes: {s.entry.notes}</p> : null}
       <p>{eventsText(s.eventCount, s.lastReadAt)}</p>
       <p>Series: {s.series.map(seriesText).join(", ") || "none"}</p>
-      <p>Links: <LinkList links={s.links} /></p>
+      <p>Links: <Values items={s.links} keyOf={linkKey} show={(l) => <LinkName link={l} />} /></p>
     </div>
   );
 }
@@ -49,21 +60,22 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
   const kept = keepId === current.id ? current : other;
   const dropped = keepId === current.id ? other : current;
   const outcome = preview.outcomes[keepId];
+  const from = dropped === current ? "this book" : "the other book";
   return (
     <section aria-label="Merge preview" className="mt-4 space-y-4">
       <div className="flex flex-wrap gap-4">
-        <SnapshotColumn heading="This book" s={current} />
-        <SnapshotColumn heading="Other book" s={other} />
+        <SnapshotColumn heading="This book" s={current} beside={other} />
+        <SnapshotColumn heading="Other book" s={other} beside={current} />
       </div>
       <fieldset className="space-y-1 text-sm">
         <legend className="font-semibold">Keep which record?</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name="keepChoice" checked={keepId === current.id} onChange={() => setKeepId(current.id)} />
-          Keep this book ("{current.title}")
+          <span>Keep this book ("<TitleDiff title={current.title} others={[other.title]} />")</span>
         </label>
         <label className="flex items-center gap-2">
           <input type="radio" name="keepChoice" checked={keepId === other.id} onChange={() => setKeepId(other.id)} />
-          Keep the other book ("{other.title}")
+          <span>Keep the other book ("<TitleDiff title={other.title} others={[current.title]} />")</span>
         </label>
       </fieldset>
       <div role="group" aria-label="Combined result" className="space-y-1 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-900">
@@ -74,6 +86,9 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
         <p className="whitespace-pre-wrap">Notes: {outcome.entry?.notes ?? "none"}</p>
         <p>{eventsText(outcome.eventCount, null)}</p>
         <p>Series: {outcome.series.map(seriesText).join(", ") || "none"}</p>
+        <p>Creators: <Values items={outcome.authors} keyOf={itself} had={kept.authors} from={from} /></p>
+        {isWatching(kept.mediaType) && !outcome.isbns.length ? null : <p>ISBNs: <Values items={outcome.isbns} keyOf={itself} had={kept.isbns} from={from} /></p>}
+        <p>Links: <Values items={outcome.links} keyOf={linkKey} had={kept.links} from={from} show={(l) => <LinkName link={l} />} /></p>
       </div>
       <p className="text-sm">"{dropped.title}" will be deleted. {CAN_UNDO}</p>
       <Form method="post">
@@ -86,11 +101,13 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
   );
 }
 
-export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, open }: {
+export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, mergeTotal, preview, open }: {
   snapshot: WorkSnapshot;
   open: "merge" | "remove" | null;
   mergeQ: string;
   mergeResults: MergeCandidate[];
+  /** How many matched, of which mergeResults are the first. */
+  mergeTotal: number;
   preview: MergePreview | null;
 }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -131,11 +148,14 @@ export function LibraryMaintenance({ snapshot, mergeQ, mergeResults, preview, op
               <ul className="mt-2 space-y-1 text-sm">
                 {mergeResults.map((r) => (
                   <li key={r.workId} className="flex flex-wrap items-center gap-2">
-                    <Link to={`?mergeWith=${r.workId}`} preventScrollReset className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link>
+                    <Link to={`?mergeWith=${r.workId}`} preventScrollReset className="font-medium hover:text-orange-600 dark:hover:text-orange-400"><TitleDiff title={r.title} others={[snapshot.title]} /></Link>
                     <span className="text-gray-500 dark:text-gray-400">{r.authors.join(", ")}</span>
-                    <Badge tone={r.status}>{r.status}</Badge>
+                    {r.status ? <Badge tone={r.status}>{statusWord(r.status, r.mediaType, "title")}</Badge> : <span className="text-gray-500 dark:text-gray-400">not in library</span>}
                   </li>
                 ))}
+                {mergeTotal > mergeResults.length ? (
+                  <li className="text-gray-500 dark:text-gray-400">Showing {mergeResults.length} of {mergeTotal}. Add another word to narrow it down.</li>
+                ) : null}
               </ul>
             ) : (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No other books match "{mergeQ}".</p>

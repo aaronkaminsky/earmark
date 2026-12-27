@@ -242,3 +242,19 @@ test("the hand form shows the duplicate notice with a link and an add-anyway but
   expect(html.indexOf(">Add book</button>")).toBeGreaterThan(0);
   expect(html.indexOf(">Add book</button>")).toBeLessThan(html.indexOf('name="withoutIsbn"'));
 });
+
+test("both status menus read in words and still send their codes", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createRoutesStub } = await import("react-router");
+  const route = await import("../app/routes/_app.add");
+  const url = "/add?title=Dune&q=Dune";
+  const loaderData = await (route.loader as any)({ request: await authedRequest(`http://x${url}`), params: {} });
+  const Stub = createRoutesStub([{ id: "add", path: "/add", Component: route.default as any, loader: () => loaderData }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: [url], hydrationData: { loaderData: { add: loaderData } } }));
+  const menus = [...html.matchAll(/<select[^>]*name="status"[\s\S]*?<\/select>/g)]
+    .map((m) => [...m[0].matchAll(/<option(?: value="([^"]*)")?[^>]*>([^<]*)</g)].map((o) => [o[1], o[2]]));
+  const words = { read: "Read", in_progress: "In progress", want_to_read: "Want to read", abandoned: "Abandoned" };
+  expect(menus.length).toBeGreaterThanOrEqual(2); // a search result's, and the hand form's
+  for (const menu of menus) expect(Object.fromEntries(menu)).toEqual(words);
+});

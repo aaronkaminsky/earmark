@@ -20,6 +20,7 @@ import { SCREEN_ADD_INTENTS, screenAddAction, screenAddData } from "../lib/scree
 import { isMediaType, isReading, MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
 import { seriesFamilies } from "../lib/series-type.server";
 import { cleanIsbn, isValidIsbn } from "../lib/normalize";
+import { statusWord } from "../lib/status-label";
 import { getProviders } from "../providers/index.server";
 import { outageNotice, type UnavailableProvider } from "../providers/outage";
 import type { WorkCandidate } from "../providers/types";
@@ -188,7 +189,7 @@ export default function AddPage() {
               <input type="hidden" name="intent" value="add" />
               <input type="hidden" name="candidate" value={JSON.stringify(c)} />
               <Select name="status" defaultValue="read">
-                {["read", "in_progress", "want_to_read", "abandoned"].map((s) => <option key={s}>{s}</option>)}
+                {["read", "in_progress", "want_to_read", "abandoned"].map((s) => <option key={s} value={s}>{statusWord(s, "book", "title")}</option>)}
               </Select>
               <Button type="submit" variant="secondary">Add</Button>
             </Form>
@@ -237,7 +238,7 @@ export default function AddPage() {
           <label className="space-y-1">
             <span>Status</span>
             <Select name="status" defaultValue="want_to_read" className="w-full">
-              {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+              {STATUSES.map((s) => <option key={s} value={s}>{statusWord(s, "book", "title")}</option>)}
             </Select>
           </label>
           <div className="flex flex-wrap items-end gap-3">

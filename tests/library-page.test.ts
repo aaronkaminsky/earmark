@@ -60,3 +60,21 @@ test("covers load as they come into view, and the search box and filters have na
   expect(html.match(/<img[^>]*>/g)!.every((img) => img.includes('loading="lazy"'))).toBe(true);
   for (const label of ["Search your library", "Status", "Type", "Priority"]) expect(html).toContain(`aria-label="${label}"`);
 });
+
+test("a status is written as words, in the row and in the filter, and stays on one line", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { libraryEntry, work } = await import("../app/db/schema");
+  const db = getDb();
+  for (const [title, mediaType, status] of [["Fog Atlas", "book", "in_progress"], ["Night Ferry", "movie", "want_to_read"]] as const) {
+    const { id } = db.insert(work).values({ title, mediaType }).returning().get();
+    db.insert(libraryEntry).values({ workId: id, status }).run();
+  }
+  const badge = async (q: string) => (await page(q)).split("<tbody")[1].match(/<span class="([^"]*rounded-full[^"]*)">([^<]*)<\/span>/)!.slice(1);
+  expect((await badge("?q=atlas"))[1]).toBe("In progress");
+  const [classes, text] = await badge("?q=ferry");
+  expect(text).toBe("Want to watch");
+  expect(classes).toContain("whitespace-nowrap");
+  const html = await page("?status=in_progress");
+  expect(html).toMatch(/<option value="in_progress"[^>]*>In progress<\/option>/);
+  expect(html).not.toMatch(/>(in_progress|want_to_read)</);
+});

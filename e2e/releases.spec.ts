@@ -41,7 +41,7 @@ test("follow → check → inbox → add → want-to-read", async ({ page }) => 
 
   await page.goto("/?q=god emperor");
   await expect(page.locator("table")).toContainText("God Emperor of Dune");
-  await expect(page.locator("table")).toContainText("want_to_read");
+  await expect(page.locator("table")).toContainText("Want to read");
 
   await page.goto("/series?follow=active");
   await expect(page.locator("tr", { hasText: "Dune Chronicles" })).toBeVisible();

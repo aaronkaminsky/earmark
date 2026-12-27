@@ -101,6 +101,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-27 — **Compare before merging:** each possible duplicate in Tidy up has a Compare link that opens the merge preview for its two books. The scan pages, Add and a creator's backlist name statuses in words.
 - 2026-12-26 — **Safer duplicate merging:** near-identical titles have the words that differ marked, in Tidy up and when merging from a book page. The merge preview lists the creators, ISBNs and source ids the kept book ends up with, and says which come from the other. Its search takes part of a word, puts the best matches first and says when there are more.
 - 2026-12-26 — **Rows no longer vanish:** on Tidy up, Releases and a filtered Series list, a row you deal with leaves a line in its place saying what happened, with Open and, where possible, Undo. Those actions are now on the Undo page too. Merging two followed series or creators keeps a dismissal made under either.
 - 2026-12-26 — **Already have it:** a new book in Releases or Tidy up can be matched to a book in the library, which saves the find's id on that book and clears it, with an hour to undo. A check by author now skips anything whose id is already on a library book, so a merged duplicate stays gone under every follow.

@@ -4,6 +4,7 @@ import { otherAuthors, splitBacklist, type BacklistRow } from "../lib/backlist";
 import { cn } from "../lib/cn";
 import type { CollectedIn } from "../lib/collected-in";
 import { LIBRARY_STATUSES } from "../lib/library-status";
+import { statusWord } from "../lib/status-label";
 import { useRefreshWhile } from "../lib/use-refresh-while";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -72,7 +73,7 @@ export function Backlist({ candidates, backlistQ, creatorName, looking, collecte
                   <input type="hidden" name="intent" value="add_backlist" />
                   <input type="hidden" name="releaseId" value={r.id} />
                   <Select name="status" defaultValue="want_to_read" aria-label={`Status for ${r.title}`}>
-                    {LIBRARY_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    {LIBRARY_STATUSES.map((s) => <option key={s} value={s}>{statusWord(s, "book", "title")}</option>)}
                   </Select>
                   <Button type="submit" size="sm">Add</Button>
                 </Form>

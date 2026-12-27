@@ -87,3 +87,10 @@ test("a row held by a collection names it, links to it and says what you did wit
   expect(html.match(/Collected in/g)).toHaveLength(1);
   expect(html.indexOf("Collected in")).toBeLessThan(html.indexOf("Select Outside"));
 });
+
+test("a row's status menu reads in words and still sends its codes", () => {
+  const select = render([row(1, "Alone", ["Ann Author"])]).match(/<select[^>]*aria-label="Status for Alone"[\s\S]*?<\/select>/)![0];
+  expect([...select.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual([
+    ["want_to_read", "Want to read"], ["in_progress", "In progress"], ["read", "Read"], ["abandoned", "Abandoned"], ["excluded", "Excluded"],
+  ]);
+});

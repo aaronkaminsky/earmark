@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import { SCAN_STATUSES } from "../lib/library-status";
+import { statusWord } from "../lib/status-label";
 import type { loader as searchLoader } from "../routes/scan.search";
 import type { action as scanAction } from "../routes/_app.scan_.$batchId";
 import { Badge } from "./Badge";
@@ -78,7 +79,7 @@ export function ScanFind({ itemId, book, workId, status: initialStatus, onSettle
           <label className="flex items-center gap-2 text-xs">
             Add as
             <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-              {SCAN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {SCAN_STATUSES.map((s) => <option key={s} value={s}>{statusWord(s, "book", "title")}</option>)}
             </Select>
           </label>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">

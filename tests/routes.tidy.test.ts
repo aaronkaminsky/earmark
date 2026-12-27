@@ -316,6 +316,20 @@ test("render: Not a duplicate beside Keep this one, and a kind select per no-pos
   expect(html).toMatch(/<button[^>]*>Set<\/button>/);
 });
 
+test("render: a possible duplicate links to the merge preview of its two books", async () => {
+  const links = (html: string) => [...html.matchAll(/<a[^>]*href="([^"]*mergeWith[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], m[2]]);
+  const pair = await render({ duplicates: [{ key: "k", works: [{ id: 31, title: "Night Ferry" }, { id: 32, title: "Night Ferries" }] }] });
+  expect(links(pair)).toEqual([["/works/31?mergeWith=32#library-maintenance", "Compare"]]);
+  expect(pair).toContain('aria-label="Compare Night Ferry with Night Ferries"');
+
+  // The preview takes two at a time, so a bigger group gets a link for each of the others, named.
+  const three = await render({ duplicates: [{ key: "k", works: [{ id: 31, title: "Fog" }, { id: 32, title: "Fog: A Novel" }, { id: 33, title: "Fog: Stories" }] }] });
+  expect(links(three)).toEqual([
+    ["/works/31?mergeWith=32#library-maintenance", "Compare with Fog: A Novel"],
+    ["/works/31?mergeWith=33#library-maintenance", "Compare with Fog: Stories"],
+  ]);
+});
+
 test("an Unpublished book with no year waits, and is not a No year gap", async () => {
   const db = getDb();
   const w = addWork("Not Out Yet", { year: null });

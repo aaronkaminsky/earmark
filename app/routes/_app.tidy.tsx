@@ -245,6 +245,18 @@ export default function Tidy() {
                   </div>
                 </div>
               ))}
+              {/* The preview takes two books, so a bigger group is compared with its first one at a time. */}
+              <div className="flex flex-wrap gap-x-3 text-xs">
+                {others(g.works[0].id).map((o) => (
+                  <Link
+                    key={o.id} to={`/works/${g.works[0].id}?mergeWith=${o.id}#library-maintenance`}
+                    aria-label={`Compare ${g.works[0].title} with ${o.title}`}
+                    className="py-1 font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    {g.works.length > 2 ? `Compare with ${o.title}` : "Compare"}
+                  </Link>
+                ))}
+              </div>
             </li>;
           })}
         </ul>

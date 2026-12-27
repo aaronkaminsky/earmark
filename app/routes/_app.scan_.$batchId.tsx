@@ -14,6 +14,7 @@ import { requireAuth } from "../lib/auth.server";
 import { processBatch, retryItem } from "../lib/import.server";
 import { isValidCandidate } from "../lib/book-search.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
+import { statusWord } from "../lib/status-label";
 import { addScannedBooks, finishScan, scanBatch, scanCost, settleScanItem, totalVisionSpend, type ScanItem, type ScanPick } from "../lib/scan.server";
 import { keepInPlace } from "../lib/scan-groups";
 import { formatUsd } from "../lib/vision-pricing";
@@ -279,7 +280,7 @@ export default function ScanBatchPage() {
                           {group.key === "owned" && top?.existing ? (
                             <div className="mt-1">
                               <Badge tone={top.existing.status}>
-                                Already in your library — {top.existing.status}
+                                Already in your library — {statusWord(top.existing.status, top.mediaType ?? "book")}
                               </Badge>
                             </div>
                           ) : null}
@@ -329,7 +330,7 @@ export default function ScanBatchPage() {
                         </div>
                         {addable ? (
                           <Select name={`status.${item.id}`} defaultValue={status} aria-label={`Status for ${top?.title ?? item.book.title}`}>
-                            {SCAN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                            {SCAN_STATUSES.map((s) => <option key={s} value={s}>{statusWord(s, "book", "title")}</option>)}
                           </Select>
                         ) : null}
                       </div>

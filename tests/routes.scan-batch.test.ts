@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoutesStub } from "react-router";
 import { beforeAll, beforeEach, expect, test } from "vitest";
 import type { WorkCandidate } from "../app/providers/types";
 
@@ -592,4 +595,20 @@ test("looking missed books up again leaves settled and set-aside rows alone", as
   await post(batchId, { intent: "retry_missing" });
   const after = getDb().select().from(importItem).where(eq(importItem.batchId, batchId)).all();
   expect(after.map((i) => i.status)).toEqual(["needs_review", "skipped", "needs_review", "unresolved"]);
+});
+
+test("the review page names statuses in words and still sends their codes", async () => {
+  const { batchId, workId } = await fixture();
+  const { getDb } = await import("../app/db/client.server");
+  const { upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  upsertLibraryEntry(getDb(), workId, { status: "want_to_read" });
+  const route = await import("../app/routes/_app.scan_.$batchId");
+  const data = await (route.loader as any)({ request: await authedRequest(`http://x/scan/${batchId}`), params: { batchId: String(batchId) } });
+  const Stub = createRoutesStub([{ id: "batch", path: "/scan/:batchId", Component: route.default as any, loader: () => data }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: [`/scan/${batchId}`], hydrationData: { loaderData: { batch: data } } }));
+  expect(html).toContain("Already in your library — want to read");
+  const select = html.match(/<select[^>]*aria-label="Status for Ready"[\s\S]*?<\/select>/)![0];
+  expect([...select.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual([
+    ["read", "Read"], ["in_progress", "In progress"], ["want_to_read", "Want to read"], ["abandoned", "Abandoned"],
+  ]);
 });

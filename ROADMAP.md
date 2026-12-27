@@ -107,6 +107,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-26 — **Already have it:** a new book in Releases or Tidy up can be matched to a book in the library, which saves the find's id on that book and clears it, with an hour to undo. A check by author now skips anything whose id is already on a library book, so a merged duplicate stays gone under every follow.
 - 2026-12-26 — **Movies and TV, part 4:** the release check asks TMDB about followed shows and series of films. New seasons and films land in Releases, the weekly summary and, once wanted, release-day alerts. A season already listed as announced counts as new until it has a status. A check also updates episode counts.
 - 2026-12-26 — **Movies and TV, part 3:** one switch, Books, Movies & TV or Both, for every list, search and count, remembered on each device. A list it leaves empty says what the other side has. Links, phone alerts, Export, Undo and backups ignore it.
 - 2026-12-26 — **Film and show search finds short titles:** films and shows are searched apart, exact titles come first, and a year narrows it ("Fog 1988"). TMDB's combined search filled its first page with shows.

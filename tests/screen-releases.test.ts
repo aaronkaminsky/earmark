@@ -113,7 +113,8 @@ test("adding a found season puts it in its show, waits for its day, then alerts 
   await refreshScreen(db, source, { now: new Date() });
   expect(db.select().from(work).where(eq(work.id, id)).get()).toMatchObject({ posterUrl: "https://img.example/3.jpg", episodeCount: 10, unpublished: true });
 
-  const theDay = new Date(Date.now() + 5 * DAY);
+  // Midday, so it is that date here as well as in UTC: alerts go by the local day.
+  const theDay = new Date(`${date}T12:00:00Z`);
   expect(dueAlerts(db, theDay)).toEqual([]);
   await checkUnpublished(db, null, theDay);
   expect(dueAlerts(db, theDay).map((a) => [a.workId, a.push.message])).toEqual([[id, "Harbor Lights: Season 3"]]);

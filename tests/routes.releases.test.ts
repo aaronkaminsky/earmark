@@ -370,3 +370,25 @@ test("check while a check is already running starts no second run, and the loade
   expect(db.select().from(jobRun).all()).toHaveLength(before + 1);
   await untilCheckIdle();
 });
+
+test("already_have settles a find against the chosen book; its picker needs a login", async () => {
+  const db = getDb();
+  const { workId } = ingestCandidate(db, { provider: "t", externalId: "HAVE1", title: "Salt Years", authors: ["Mara Quill"], isbns: [] });
+  upsertLibraryEntry(db, workId, { status: "read" });
+  const [f] = db.select().from(follow).all();
+  const r = db.insert(release).values({
+    followId: f.id, title: "Salt Days", provider: "t", providerRef: "HAVE2", matchKey: matchKey("Salt Days", "Mara Quill"),
+    rawData: JSON.stringify({ provider: "t", externalId: "HAVE2", title: "Salt Days", authors: ["Mara Quill"], isbns: [] }),
+  }).returning().get();
+
+  const { loader } = await import("../app/routes/releases.owned");
+  const url = `http://x/releases/owned?release=${r.id}`;
+  await expect((loader as any)({ request: new Request(url) })).rejects.toMatchObject({ status: 302 });
+  expect((await (loader as any)({ request: await authedRequest(url) })).books[0]).toMatchObject({ workId, title: "Salt Years" });
+
+  await expect(post({ intent: "already_have", releaseId: String(r.id), workId: "x" })).rejects.toMatchObject({ status: 400 });
+  await expect(post({ intent: "already_have", releaseId: String(r.id), workId: "99999" })).rejects.toMatchObject({ status: 404 });
+  const res = await post({ intent: "already_have", releaseId: String(r.id), workId: String(workId) });
+  expect(res.headers.get("location")).toBe("/releases");
+  expect(db.select().from(release).where(eq(release.id, r.id)).get()!.state).toBe("dismissed");
+});

@@ -56,3 +56,13 @@ test("a season is added to its own show in watching words; a film keeps the choi
   for (const word of ["Library only", "Other series", "Add to series", ">watched</option>"]) expect(film).toContain(word);
   expect(book).toContain(">want to read</option>");
 });
+
+test("a book can be marked as one already owned; a season or film can't", () => {
+  const g = { followId: 1, targetType: "series" as const, targetId: 10, targetName: "Harbor Lights" };
+  const html = render([{ ...g, rows: [row(5, g), { ...row(6, g), mediaType: "tv" }, { ...row(7, g), mediaType: "movie" }] }]);
+  expect(rowHtml(html, 5)).toMatch(/<button[^>]*type="button"[^>]*>Already have it…<\/button>/);
+  for (const id of [6, 7]) {
+    expect(rowHtml(html, id)).toContain(`Release ${id}`);
+    expect(rowHtml(html, id)).not.toContain("Already have it");
+  }
+});

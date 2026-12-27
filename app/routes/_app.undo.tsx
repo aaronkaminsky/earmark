@@ -49,7 +49,7 @@ export default function UndoPage() {
   return (
     <div>
       <PageHeader title="Undo" />
-      <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">What you removed or merged in the last hour. Anything you changed since then stays.</p>
+      <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">What you removed, merged or matched in the last hour. Anything you changed since then stays.</p>
       {result && "error" in result ? (
         <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{result.error}</p>
       ) : null}

@@ -6,6 +6,7 @@ import type { InboxGroup } from "../lib/releases.server";
 import { isWatching } from "../lib/media";
 import { statusWord } from "../lib/status-label";
 import { useRefreshWhile } from "../lib/use-refresh-while";
+import { AlreadyHave } from "./AlreadyHave";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
@@ -54,6 +55,8 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
     else next.add(id);
     return next;
   });
+  // The row whose "Already have it…" is open; one at a time.
+  const [matching, setMatching] = useState<number | null>(null);
   const bulkId = `bulk-${group.followId}`;
 
   return (
@@ -156,7 +159,17 @@ function GroupBlock({ group, looking, open, onOpenChange }: {
                   </>
                 )}
                 {r.mediaType === "tv" ? null : <Button type="submit" name="intent" value="add_elsewhere" variant="secondary" size="sm">Other series…</Button>}
+                {isWatching(r.mediaType) ? null : (
+                  <Button
+                    type="button" variant="secondary" size="sm"
+                    aria-expanded={matching === r.id} aria-controls={`have-${r.id}`}
+                    onClick={() => setMatching(matching === r.id ? null : r.id)}
+                  >
+                    Already have it…
+                  </Button>
+                )}
               </Form>
+              {matching === r.id ? <AlreadyHave id={`have-${r.id}`} releaseId={r.id} title={r.title} /> : null}
             </li>
           ))}
         </ul>

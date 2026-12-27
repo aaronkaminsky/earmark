@@ -41,7 +41,7 @@ function hasOtherWorkId(db: Db, workId: number, provider: string, value: string)
   )).all().some((r) => r.value !== value);
 }
 
-function findByExternalId(db: Db, provider: string, value: string): number | null {
+export function findByExternalId(db: Db, provider: string, value: string): number | null {
   const [row] = db.select().from(externalId).where(and(
     eq(externalId.provider, provider), eq(externalId.value, value), eq(externalId.entityType, "work"),
   )).all();

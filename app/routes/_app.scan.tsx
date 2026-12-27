@@ -13,6 +13,7 @@ import { requireAuth } from "../lib/auth.server";
 import { anthropicApiKey, defaultVisionModel, fixtureVision } from "../lib/config.server";
 import { processBatch } from "../lib/import.server";
 import { isLibraryStatus, SCAN_STATUSES } from "../lib/library-status";
+import { statusWord } from "../lib/status-label";
 import { createBatchFromPhoto, recordVisionUsage, totalVisionSpend, waitingScans } from "../lib/scan.server";
 import { createLatest } from "../lib/latest";
 import { resizeToJpeg, type Resized } from "../lib/resize-image";
@@ -309,7 +310,7 @@ export default function ScanPage() {
             Add these as
           </span>
           <Select name="status" defaultValue="read" className="w-full">
-            {SCAN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {SCAN_STATUSES.map((s) => <option key={s} value={s}>{statusWord(s, "book", "title")}</option>)}
           </Select>
         </label>
 

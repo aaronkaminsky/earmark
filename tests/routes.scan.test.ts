@@ -376,3 +376,10 @@ test("the loader returns waiting scans and the page links each to its review", a
   expect(html).toContain("+1 more");
   expect(html).not.toContain("Added");
 });
+
+test("the capture page names statuses in words and still sends their codes", async () => {
+  const select = (await renderScan()).match(/<select[^>]*name="status"[\s\S]*?<\/select>/)![0];
+  expect([...select.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual([
+    ["read", "Read"], ["in_progress", "In progress"], ["want_to_read", "Want to read"], ["abandoned", "Abandoned"],
+  ]);
+});

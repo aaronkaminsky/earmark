@@ -45,6 +45,16 @@ test("a side story is split from its main book, kinded, and leaves the no-positi
   const group = dupes.locator("li", { has: page.getByRole("link", { name: SIDE, exact: true }) });
   await expect(group.getByRole("link", { name: MAIN, exact: true })).toBeVisible();
 
+  // Compare opens the merge preview, on screen, with both books in it. Nothing is merged.
+  await group.getByRole("link", { name: /^Compare / }).click();
+  const preview = page.getByRole("region", { name: "Merge preview" });
+  await expect(page.getByRole("region", { name: "Library maintenance" }).getByRole("heading", { name: "Library maintenance" })).toBeInViewport();
+  await expect(preview.getByRole("group", { name: "This book" }).getByRole("heading")).toContainText(MAIN);
+  await expect(preview.getByRole("group", { name: "Other book" }).getByRole("heading")).toContainText("Kindcheck Saga");
+  await expect(preview.locator("mark").filter({ hasText: "Sidestep" }).first()).toBeVisible();
+  await page.goBack();
+  await expect(dupes.getByRole("link", { name: SIDE, exact: true })).toBeVisible();
+
   await group.locator("div", { has: page.getByRole("link", { name: SIDE, exact: true }) })
     .getByRole("button", { name: "Not a duplicate" }).first().click();
   await expect(dupes.getByRole("link", { name: SIDE, exact: true })).toHaveCount(0);

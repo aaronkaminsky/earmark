@@ -106,6 +106,7 @@ test("login → scan → review → add", async ({ page }) => {
   await missed.getByRole("button", { name: "Search for A Book Nobody Stocks" }).click();
   await missed.getByRole("button", { name: "Search", exact: true }).click();
   await expect(missed.getByRole("status")).toContainText("Nothing found");
+  await expect(missed.getByLabel("Add as").locator("option")).toHaveText(["Read", "In progress", "Want to read", "Abandoned"]);
   await page.setViewportSize({ width: 412, height: 800 });
   await missed.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);

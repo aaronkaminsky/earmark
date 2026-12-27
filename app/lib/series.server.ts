@@ -3,6 +3,7 @@ import { notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import { externalId, follow, followSuppression, release, series, seriesWork } from "../db/schema";
 import { coverSql } from "./covers.server";
+import { moveReleases } from "./follows.server";
 import { isReading, isWatching, READING_SQL, WATCHING_SQL, type MediaType, type SeriesType } from "./media";
 import { normalizeSeriesName } from "./normalize";
 import { notOutYet } from "./release-date";
@@ -77,25 +78,7 @@ export function mergeSeries(db: Db, targetId: number, sourceId: number): void {
       if (!targetFollow) {
         db.update(follow).set({ targetId }).where(eq(follow.id, sourceFollow.id)).run();
       } else {
-        const sourceReleases = db.select().from(release)
-          .where(eq(release.followId, sourceFollow.id)).all();
-        const targetKeys = new Set(
-          db.select({ matchKey: release.matchKey }).from(release)
-            .where(eq(release.followId, targetFollow.id)).all()
-            .map((r) => r.matchKey),
-        );
-        for (const r of sourceReleases) {
-          if (targetKeys.has(r.matchKey)) {
-            // The target already holds a row for this exact book (e.g. the two
-            // follows share an author): the target's row is the one that
-            // continues to exist, so drop the now-redundant source row rather
-            // than repoint it into a UNIQUE-constraint collision.
-            db.delete(release).where(eq(release.id, r.id)).run();
-          } else {
-            db.update(release).set({ followId: targetFollow.id })
-              .where(eq(release.id, r.id)).run();
-          }
-        }
+        moveReleases(db, sourceFollow.id, targetFollow.id);
         db.delete(follow).where(eq(follow.id, sourceFollow.id)).run();
       }
     }

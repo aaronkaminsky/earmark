@@ -2,6 +2,7 @@ import { ActionError, notFound } from "./action-error";
 import type { Db } from "../db/client.server";
 import { and, eq, ne } from "drizzle-orm";
 import { creator, externalId, follow, followSuppression, release, work, workCreator } from "../db/schema";
+import { moveReleases } from "./follows.server";
 import type { WorkCreatorRole } from "./roles";
 
 // SQLite LIKE treats % and _ as wildcards, so an unescaped user term like "%" matches
@@ -223,7 +224,7 @@ export function mergeCreators(db: Db, targetId: number, sourceId: number): void 
     // 1-2. Repoint the source's credits one row at a time. A bulk UPDATE would hit the
     // (work_id, creator_id, role) primary key whenever both creators hold the same role on
     // the same work — which is the Craig Thompson case this merge exists to fix. Same
-    // per-row shape as mergeSeries' release repoint, for the same reason.
+    // per-row shape as moveReleases, for the same reason.
     const targetKeys = new Set(
       db.select().from(workCreator).where(eq(workCreator.creatorId, targetId)).all()
         .map((l) => `${l.workId}|${l.role}`),
@@ -259,24 +260,8 @@ export function mergeCreators(db: Db, targetId: number, sourceId: number): void 
       const [sourceFollow] = db.select().from(follow)
         .where(and(eq(follow.targetType, "creator"), eq(follow.targetId, sourceId))).all();
       if (sourceFollow) {
-        // release.followId has no ON DELETE clause and foreign_keys is ON, so the source
-        // follow can't just be deleted out from under its releases. Repoint them onto the
-        // target's follow row instead, per-row like the work_creator loop above: release_match
-        // is unique on (followId, matchKey), so a row the target already holds for the same
-        // book — even one that arrived through a different provider — is dropped rather than
-        // repointed into a collision.
-        const targetKeys = new Set(
-          db.select({ matchKey: release.matchKey }).from(release)
-            .where(eq(release.followId, targetFollow.id)).all()
-            .map((r) => r.matchKey),
-        );
-        for (const r of db.select().from(release).where(eq(release.followId, sourceFollow.id)).all()) {
-          if (targetKeys.has(r.matchKey)) {
-            db.delete(release).where(eq(release.id, r.id)).run();
-          } else {
-            db.update(release).set({ followId: targetFollow.id }).where(eq(release.id, r.id)).run();
-          }
-        }
+        // release.followId has no ON DELETE clause and foreign_keys is ON, so the finds move first.
+        moveReleases(db, sourceFollow.id, targetFollow.id);
       }
       db.delete(follow).where(and(eq(follow.targetType, "creator"), eq(follow.targetId, sourceId))).run();
     } else {

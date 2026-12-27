@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
-import { follow, followSuppression } from "../db/schema";
+import { follow, followSuppression, release } from "../db/schema";
 
 export const FOLLOW_STATUSES = ["active", "archived"] as const;
 export type FollowStatus = (typeof FOLLOW_STATUSES)[number];
@@ -57,4 +57,25 @@ export function suppressSeriesSuggestion(db: Db, seriesId: number): void {
   db.insert(followSuppression)
     .values({ targetType: "series", targetId: seriesId })
     .onConflictDoNothing().run();
+}
+
+const decided = (state: string) => state === "added" || state === "dismissed";
+
+/**
+ * Hands one follow's finds to another, for a merge. Where both found the same book the receiving follow's row stays,
+ * since a follow holds each book once; it takes on the other's answer if it has none, so a dismissal isn't lost.
+ */
+export function moveReleases(db: Db, fromFollowId: number, toFollowId: number): void {
+  const theirs = new Map(db.select().from(release).where(eq(release.followId, toFollowId)).all().map((r) => [r.matchKey, r]));
+  for (const r of db.select().from(release).where(eq(release.followId, fromFollowId)).all()) {
+    const twin = theirs.get(r.matchKey);
+    if (!twin) {
+      db.update(release).set({ followId: toFollowId }).where(eq(release.id, r.id)).run();
+      continue;
+    }
+    if (decided(r.state) && !decided(twin.state)) {
+      db.update(release).set({ state: r.state, updatedAt: r.updatedAt }).where(eq(release.id, twin.id)).run();
+    }
+    db.delete(release).where(eq(release.id, r.id)).run();
+  }
 }

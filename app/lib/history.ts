@@ -9,7 +9,13 @@ export const HISTORY_PATH = "/import/netflix";
 export type HistoryStatus = "read" | "abandoned" | "in_progress";
 
 /** `check`: more than one has the name, or it was found as the other kind. `others` are the rest of what the search gave. */
-export type Match = { at: string; check: boolean; others: ScreenHit[] } & (
+export type Match = {
+  at: string; check: boolean; others: ScreenHit[];
+  /** Found only by taking words off the name, so the user has to say it is right. */
+  guess?: true;
+  /** Which matching rules looked: what older ones couldn't find is worth another try. */
+  v?: number;
+} & (
   | { kind: "tv"; show: ScreenShow }
   | { kind: "movie"; movie: ScreenMovie }
   | { kind: null }
@@ -121,7 +127,7 @@ const ANIMATION = 16;
 
 /** Where a title starts in the review. Where two piles fit, the later one here wins: children's, barely tried, unmatched. */
 export function pileOf(item: HistoryItem, match: Match | null, choice: Choice): Pile {
-  if (!match || match.kind === null || choice.stay) return "unmatched";
+  if (!match || match.kind === null || match.guess || choice.stay) return "unmatched";
   if (match.kind === "tv") {
     if (!seasonsOf(item, match.show, choice).seasons.length) return "unmatched";
     if (labelled(item).reduce((n, s) => n + s.episodes.length + s.others, 0) === 1) return "barely";

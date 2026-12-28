@@ -130,3 +130,66 @@ test("the background run says it stopped without naming what was watched", async
   expect(maybeStartHistoryMatch(db, sourceOf([movie(1, "Fog")]))).toBe(false);
   logged.mockRestore();
 });
+
+const PLAIN = { at: NOW.toISOString(), check: false };
+const found = async (name: string, movies: string[], shows: string[] = [], kind: "movie" | "tv" = "movie") => {
+  const m = await matchItem(sourceOf(movies.map((n, i) => movie(i + 1, n)), shows.map((n, i) => show(i + 1, n))), item(name, kind), null, NOW);
+  return [m.kind === "movie" ? m.movie.title : m.kind === "tv" ? m.show.title : null, !!m.guess];
+};
+
+/** TMDB finds a film by the words it shares with the search, whatever joins them. */
+const spelled = (title: string): ScreenSource => ({ ...sourceOf([movie(1, title)]), search: async (_, { kind } = {}) => (kind === "movie" ? [{ kind, id: 1, title, year: 2019, posterUrl: null, overview: null }] : []) });
+
+test.each([
+  ["Salt & Fog", "Salt and Fog"], ["Salt & Fog", "Salt n' Fog"], ["Cafe Aeon", "Café Æon"], ["The Color of Salt", "The Colour of Salt"],
+  ["Saltrunner", "Salt Runner"], ["Salt Roads VII: Stone of Fog", "Salt Roads VII: The Stone of Fog"], ["Salt Roads: Salt Roads", "Salt Roads"], ["Salt Vol. 2", "Salt Volume 2"],
+])("%s is %s, spelled another way", async (netflix, tmdb) => {
+  expect(await matchItem(spelled(tmdb), item(netflix), null, NOW)).toMatchObject({ ...PLAIN, movie: { title: tmdb } });
+  expect((await matchItem(spelled(tmdb), item(netflix), null, NOW)).guess).toBeUndefined();
+});
+
+test("a name made only of small words is still itself", async () => {
+  expect(await found("The A", ["An"])).toEqual([null, false]);
+  expect(await found("A", ["A"])).toEqual(["A", false]);
+});
+
+test("words Netflix adds are taken off for a guess, which the user has to confirm", async () => {
+  expect(await found("Fog: IMAX", ["Fog"])).toEqual(["Fog", true]);
+  expect(await found("NOVA: Salt Works", ["Salt Works"])).toEqual(["Salt Works", true]);
+  expect(await found("Salt Works: Nova", ["NOVA: Salt Works"])).toEqual(["NOVA: Salt Works", true]);
+  expect(await found("Ann Lee's Night Ferry", ["Night Ferry"])).toEqual(["Night Ferry", true]);
+  expect(await found("Harbor Lights: Tide", [], ["Harbor Lights"])).toEqual(["Harbor Lights", true]);
+  expect(await found("Harbor Lights: Book Four", [], ["Harbor Lights"], "tv")).toEqual(["Harbor Lights", true]);
+  expect(await found("Fog: IMAX", ["Fog", "Fog: IMAX"])).toEqual(["Fog: IMAX", false]);
+  expect(await found("Fog: IMAX", ["Fog Harbor"])).toEqual([null, false]);
+});
+
+test("titles that found nothing under the old rules are looked up again, once, and nothing else is", async () => {
+  const db = createTestDb();
+  stageHistory(db, [item("Fog: IMAX"), item("Haze"), item("Mist"), item("Rain")]);
+  const old = JSON.stringify({ at: NOW.toISOString(), kind: null, check: false, others: [] });
+  const set = (id: number, status: "unresolved" | "needs_review" | "skipped", candidates: string) => db.update(importItem).set({ status, candidates }).where(eq(importItem.id, id)).run();
+  set(1, "unresolved", old);
+  set(2, "needs_review", JSON.stringify({ at: NOW.toISOString(), kind: "movie", movie: movie(2, "Haze"), check: false, others: [] }));
+  set(3, "unresolved", old);
+  set(4, "skipped", old);
+  const asked: string[] = [];
+  await runHistoryMatch(db, sourceOf([movie(1, "Fog")], [], asked), () => NOW);
+  expect([1, 2, 3, 4].map((id) => row(db, id).status)).toEqual(["needs_review", "needs_review", "unresolved", "skipped"]);
+  expect(row(db, 1).match).toMatchObject({ guess: true, movie: { title: "Fog" } });
+  expect(asked.some((a) => /Haze|Rain/.test(a))).toBe(false);
+  asked.length = 0;
+  await runHistoryMatch(db, sourceOf([movie(1, "Fog")], [], asked), () => NOW);
+  expect(asked).toEqual([]);
+});
+
+test("a guess is still a guess after it is renewed, and is looked for afresh after six months", async () => {
+  const db = createTestDb();
+  stageHistory(db, [item("Fog: IMAX")]);
+  const source = sourceOf([movie(1, "Fog")]);
+  await runHistoryMatch(db, source, () => NOW);
+  await runHistoryMatch(db, source, () => days(91));
+  expect(row(db).match).toMatchObject({ guess: true, at: days(91).toISOString() });
+  await refreshScreen(db, null, { now: days(91 + 181) });
+  expect(row(db)).toMatchObject({ status: "pending", candidates: null });
+});

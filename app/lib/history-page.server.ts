@@ -20,7 +20,7 @@ export type ReviewRow = {
   /** Netflix's name for it. */
   name: string;
   also: boolean; ticked: boolean; follow: boolean; last: string;
-  match: { kind: "movie" | "tv"; id: number; title: string; year: number | null; posterUrl: string | null; check: boolean } | null;
+  match: { kind: "movie" | "tv"; id: number; title: string; year: number | null; posterUrl: string | null; check: boolean; guess: boolean } | null;
   others: ScreenHit[];
   /** `here` is the status it already has in the library. */
   seasons: (SeasonView & { here: string | null })[];
@@ -51,12 +51,12 @@ function reviewRow(db: Db, r: HistoryRow, pile: Pile): ReviewRow {
   };
   if (m?.kind === "movie") {
     const f = filmOf(r.item, m.movie, r.choice);
-    row.match = { kind: "movie", id: m.movie.id, title: m.movie.title, year: m.movie.releaseDate ? Number(m.movie.releaseDate.slice(0, 4)) : null, posterUrl: m.movie.posterUrl, check: m.check };
+    row.match = { kind: "movie", id: m.movie.id, title: m.movie.title, year: m.movie.releaseDate ? Number(m.movie.releaseDate.slice(0, 4)) : null, posterUrl: m.movie.posterUrl, check: m.check, guess: !!m.guess && !r.choice.stay };
     row.film = { status: f.status, last: f.last, times: f.viewings.length, here: statusOf(db, movieHere(db, m.movie)) };
   } else if (m?.kind === "tv") {
     const { seasons, unplaced } = seasonsOf(r.item, m.show, r.choice);
     const seriesId = seriesHere(db, m.show.id);
-    row.match = { kind: "tv", id: m.show.id, title: m.show.title, year: m.show.year, posterUrl: m.show.posterUrl, check: m.check };
+    row.match = { kind: "tv", id: m.show.id, title: m.show.title, year: m.show.year, posterUrl: m.show.posterUrl, check: m.check, guess: !!m.guess && !r.choice.stay };
     row.seasons = seasons.map((s) => ({ ...s, here: seriesId === null ? null : statusOf(db, seasonHere(db, seriesId, m.show.seasons.find((x) => x.number === s.number)!)) }));
     row.unplaced = unplaced;
     row.places = m.show.seasons.map((s) => s.number);

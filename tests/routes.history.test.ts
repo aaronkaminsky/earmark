@@ -184,3 +184,21 @@ test("a season given up on says where, and when", async () => {
   expect(html).toContain("Stopped at episode 1 of 3 · last watched Mar 2, 2020");
   expect(html).toContain("from Netflix history");
 });
+
+test("a likely answer is filled in for the user to confirm, and a near miss is offered", async () => {
+  await loaded([film("Salt Years: IMAX"), film("Years")]);
+  const [guess, near] = await rowsOf("?pile=unmatched");
+  expect(guess).toMatchObject({ name: "Salt Years: IMAX", ticked: false, match: { title: "Salt Years", guess: true } });
+  expect(near).toMatchObject({ name: "Years", match: null, others: [{ title: "Salt Years" }] });
+  const html = await render("?pile=unmatched");
+  expect(html).toContain("Is this it?");
+  expect(html).toContain("Perhaps Salt Years");
+  const id = await idOf("Salt Years: IMAX");
+  await post({ intent: "leave", shown: [id], ticked: [] });
+  await post({ intent: "put_back", id });
+  await vi.waitFor(async () => expect((await load()).waiting).toBe(0));
+  expect((await rowsOf("?pile=unmatched"))[0]).toMatchObject({ ticked: false, match: { guess: true } });
+  await post({ intent: "tick", id, on: "1" });
+  await post({ intent: "add", shown: [id], ticked: [id] });
+  expect((await load("?pile=done")).done).toMatchObject([{ name: "Salt Years: IMAX", added: true }]);
+});

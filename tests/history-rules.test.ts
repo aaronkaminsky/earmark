@@ -94,3 +94,9 @@ test("only what is probably the user's starts ticked, and a row matched by hand 
   const matched = pileOf(film(["2019-01-01", 80]), asFilm(fog()), { stay: true });
   expect([matched, isTicked(matched, { stay: true })]).toEqual(["unmatched", true]);
 });
+
+test("a guess waits with the unmatched, unticked", () => {
+  const guess: Match = { ...asFilm(fog()), guess: true };
+  const pile = pileOf(film(["2019-01-01", 80]), guess, {});
+  expect([pile, isTicked(pile, {}), isTicked(pile, { tick: true })]).toEqual(["unmatched", false, true]);
+});

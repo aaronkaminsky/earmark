@@ -1,7 +1,7 @@
 # Load Netflix viewing history
 
 Part 2 of Movies and TV (`2026-12-26-movies-tv-design.md`), now that the file's layout is known. Where the two differ, this
-one holds. Titles here are invented. Status: awaiting approval.
+one holds. Titles here are invented. Status: approved 2026-12-27.
 
 ## Why
 

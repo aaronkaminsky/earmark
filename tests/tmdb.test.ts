@@ -80,24 +80,24 @@ test("matching a film asks only for films, and for its own year first", async ()
 });
 
 test("a show comes with its numbered seasons in order, without the specials", async () => {
-  answer = json({ id: 5, name: "Harbor Lights", first_air_date: "2019-03-01", seasons: [
+  answer = json({ id: 5, name: "Harbor Lights", first_air_date: "2019-03-01", genres: [{ id: 16, name: "Animation" }, { id: 10762, name: "Kids" }], seasons: [
     { id: 52, season_number: 2, episode_count: 0, air_date: null },
     { id: 50, season_number: 0, episode_count: 3, air_date: "2018-01-01" },
-    { id: 51, season_number: 1, episode_count: 10, air_date: "2019-03-01", overview: "First.", poster_path: "/s1.jpg" },
+    { id: 51, season_number: 1, name: "The First", episode_count: 10, air_date: "2019-03-01", overview: "First.", poster_path: "/s1.jpg" },
   ] });
   const show = await source().show(5);
-  expect(show).toMatchObject({ id: 5, title: "Harbor Lights", year: 2019 });
+  expect(show).toMatchObject({ id: 5, title: "Harbor Lights", year: 2019, genres: [16, 10762] });
   expect(show!.seasons).toEqual([
-    { id: 51, number: 1, episodes: 10, releaseDate: "2019-03-01", overview: "First.", posterUrl: "https://image.tmdb.org/t/p/w342/s1.jpg" },
-    { id: 52, number: 2, episodes: null, releaseDate: null, overview: null, posterUrl: null },
+    { id: 51, number: 1, episodes: 10, name: "The First", releaseDate: "2019-03-01", overview: "First.", posterUrl: "https://image.tmdb.org/t/p/w342/s1.jpg" },
+    { id: 52, number: 2, episodes: null, name: null, releaseDate: null, overview: null, posterUrl: null },
   ]);
 });
 
 test("a film says which collection it is in, and a collection lists its films", async () => {
-  answer = json({ id: 1, title: "Night Ferry", release_date: "2021-06-04", belongs_to_collection: { id: 70, name: "Night Ferry Collection" } });
-  expect(await source().movie(1)).toMatchObject({ id: 1, collectionId: 70 });
-  answer = json({ id: 2, title: "Fog", release_date: "" });
-  expect(await source().movie(2)).toMatchObject({ collectionId: null, releaseDate: null });
+  answer = json({ id: 1, title: "Night Ferry", release_date: "2021-06-04", belongs_to_collection: { id: 70, name: "Night Ferry Collection" }, genres: [{ id: 18, name: "Drama" }], runtime: 95 });
+  expect(await source().movie(1)).toMatchObject({ id: 1, collectionId: 70, genres: [18], runtime: 95 });
+  answer = json({ id: 2, title: "Fog", release_date: "", runtime: 0 });
+  expect(await source().movie(2)).toMatchObject({ collectionId: null, releaseDate: null, genres: [], runtime: null });
   answer = json({ id: 70, parts: [{ id: 1, title: "Night Ferry", release_date: "2021-06-04" }, { id: 3, title: "Night Ferry Returns", release_date: "", overview: "Later." }] });
   expect(await source().collection!(70)).toEqual([
     { id: 1, title: "Night Ferry", releaseDate: "2021-06-04", posterUrl: null, overview: null },

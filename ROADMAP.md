@@ -44,7 +44,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
-- **Movies and TV, part 2.** The rest is done. Left: load viewing history from the services' own files, once they arrive. Spec: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`.
+- **Movies and TV, part 2.** The rest is done. Left: load viewing history from the services' own files. Netflix is under way: reading and matching are in, the review page is next. Specs: `docs/superpowers/specs/2026-12-26-movies-tv-design.md`, `docs/superpowers/specs/2026-12-27-netflix-history-design.md`. Prime Video, Peacock and Disney+ wait for a file.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.

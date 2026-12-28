@@ -64,7 +64,9 @@ function labelled(item: HistoryItem): HistorySeason[] {
 
 function placeOf(s: HistorySeason, show: ScreenShow, choice: Choice): number | null {
   const known = (n: number | null | undefined) => (n != null && show.seasons.some((x) => x.number === n) ? n : null);
-  const own = known(choice.places?.[s.label]) ?? known(s.number);
+  // Netflix splits some shows differently, so its Season 8 can be older than TMDB's.
+  const late = show.seasons.some((x) => x.number === s.number && x.releaseDate && x.releaseDate > s.last);
+  const own = known(choice.places?.[s.label]) ?? (late ? null : known(s.number));
   if (own !== null || s.number !== null) return own;
   const name = normalizeSeriesName(s.label);
   const named = name ? show.seasons.find((x) => x.name && normalizeSeriesName(x.name) === name) : undefined;

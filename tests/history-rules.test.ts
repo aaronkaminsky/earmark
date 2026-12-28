@@ -100,3 +100,12 @@ test("a guess waits with the unmatched, unticked", () => {
   const pile = pileOf(film(["2019-01-01", 80]), guess, {});
   expect([pile, isTicked(pile, {}), isTicked(pile, { tick: true })]).toEqual(["unmatched", false, true]);
 });
+
+test("a season that wasn't out yet when it was watched has another number at TMDB", () => {
+  const s = show([10, 10]);
+  s.seasons[0].releaseDate = "2010-01-01";
+  s.seasons[1].releaseDate = "2023-01-01";
+  const item = tv(watched("Season 1", 1, upTo(10)), watched("Season 2", 2, upTo(10)));
+  expect(seasonsOf(item, s, {})).toMatchObject({ seasons: [{ number: 1 }], unplaced: ["Season 2"] });
+  expect(seasonsOf(item, s, { places: { "Season 2": 2 } })).toMatchObject({ seasons: [{ number: 1 }, { number: 2 }], unplaced: [] });
+});

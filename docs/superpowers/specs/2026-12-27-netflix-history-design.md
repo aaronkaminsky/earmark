@@ -55,11 +55,14 @@ Items are looked up at TMDB in the background, as scans are, with progress on th
 minutes. It survives a restart, and an outage leaves the rest waiting to be tried again. This sends the titles being looked
 up to TMDB, as the Add page does, and nothing else: no dates, profile names or account details.
 
-A match counts only if the names agree once tidied. If several share the name, the most popular is used, marked "Check
-this", with the others one press away. Something with no film match is tried as a show, and the reverse. A name that fits only once
+A match counts only if the names agree once tidied. If several share the name, those that came out after it was watched are
+passed over, a year Netflix gives settles it, and of several shows the one whose seasons fit is used. If that still leaves
+more than one, the most popular is used, marked "Check this", with the others one press away. If all came out too late, the
+first is only a guess. Something with no film match is tried as a show, and the reverse. A name that fits only once
 words are taken off ("Fog: IMAX", "NOVA: Salt Works") is a guess: filled in under "Couldn't match", unticked, for the user to
 confirm. When these rules improve, what they couldn't match is looked up again. A season is placed
-by its number; "Limited Series" is season 1 of a show with only one. A season TMDB doesn't have is left for the user to place.
+by its number; "Limited Series" is season 1 of a show with only one. A season TMDB doesn't
+have, or dates after it was watched, is left for the user to place.
 
 ## The review page
 

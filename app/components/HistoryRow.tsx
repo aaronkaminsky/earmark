@@ -1,11 +1,12 @@
 import { type FormEvent, useState } from "react";
 import { useFetcher } from "react-router";
+import { SERVICES, type Service } from "../lib/history";
 import type { ReviewRow } from "../lib/history-page.server";
 import { formatReadDate } from "../lib/read-date";
 import { statusWord } from "../lib/status-label";
 import { cn } from "../lib/cn";
 import { TEXT_BUTTON } from "../lib/ui";
-import type { action } from "../routes/_app.import_.netflix";
+import type { historyAction } from "../lib/history-route.server";
 import type { ScreenHit } from "../providers/types";
 import { Button } from "./Button";
 import { CoverThumb } from "./CoverThumb";
@@ -17,8 +18,21 @@ const QUIET = "text-gray-500 dark:text-gray-400";
 const SMALL = "min-h-0! px-2! py-1! text-xs!";
 const HISTORY_STATUSES = ["read", "abandoned", "in_progress"];
 
-function StatusPick({ label, status, here, onPick }: { label: string; status: string; here: string | null; onPick: (status: string) => void }) {
-  if (here) return <span className={QUIET}>In your library: {statusWord(here, "tv", "title")}</span>;
+/** The status it would be added with. Something in the library keeps its own, unless the user marks it watched. */
+function StatusPick({ label, status, here, finish, onPick, onFinish }: {
+  label: string; status: string; here: string | null; finish: boolean; onPick: (status: string) => void; onFinish: (on: boolean) => void;
+}) {
+  if (here === "read" || here === "excluded") return <span className={QUIET}>In your library: {statusWord(here, "tv", "title")}</span>;
+  if (here) {
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <span className={!finish && status === "read" ? "text-amber-700 dark:text-amber-400" : QUIET}>
+          In your library: {statusWord(here, "tv", "title")}{finish ? ", will be marked watched" : status === "read" ? ", but watched here" : ""}
+        </span>
+        <Button type="button" variant="secondary" size="sm" aria-label={finish ? `Keep ${label} as it is` : `Mark ${label} watched`} onClick={() => onFinish(!finish)}>{finish ? "Keep as it is" : "Mark it watched"}</Button>
+      </span>
+    );
+  }
   return (
     <span className="flex items-center gap-2">
       <Select value={status} onChange={(e) => onPick(e.target.value)} aria-label={`Status of ${label}`} className={SMALL}>
@@ -31,7 +45,7 @@ function StatusPick({ label, status, here, onPick }: { label: string; status: st
 
 /** Choosing another film or show: what the lookup found besides, and a search. */
 function FindMatch({ row, onMatch, busy }: { row: ReviewRow; onMatch: (h: ScreenHit) => void; busy: boolean }) {
-  const search = useFetcher<typeof action>();
+  const search = useFetcher<typeof historyAction>();
   const [q, setQ] = useState(row.name);
   const hits = search.data && "hits" in search.data ? search.data.hits : row.others;
   const run = (e: FormEvent) => {
@@ -60,8 +74,8 @@ function FindMatch({ row, onMatch, busy }: { row: ReviewRow; onMatch: (h: Screen
 }
 
 /** One title: what it was matched to, what adding it would record, and ways to change either. */
-export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow; ticked: boolean; onTick: (on: boolean) => void; onMatched: () => void }) {
-  const save = useFetcher<typeof action>();
+export function HistoryRow({ service, row, ticked, onTick, onMatched }: { service: Service; row: ReviewRow; ticked: boolean; onTick: (on: boolean) => void; onMatched: () => void }) {
+  const save = useFetcher<typeof historyAction>();
   const [finding, setFinding] = useState(false);
   const id = String(row.id);
   const choose = (fields: Record<string, string>) => save.submit({ intent: "choose", id, ...fields }, { method: "post" });
@@ -84,7 +98,7 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
           {m?.guess || m?.check ? <span className="text-amber-700 dark:text-amber-400">{m.guess ? "Is this it? Tick it if so" : "Check this"}</span> : null}
           {row.also ? <span className={QUIET}>Also on another profile</span> : null}
         </p>
-        {m && m.title !== row.name ? <p className={cn("text-xs", QUIET)}>Netflix calls it {row.name}</p> : null}
+        {m && m.title !== row.name ? <p className={cn("text-xs", QUIET)}>{SERVICES[service].name} calls it {row.name}</p> : null}
         {m ? null : <p className={QUIET}>{formatReadDate(row.last)}</p>}
         {near ? (
           <p className="flex flex-wrap items-center gap-2">
@@ -95,7 +109,7 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
         {row.film ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={QUIET}>{formatReadDate(row.film.last)}{row.film.times > 1 ? `, watched ${row.film.times} times` : ""}</span>
-            <StatusPick label={row.name} status={row.film.status} here={row.film.here} onPick={(status) => choose({ status })} />
+            <StatusPick label={row.name} status={row.film.status} here={row.film.here} finish={row.film.finish} onPick={(status) => choose({ status })} onFinish={(on) => choose({ finish: on ? "1" : "0" })} />
           </div>
         ) : null}
         {row.seasons.length ? (
@@ -111,14 +125,15 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
                   {s.status !== "read" && s.stoppedAt ? `, stopped at ${s.stoppedAt}` : ""} · {formatReadDate(s.last)}
                 </span>
                 {s.off ? <span className={QUIET}>Left out</span>
-                  : <StatusPick label={`season ${s.number} of ${row.name}`} status={s.status} here={s.here} onPick={(status) => choose({ season: String(s.number), status })} />}
+                  : <StatusPick label={`season ${s.number} of ${row.name}`} status={s.status} here={s.here} finish={s.finish} onPick={(status) => choose({ season: String(s.number), status })}
+                    onFinish={(on) => choose({ season: String(s.number), finish: on ? "1" : "0" })} />}
               </li>
             ))}
           </ul>
         ) : null}
         {row.unplaced.map((label) => (
           <label key={label} className="flex flex-wrap items-center gap-2 text-amber-700 dark:text-amber-400">
-            {label ? `“${label}” isn't a season TMDB lists.` : "Netflix doesn't say which season this was."}
+            {label ? `“${label}” isn't a season TMDB lists.` : `${SERVICES[service].name} doesn't say which season this was.`}
             <Select value="" onChange={(e) => choose({ label, season: e.target.value })} aria-label={`Season for ${label || "the rest"} of ${row.name}`} className={SMALL}>
               <option value="">Left out</option>
               {row.places.map((n) => <option key={n} value={n}>It's season {n}</option>)}

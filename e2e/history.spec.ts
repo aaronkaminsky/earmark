@@ -42,7 +42,7 @@ test("load a Netflix file, sort it over two sittings, add what is yours and undo
 
   // Leaving and coming back finds it as it was.
   await page.goto("/import");
-  await page.getByRole("link", { name: "Carry on with the review" }).click();
+  await page.getByRole("link", { name: "Carry on with the Netflix review" }).click();
   await expect(page.getByRole("checkbox", { name: "Add Salt Years" })).not.toBeChecked();
   await expect(page.getByLabel("Status of season 2 of Salt Roads")).toHaveValue("in_progress");
 
@@ -71,4 +71,35 @@ test("load a Netflix file, sort it over two sittings, add what is yours and undo
   await expect(page.getByRole("checkbox", { name: "Add Salt Roads" })).toBeChecked();
   await page.goto("/library?q=salt+roads");
   await expect(page.locator("tbody tr", { hasText: "Salt Roads" })).toHaveCount(0);
+});
+
+test("load a Prime Video file, see where it stopped, and mark watched what was left unfinished", async ({ page }) => {
+  await login(page);
+  const row = (title: string, day: string, material = "Full") => `${material},${day}T18:00:00Z,2400.5,VOD,"${title}",00000`;
+  const head = "Material Type Description,Playback Start Datetime (UTC),Seconds Viewed,Stream Type,Title,Zipcode";
+  const load = async (path: string, ...rows: string[]) => {
+    await page.goto(path);
+    if (path !== "/import") await page.getByText("Load a newer file").click();
+    await page.getByLabel("Prime Video viewing file").setInputFiles({ name: "Viewing History.csv", mimeType: "text/csv", buffer: Buffer.from([head, ...rows].join("\n")) });
+    await expect(page.getByText("1 show and 0 films. Not counted: 1 promo, trailer or live stream")).toBeVisible();
+    await page.getByRole("button", { name: "Look these up" }).click();
+    await page.waitForURL("/import/prime");
+  };
+  const two = [row("Winter 1.1-Salt Roads - Season 1", "2021-03-01"), row("Winter 1.2-Salt Roads - Season 1", "2021-03-02")];
+  await load("/import", ...two, row("Harbor Lights", "2021-03-02", "Promo"));
+  await expect(page.locator("li", { hasText: "Salt Roads" }).first()).toContainText("2 of 4 episodes, stopped at 2", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Add 1 ticked" }).click();
+  await expect(page.getByRole("link", { name: "Done 1" })).toBeVisible();
+  await page.getByRole("link", { name: "Done 1" }).click();
+  await page.getByRole("link", { name: "Salt Roads" }).click();
+  await page.getByRole("link", { name: "Season 1", exact: true }).click();
+  await expect(page.getByText("Stopped at episode 2 of 4 · last watched Mar 2, 2021")).toBeVisible();
+
+  // The same season, finished at Netflix.
+  await page.goto("/import/netflix");
+  await page.getByRole("link", { name: /^Probably yours/ }).click();
+  const roads = page.locator("li", { hasText: "Salt Roads" }).first();
+  await expect(roads).toContainText("In your library: Abandoned, but watched here");
+  await page.getByRole("button", { name: "Mark season 1 of Salt Roads watched" }).click();
+  await expect(roads).toContainText("will be marked watched");
 });

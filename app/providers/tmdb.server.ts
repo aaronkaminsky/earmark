@@ -71,6 +71,10 @@ export function tmdbSource(db: Db, token: string): ScreenSource {
       const r = await one<{ parts?: Raw[] }>(`/collection/${id}`);
       return r && (r.parts ?? []).flatMap((p) => (p.title ? [{ id: p.id, title: p.title, ...facts(p, p.release_date) }] : []));
     },
+    async episodes(showId, season) {
+      const r = await one<{ episodes?: { episode_number: number; name?: string }[] }>(`/tv/${showId}/season/${season}`);
+      return r && (r.episodes ?? []).map((e) => ({ number: e.episode_number, name: e.name || null }));
+    },
     async show(id) {
       const r = await one<Raw & { seasons?: RawSeason[] }>(`/tv/${id}`);
       if (!r?.name) return null;

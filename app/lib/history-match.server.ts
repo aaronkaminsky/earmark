@@ -1,10 +1,10 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { importItem } from "../db/schema";
 import { ProviderUnavailableError } from "../providers/http.server";
 import type { ScreenHit, ScreenShow, ScreenSource } from "../providers/types";
-import type { Match, MatchStub } from "./history";
-import { netflixBatch } from "./history.server";
+import { placeOf, SERVICE_KEYS, type Match, type MatchStub } from "./history";
+import { historyBatch } from "./history.server";
 import type { HistoryItem } from "./netflix";
 import { guessesOf, nameKey, namesOf } from "./history-names";
 import { normalizeSeriesName } from "./normalize";
@@ -16,15 +16,40 @@ const RULES = 2;
 
 type Extra = Pick<Match, "check" | "others" | "guess">;
 
-/** The film or show itself, as a match. */
-export async function fetchMatch(source: ScreenSource, { kind, id }: MatchStub, now: Date, more: Extra = { check: false, others: [] }): Promise<Match | null> {
+const EPISODE_NUMBER = /^(?:Episode|Chapter) (\d{1,3})\b/i;
+
+/** TMDB's numbers for the episodes this item only names, by the season's label. */
+async function numbersOf(source: ScreenSource, item: HistoryItem, show: ScreenShow): Promise<Match["numbers"]> {
+  const numbers: NonNullable<Match["numbers"]> = {};
+  for (const s of item.seasons) {
+    const season = s.names?.length ? placeOf(s, show, {}) : null;
+    if (season === null) continue;
+    const list = (await source.episodes?.(show.id, season)) ?? [];
+    const byName = new Map(list.flatMap((e) => (e.name ? [[nameKey(e.name), e.number] as const] : [])));
+    const known = new Set(list.map((e) => e.number));
+    const found: Record<string, number> = {};
+    for (const name of s.names!) {
+      const said = Number(EPISODE_NUMBER.exec(name)?.[1] ?? NaN);
+      // "Chapter 6: Every Day" may be plain "Every Day" at TMDB.
+      const n = byName.get(nameKey(name)) ?? byName.get(nameKey(name.replace(/^[^:]+:\s+/, ""))) ?? (known.has(said) ? said : undefined);
+      if (n !== undefined && !Object.values(found).includes(n)) found[name] = n;
+    }
+    if (Object.keys(found).length) numbers[s.label] = found;
+  }
+  return Object.keys(numbers).length ? numbers : undefined;
+}
+
+/** The film or show itself, as a match for this item. */
+export async function fetchMatch(source: ScreenSource, { kind, id }: MatchStub, item: HistoryItem, now: Date, more: Extra = { check: false, others: [] }): Promise<Match | null> {
   const base = { at: now.toISOString(), ...more };
   if (kind === "movie") {
     const movie = await source.movie(id);
     return movie && { ...base, kind, movie };
   }
   const show = await source.show(id);
-  return show && { ...base, kind, show };
+  if (!show) return null;
+  const numbers = await numbersOf(source, item, show);
+  return { ...base, ...(numbers ? { numbers } : {}), kind, show };
 }
 
 const daysOf = (item: HistoryItem) => [...item.sittings.map((s) => s.day), ...item.seasons.flatMap((s) => [s.first, s.last])].sort();
@@ -36,7 +61,8 @@ function misfit(item: HistoryItem, show: ScreenShow): number {
   for (const s of item.seasons) {
     if (s.number === null) continue;
     const season = show.seasons.find((x) => x.number === s.number);
-    const top = Math.max(0, ...s.episodes);
+    // Without numbers, how many there were says as much as can be known.
+    const top = Math.max(s.others && !s.episodes.length ? s.others : 0, ...s.episodes);
     if (!season || (season.episodes !== null && top > season.episodes) || (season.releaseDate && season.releaseDate > s.last)) wrong++;
     else if (top && top === season.episodes) exact++;
   }
@@ -62,7 +88,7 @@ async function bestShow(source: ScreenSource, item: HistoryItem, hits: ScreenHit
  * added are taken off, as a guess. Anything else is only offered.
  */
 export async function matchItem(source: ScreenSource, item: HistoryItem, stub: MatchStub | null, now: Date, before?: Extra): Promise<Match> {
-  const again = stub && await fetchMatch(source, stub, now, before);
+  const again = stub && await fetchMatch(source, stub, item, now, before);
   if (again) return again;
   const seen = new Map<string, ScreenHit>();
   const kinds = item.kind === "movie" ? ["movie", "tv"] as const : ["tv", "movie"] as const;
@@ -73,7 +99,7 @@ export async function matchItem(source: ScreenSource, item: HistoryItem, stub: M
   let late: ScreenHit | null = null;
   const take = (hit: ScreenHit, check: boolean, guess: boolean) => {
     seen.delete(`${hit.kind} ${hit.id}`);
-    return fetchMatch(source, { kind: hit.kind, id: hit.id }, now, { check, others: [...seen.values()].slice(0, OTHERS), ...(guess ? { guess } : {}) });
+    return fetchMatch(source, { kind: hit.kind, id: hit.id }, item, now, { check, others: [...seen.values()].slice(0, OTHERS), ...(guess ? { guess } : {}) });
   };
   const look = async (name: string, kind: ScreenHit["kind"], guess: boolean): Promise<Match | null> => {
     const hits = await source.search(name, { kind });
@@ -115,9 +141,9 @@ const DAY_MS = 86_400_000;
 
 /** Rows not looked up yet, those still undecided whose match is getting old, and those older rules couldn't match. */
 function dueForMatch(db: Db, now: Date) {
-  const batchId = netflixBatch(db);
-  if (batchId === null) return [];
-  return db.select().from(importItem).where(and(eq(importItem.batchId, batchId), sql`(${importItem.status} = 'pending' OR (
+  const batches = SERVICE_KEYS.flatMap((s) => historyBatch(db, s) ?? []);
+  if (!batches.length) return [];
+  return db.select().from(importItem).where(and(inArray(importItem.batchId, batches), sql`(${importItem.status} = 'pending' OR (
     ${importItem.status} IN ('needs_review', 'unresolved') AND json_extract(${importItem.candidates}, '$.at') < ${new Date(now.getTime() - RENEW_DAYS * DAY_MS).toISOString()})
     OR (${importItem.status} = 'unresolved' AND COALESCE(json_extract(${importItem.candidates}, '$.v'), 1) < ${RULES}))`))
     .orderBy(importItem.id).all();

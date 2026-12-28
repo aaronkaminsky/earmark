@@ -1,37 +1,52 @@
-import { type ChangeEvent, useMemo, useState } from "react";
+import { type ChangeEvent, type ReactNode, useMemo, useState } from "react";
 import { useFetcher } from "react-router";
-import { groupHistory, profilesOf, readNetflixCsv, type NetflixRow } from "../lib/netflix";
-import type { action } from "../routes/_app.import_.netflix";
+import { SERVICES, type Service } from "../lib/history";
+import type { historyAction } from "../lib/history-route.server";
+import { groupHistory, profilesOf, readNetflixCsv, type HistoryItem, type NetflixRow } from "../lib/netflix";
+import { groupPrime, readPrimeCsv, type PrimeRow } from "../lib/prime";
 import { Button } from "./Button";
 import { Select } from "./Select";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-/** Choosing Netflix's file and whose viewing to take. The file is read here, and only that profile's titles are sent. */
-export function HistoryLoad() {
-  const fetcher = useFetcher<typeof action>();
-  const [rows, setRows] = useState<NetflixRow[] | null>(null);
+const FILES: Record<Service, { which: ReactNode; extras: [string, string] }> = {
+  netflix: { which: <><code>ViewingActivity.csv</code> from the CONTENT_INTERACTION folder of your Netflix download</>, extras: ["trailer or clip", "trailers and clips"] },
+  prime: { which: <><code>Viewing History.csv</code> from your Amazon download</>, extras: ["promo, trailer or live stream", "promos, trailers and live streams"] },
+};
+
+type Read = { service: "netflix"; rows: NetflixRow[] } | { service: "prime"; rows: PrimeRow[] };
+type Found = { items: HistoryItem[]; extras: number; tooShort: number };
+
+/** Choosing a service's file, and at Netflix whose viewing to take. The file is read here, and only what the review needs is sent. */
+export function HistoryLoad({ service }: { service: Service }) {
+  const fetcher = useFetcher<typeof historyAction>();
+  const [read, setRead] = useState<Read | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState("");
-  const profiles = useMemo(() => profilesOf(rows ?? []), [rows]);
-  const found = useMemo(() => (rows && profile ? groupHistory(rows, profile) : null), [rows, profile]);
+  const profiles = useMemo(() => (read?.service === "netflix" ? profilesOf(read.rows) : []), [read]);
+  const found = useMemo((): Found | null => {
+    if (read?.service === "prime") return groupPrime(read.rows);
+    return read && profile ? groupHistory(read.rows, profile) : null;
+  }, [read, profile]);
   const shows = found?.items.filter((i) => i.kind === "tv").length ?? 0;
   const sending = fetcher.state !== "idle";
+  const { name, path } = SERVICES[service];
 
   async function onPick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.currentTarget.files?.[0];
     if (!file) return;
-    setRows(null);
+    setRead(null);
     setProfile("");
     setError(null);
     try {
-      const read = readNetflixCsv(await file.text());
-      if ("error" in read) setError(read.error);
-      else if (!read.rows.length) setError("That file has no viewing in it.");
+      const text = await file.text();
+      const got = service === "netflix" ? { service, ...readNetflixCsv(text) } : { service, ...readPrimeCsv(text) };
+      if ("error" in got) setError(got.error);
+      else if (!got.rows.length) setError("That file has no viewing in it.");
       else {
-        setRows(read.rows);
+        setRead(got);
         // With one profile there is nothing to choose.
-        const all = profilesOf(read.rows);
+        const all = got.service === "netflix" ? profilesOf(got.rows) : [];
         if (all.length === 1) setProfile(all[0].name);
       }
     } catch {
@@ -43,12 +58,10 @@ export function HistoryLoad() {
   return (
     <div className="max-w-xl space-y-3 text-sm">
       <label className="block">
-        <span className="mb-1 block text-gray-600 dark:text-gray-300">
-          Choose <code>ViewingActivity.csv</code> from the CONTENT_INTERACTION folder of your Netflix download.
-        </span>
-        <input type="file" accept=".csv,text/csv" onChange={onPick} aria-label="Netflix viewing file" className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-gray-200 file:bg-white file:px-3 file:py-2 file:font-medium dark:file:border-gray-700 dark:file:bg-gray-900 dark:file:text-gray-100" />
+        <span className="mb-1 block text-gray-600 dark:text-gray-300">Choose {FILES[service].which}.</span>
+        <input type="file" accept=".csv,text/csv" onChange={onPick} aria-label={`${name} viewing file`} className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-gray-200 file:bg-white file:px-3 file:py-2 file:font-medium dark:file:border-gray-700 dark:file:bg-gray-900 dark:file:text-gray-100" />
       </label>
-      {rows ? (
+      {profiles.length ? (
         <label className="flex items-center gap-2">
           Your profile
           <Select value={profile} onChange={(e) => setProfile(e.target.value)}>
@@ -60,9 +73,9 @@ export function HistoryLoad() {
       {found ? (
         <>
           <p>
-            {count(shows, "show")} and {count(found.items.length - shows, "film")}. Not counted: {count(found.extras, "trailer or clip", "trailers and clips")}, and {count(found.tooShort, "title")} watched for under 5 minutes.
+            {count(shows, "show")} and {count(found.items.length - shows, "film")}. Not counted: {count(found.extras, ...FILES[service].extras)}, and {count(found.tooShort, "title")} watched for under 5 minutes.
           </p>
-          <Button type="button" disabled={sending || !found.items.length} onClick={() => fetcher.submit({ intent: "load", items: JSON.stringify(found.items) }, { method: "post", action: "/import/netflix" })}>
+          <Button type="button" disabled={sending || !found.items.length} onClick={() => fetcher.submit({ intent: "load", items: JSON.stringify(found.items) }, { method: "post", action: path })}>
             {sending ? "Loading…" : "Look these up"}
           </Button>
           <p className="text-xs text-gray-500 dark:text-gray-400">

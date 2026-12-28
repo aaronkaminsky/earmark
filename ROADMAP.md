@@ -44,7 +44,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
 - **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
-- **Movies and TV: history from other services.** Netflix is done. Prime Video, Peacock and Disney+ wait for a file from each; the review page and rules can be reused once a file's layout is known.
+- **Movies and TV: history from other services.** Netflix and Prime Video are done. Peacock and Disney+ wait for a file from each: a new one needs a reader like `app/lib/prime.ts`, an entry in `SERVICES` and a page.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
@@ -101,6 +101,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-28 — **Prime Video history:** Import takes Prime's `Viewing History.csv` into a review of its own, beside Netflix's. Prime names episodes without numbering them, so their numbers come from TMDB. In both reviews, something the library has as unfinished can be marked watched. Spec: `docs/superpowers/specs/2026-12-28-prime-history-design.md`.
 - 2026-12-28 — **Netflix history:** Import takes Netflix's `ViewingActivity.csv`, drops trailers and moments, matches the rest at TMDB and sorts it into piles to review: probably yours, children's, barely tried, couldn't match. Nothing is added until ticked, and each Add can be undone. A half-watched season comes in as Abandoned with the episode it stopped at, unless you press Pick up again. Imported shows aren't followed or suggested unless asked. Spec: `docs/superpowers/specs/2026-12-27-netflix-history-design.md`.
 - 2026-12-27 — **Compare before merging:** each possible duplicate in Tidy up has a Compare link that opens the merge preview for its two books. The scan pages, Add and a creator's backlist name statuses in words.
 - 2026-12-26 — **Safer duplicate merging:** near-identical titles have the words that differ marked, in Tidy up and when merging from a book page. The merge preview lists the creators, ISBNs and source ids the kept book ends up with, and says which come from the other. Its search takes part of a word, puts the best matches first and says when there are more.

@@ -3,14 +3,11 @@ import type { Db } from "../db/client.server";
 import { consumptionEvent, importBatch, importItem, libraryEntry } from "../db/schema";
 import { addConsumptionEvent, upsertLibraryEntry } from "./catalog.server";
 import { getSeriesFollow, setSeriesFollowStatus, suppressSeriesSuggestion } from "./follows.server";
-import { filmOf, HISTORY_PATH, seasonsOf, type Choice, type HistoryStatus, type Match, type MatchStub } from "./history";
+import { filmOf, numbered, seasonsOf, SERVICE_KEYS, SERVICES, type Choice, type HistoryStatus, type Match, type MatchStub, type Service } from "./history";
 import { addReading, readingsOf } from "./read-dates.server";
 import { listMovie, listSeasons } from "./screen.server";
 import { recordUndo } from "./undo.server";
 import type { HistoryItem, HistorySeason } from "./netflix";
-
-/** The source of the one batch that holds viewing history, and of the viewings that come from it. */
-export const NETFLIX = "netflix";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -21,7 +18,8 @@ const listOf = <T>(v: unknown, is: (x: unknown) => x is T): v is T[] => Array.is
 
 const isSitting = (v: unknown): v is HistoryItem["sittings"][number] => isObj(v) && isDay(v.day) && isCount(v.seconds);
 const isSeason = (v: unknown): v is HistorySeason => isObj(v) && isText(v.label) && (v.number === null || isCount(v.number))
-  && listOf(v.episodes, isCount) && isCount(v.others) && isCount(v.seconds) && isDay(v.first) && isDay(v.last) && isDay(v.done);
+  && listOf(v.episodes, isCount) && isCount(v.others) && isCount(v.seconds) && isDay(v.first) && isDay(v.last) && isDay(v.done)
+  && (v.names === undefined || listOf(v.names, isText));
 const isItem = (v: unknown): v is HistoryItem => isObj(v) && isText(v.key) && isText(v.name) && typeof v.also === "boolean"
   && listOf(v.sittings, isSitting) && listOf(v.seasons, isSeason)
   && ((v.kind === "movie" && v.sittings.length > 0) || (v.kind === "tv" && v.seasons.length > 0));
@@ -36,8 +34,9 @@ export function parseItems(json: string): HistoryItem[] | null {
   }
 }
 
-export const netflixBatch = (db: Db): number | null =>
-  db.select({ id: importBatch.id }).from(importBatch).where(eq(importBatch.source, NETFLIX)).get()?.id ?? null;
+/** The one batch that holds this service's history. */
+export const historyBatch = (db: Db, service: Service): number | null =>
+  db.select({ id: importBatch.id }).from(importBatch).where(eq(importBatch.source, service)).get()?.id ?? null;
 
 /** The part of an item that was not in what the user already added, or null when that was all of it. */
 function newIn(item: HistoryItem, added: HistoryItem[]): HistoryItem | null {
@@ -51,9 +50,9 @@ function newIn(item: HistoryItem, added: HistoryItem[]): HistoryItem | null {
  * Keeps the items for review. A title waiting for a decision takes the new figures; one left out stays out; one added comes
  * back with only what is new, so loading a file twice adds nothing.
  */
-export function stageHistory(db: Db, items: HistoryItem[]): { added: number; updated: number; known: number } {
+export function stageHistory(db: Db, service: Service, items: HistoryItem[]): { added: number; updated: number; known: number } {
   return db.transaction(() => {
-    const batchId = netflixBatch(db) ?? db.insert(importBatch).values({ source: NETFLIX, status: "done" }).returning().get().id;
+    const batchId = historyBatch(db, service) ?? db.insert(importBatch).values({ source: service, status: "done" }).returning().get().id;
     const rows = new Map<string, { id: number; status: string; raw: string; item: HistoryItem }[]>();
     for (const r of db.select().from(importItem).where(eq(importItem.batchId, batchId)).all()) {
       const item = JSON.parse(r.raw) as HistoryItem;
@@ -67,7 +66,9 @@ export function stageHistory(db: Db, items: HistoryItem[]): { added: number; upd
       const raw = JSON.stringify(item);
       if (!item || open?.raw === raw) counts.known++;
       else if (open) {
-        db.update(importItem).set({ raw, updatedAt: new Date().toISOString() }).where(eq(importItem.id, open.id)).run();
+        // Episodes known by name need numbers, so its match is asked for again.
+        const again = item.seasons.some((s) => s.names?.length) ? { status: "pending" as const } : {};
+        db.update(importItem).set({ raw, ...again, updatedAt: new Date().toISOString() }).where(eq(importItem.id, open.id)).run();
         counts.updated++;
       } else {
         db.insert(importItem).values({ batchId, raw }).run();
@@ -80,13 +81,13 @@ export function stageHistory(db: Db, items: HistoryItem[]): { added: number; upd
 
 export type HistoryRow = { id: number; status: typeof importItem.$inferSelect.status; workId: number | null; item: HistoryItem; match: Match | MatchStub | null; choice: Choice };
 
-const parseRow = (r: typeof importItem.$inferSelect): HistoryRow => ({
-  id: r.id, status: r.status, workId: r.workId, item: JSON.parse(r.raw),
-  match: r.candidates ? JSON.parse(r.candidates) : null, choice: r.choice ? JSON.parse(r.choice) : {},
-});
+function parseRow(r: typeof importItem.$inferSelect): HistoryRow {
+  const match = r.candidates ? JSON.parse(r.candidates) as Match | MatchStub : null;
+  return { id: r.id, status: r.status, workId: r.workId, item: numbered(JSON.parse(r.raw), match), match, choice: r.choice ? JSON.parse(r.choice) : {} };
+}
 
-export function historyRows(db: Db, ids?: number[]): HistoryRow[] {
-  const batchId = netflixBatch(db);
+export function historyRows(db: Db, service: Service, ids?: number[]): HistoryRow[] {
+  const batchId = historyBatch(db, service);
   if (batchId === null) return [];
   return db.select().from(importItem).where(and(eq(importItem.batchId, batchId), ids && inArray(importItem.id, ids))).orderBy(importItem.id).all().map(parseRow);
 }
@@ -106,16 +107,17 @@ function decide(db: Db, r: HistoryRow, status: "resolved" | "skipped", workId: n
   db.update(importItem).set({ status, workId, candidates: kept && JSON.stringify(kept), updatedAt: new Date().toISOString() }).where(eq(importItem.id, r.id)).run();
 }
 
-type Viewing = { status: HistoryStatus; stoppedAt: number | null; days: string[]; first: string; last: string };
+type Viewing = { status: HistoryStatus; stoppedAt: number | null; days: string[]; first: string; last: string; finish?: boolean };
 
 /**
- * Writes down what was watched. Something with a status keeps it, and gains dates only if it was watched and has none, or
- * has some from an earlier file. Something given up on has no date of its own; the record of when it was last watched is kept.
+ * Writes down what was watched. Something with a status keeps it, unless the user says to mark it watched. It gains dates only
+ * if it was watched and has none, or has some from viewing history. Something given up on has no date of its own; the record of
+ * when it was last watched is kept.
  */
-function recordViewing(db: Db, workId: number, v: Viewing): void {
+function recordViewing(db: Db, service: Service, workId: number, v: Viewing): void {
   const raw = { first: v.first, last: v.last };
   const add = (occurredAt: string | undefined, added: boolean) =>
-    addConsumptionEvent(db, workId, { source: NETFLIX, occurredAt, rawData: JSON.stringify(added ? { ...raw, added } : raw) });
+    addConsumptionEvent(db, workId, { source: service, occurredAt, rawData: JSON.stringify(added ? { ...raw, added } : raw) });
   const entry = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
   if (!entry) {
     upsertLibraryEntry(db, workId, { status: v.status, lastEpisode: v.status === "read" ? null : v.stoppedAt });
@@ -123,12 +125,15 @@ function recordViewing(db: Db, workId: number, v: Viewing): void {
     else add(undefined, true);
     return;
   }
-  if (entry.status !== "read" || v.status !== "read") return;
+  const finish = v.finish && entry.status !== "read";
+  if (finish) upsertLibraryEntry(db, workId, { status: "read", lastEpisode: null, statusOverridden: true });
+  else if (entry.status !== "read" || v.status !== "read") return;
+  const events = db.select().from(consumptionEvent).where(eq(consumptionEvent.workId, workId)).all();
   const had = readingsOf(db, workId).map((r) => r.date);
-  if (!had.length) {
+  if (events.length && !had.length) {
     addReading(db, workId, v.days[0]);
     for (const day of v.days.slice(1)) add(day, false);
-  } else if (db.select().from(consumptionEvent).where(and(eq(consumptionEvent.workId, workId), eq(consumptionEvent.source, NETFLIX))).get()) {
+  } else if (finish || !events.length || events.some((e) => (SERVICE_KEYS as string[]).includes(e.source))) {
     for (const day of v.days) if (!had.includes(day)) add(day, false);
   }
 }
@@ -142,18 +147,18 @@ function toAdd(r: HistoryRow) {
   return seasons.length ? { at: match.at, show: match.show, seasons } : null;
 }
 
-function addRow(db: Db, r: HistoryRow, what: NonNullable<ReturnType<typeof toAdd>>): void {
+function addRow(db: Db, service: Service, r: HistoryRow, what: NonNullable<ReturnType<typeof toAdd>>): void {
   // What TMDB said is as old as the lookup.
   const asked = new Date(what.at);
   if (what.film) {
     const { workId } = listMovie(db, what.movie, asked);
-    recordViewing(db, workId, { ...what.film, stoppedAt: null, days: what.film.viewings });
+    recordViewing(db, service, workId, { ...what.film, stoppedAt: null, days: what.film.viewings, finish: r.choice.finish });
     decide(db, r, "resolved", workId);
     return;
   }
   const { seriesId, byNumber } = listSeasons(db, what.show, asked);
   const known = [...byNumber.values()].some((id) => db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).get());
-  for (const s of what.seasons) recordViewing(db, byNumber.get(s.number)!, { ...s, days: [s.done] });
+  for (const s of what.seasons) recordViewing(db, service, byNumber.get(s.number)!, { ...s, days: [s.done], finish: r.choice.seasons?.[s.number]?.finish });
   if (r.choice.follow) setSeriesFollowStatus(db, seriesId, "active");
   // Hundreds of old shows would bury the ones worth following.
   else if (!known && !getSeriesFollow(db, seriesId)) suppressSeriesSuggestion(db, seriesId);
@@ -163,26 +168,26 @@ function addRow(db: Db, r: HistoryRow, what: NonNullable<ReturnType<typeof toAdd
 const label = (did: string, rows: HistoryRow[], after = "") => `${did} ${rows.length === 1 ? `"${rows[0].item.name}"` : rows.length}${after}`;
 
 /** Adds what these rows say was watched, as one thing to undo. */
-export function addRows(db: Db, ids: number[]): { added: number } {
-  const rows = historyRows(db, ids).filter(toAdd);
-  if (rows.length) recordUndo(db, { label: label("Added", rows, " from Netflix"), path: HISTORY_PATH }, () => rows.forEach((r) => addRow(db, r, toAdd(r)!)));
+export function addRows(db: Db, service: Service, ids: number[]): { added: number } {
+  const rows = historyRows(db, service, ids).filter(toAdd);
+  if (rows.length) recordUndo(db, { label: label("Added", rows, ` from ${SERVICES[service].name}`), path: SERVICES[service].path }, () => rows.forEach((r) => addRow(db, service, r, toAdd(r)!)));
   return { added: rows.length };
 }
 
 /** Sets these rows aside without adding them. */
-export function leaveOut(db: Db, ids: number[]): { left: number } {
-  const rows = historyRows(db, ids).filter((r) => r.status === "needs_review" || r.status === "unresolved");
-  if (rows.length) recordUndo(db, { label: label("Left out", rows), path: HISTORY_PATH }, () => rows.forEach((r) => decide(db, r, "skipped")));
+export function leaveOut(db: Db, service: Service, ids: number[]): { left: number } {
+  const rows = historyRows(db, service, ids).filter((r) => r.status === "needs_review" || r.status === "unresolved");
+  if (rows.length) recordUndo(db, { label: label("Left out", rows), path: SERVICES[service].path }, () => rows.forEach((r) => decide(db, r, "skipped")));
   return { left: rows.length };
 }
 
 /** A row left out goes back to be looked up, by its number if it had a match. */
-export function putBack(db: Db, id: number): void {
+export function putBack(db: Db, service: Service, id: number): void {
   db.update(importItem).set({ status: "pending", updatedAt: new Date().toISOString() })
-    .where(and(eq(importItem.id, id), eq(importItem.batchId, netflixBatch(db) ?? 0), eq(importItem.status, "skipped"))).run();
+    .where(and(eq(importItem.id, id), eq(importItem.batchId, historyBatch(db, service) ?? 0), eq(importItem.status, "skipped"))).run();
 }
 
-/** The last day Netflix has for this film or season. */
+/** The last day viewing history has for this film or season. */
 export function lastWatched(db: Db, workId: number): string | null {
-  return db.$client.prepare("SELECT MAX(json_extract(raw_data, '$.last')) FROM consumption_event WHERE work_id = ? AND source = 'netflix'").pluck().get(workId) as string | null;
+  return db.$client.prepare("SELECT MAX(json_extract(raw_data, '$.last')) FROM consumption_event WHERE work_id = ? AND source IN (SELECT value FROM json_each(?))").pluck().get(workId, JSON.stringify(SERVICE_KEYS)) as string | null;
 }

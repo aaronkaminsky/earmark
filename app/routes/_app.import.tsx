@@ -9,8 +9,8 @@ import { Textarea } from "../components/Textarea";
 import { getDb } from "../db/client.server";
 import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
-import { HISTORY_PATH } from "../lib/history";
-import { NETFLIX, netflixBatch } from "../lib/history.server";
+import { SERVICE_KEYS, SERVICES } from "../lib/history";
+import { historyBatch } from "../lib/history.server";
 import { createBatchFromJsonl, processBatch } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
@@ -24,16 +24,19 @@ export async function loader({ request }: Route.LoaderArgs) {
   // Photo batches go through the vision review path (Slice 1b's /scan), not this
   // SJPL-import list: resolving an item here defaults to source "sjpl" / status
   // "read", which would misrecord an owned-but-unread book as read from library history.
-  // Netflix history has its own page too.
-  const batches = db.select().from(importBatch).where(notInArray(importBatch.source, ["photo", NETFLIX])).all().map((b) => {
+  // Viewing history has pages of its own too.
+  const batches = db.select().from(importBatch).where(notInArray(importBatch.source, ["photo", ...SERVICE_KEYS])).all().map((b) => {
     const items = db.select().from(importItem).where(eq(importItem.batchId, b.id)).all();
     const counts: Record<string, number> = {};
     for (const i of items) counts[i.status] = (counts[i.status] ?? 0) + 1;
     return { ...b, counts, total: items.length };
   });
-  const history = netflixBatch(db);
-  const waiting = history === null ? [] : db.select({ status: importItem.status }).from(importItem).where(eq(importItem.batchId, history)).all();
-  return { batches, netflix: { total: waiting.length, left: waiting.filter((r) => r.status !== "resolved" && r.status !== "skipped").length } };
+  const services = SERVICE_KEYS.map((service) => {
+    const history = historyBatch(db, service);
+    const rows = history === null ? [] : db.select({ status: importItem.status }).from(importItem).where(eq(importItem.batchId, history)).all();
+    return { service, total: rows.length, left: rows.filter((r) => r.status !== "resolved" && r.status !== "skipped").length };
+  });
+  return { batches, services };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -52,7 +55,7 @@ export async function action({ request }: Route.ActionArgs) {
   }
   if (intent === "process") {
     const batchId = Number(form.get("batchId"));
-    if (batchId === netflixBatch(db)) throw new Response("not found", { status: 404 });
+    if (SERVICE_KEYS.some((s) => batchId === historyBatch(db, s))) throw new Response("not found", { status: 404 });
     await processBatch(db, batchId, getProviders(db));
     return redirect(`/import/${batchId}`);
   }
@@ -60,20 +63,22 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function ImportPage() {
-  const { batches, netflix } = useLoaderData<typeof loader>();
+  const { batches, services } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
   return (
     <div>
       <PageHeader title="Import" />
-      <section className="mb-8">
-        <h2 className={HEADING}>Netflix history</h2>
-        {netflix.total ? (
-          <p className="text-sm">
-            <Link to={HISTORY_PATH} className={TEXT_BUTTON}>{netflix.left ? "Carry on with the review" : "Open the review"}</Link>
-            <span className="text-gray-500 dark:text-gray-400">{netflix.left ? ` · ${netflix.left} of ${netflix.total} titles left` : " · every title is decided"}</span>
-          </p>
-        ) : <HistoryLoad />}
-      </section>
+      {services.map(({ service, total, left }) => (
+        <section key={service} className="mb-8">
+          <h2 className={HEADING}>{SERVICES[service].name} history</h2>
+          {total ? (
+            <p className="text-sm">
+              <Link to={SERVICES[service].path} className={TEXT_BUTTON}>{left ? "Carry on with" : "Open"} the {SERVICES[service].name} review</Link>
+              <span className="text-gray-500 dark:text-gray-400">{left ? ` · ${left} of ${total} titles left` : " · every title is decided"}</span>
+            </p>
+          ) : <HistoryLoad service={service} />}
+        </section>
+      ))}
       <h2 className={HEADING}>Library checkouts</h2>
       <Form method="post" className="mb-6 space-y-2">
         <input type="hidden" name="intent" value="create" />

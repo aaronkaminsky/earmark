@@ -3,8 +3,13 @@ import type { ScreenHit, ScreenMovie, ScreenShow } from "../providers/types";
 import type { HistoryItem, HistorySeason } from "./netflix";
 import { normalizeSeriesName } from "./normalize";
 
-/** The review page. */
-export const HISTORY_PATH = "/import/netflix";
+/** Where viewing history comes from: the source of its import batch and of its viewings. Each has a review page of its own. */
+export const SERVICES = {
+  netflix: { name: "Netflix", path: "/import/netflix" },
+  prime: { name: "Prime Video", path: "/import/prime" },
+} as const;
+export type Service = keyof typeof SERVICES;
+export const SERVICE_KEYS = Object.keys(SERVICES) as Service[];
 
 export type HistoryStatus = "read" | "abandoned" | "in_progress";
 
@@ -15,6 +20,8 @@ export type Match = {
   guess?: true;
   /** Which matching rules looked: what older ones couldn't find is worth another try. */
   v?: number;
+  /** TMDB's numbers for episodes the service only names, by the season's label. */
+  numbers?: Record<string, Record<string, number>>;
 } & (
   | { kind: "tv"; show: ScreenShow }
   | { kind: "movie"; movie: ScreenMovie }
@@ -31,8 +38,10 @@ export type Choice = {
   /** Matched by hand, so it stays in the pile it was found in. */
   stay?: true;
   /** By TMDB's season number. */
-  seasons?: Record<string, { off?: boolean; status?: HistoryStatus }>;
-  /** Netflix's label to TMDB's season number. */
+  seasons?: Record<string, { off?: boolean; status?: HistoryStatus; finish?: boolean }>;
+  /** Mark it watched, though the library has it as something else. This is for a film; a season has its own. */
+  finish?: boolean;
+  /** The service's label to TMDB's season number. */
   places?: Record<string, number>;
 };
 
@@ -54,7 +63,7 @@ const spare = (of: number) => (of >= 10 ? 2 : of >= 4 ? 1 : 0);
 const min = (days: string[]) => days.reduce((a, b) => (b < a ? b : a));
 const max = (days: string[]) => days.reduce((a, b) => (b > a ? b : a));
 
-/** Netflix lists some episodes as films. Such a row is one episode of a season it doesn't name. */
+/** Some episodes are listed as films. Such a row is one episode of a season it doesn't name. */
 function labelled(item: HistoryItem): HistorySeason[] {
   if (item.kind === "tv") return item.seasons;
   const days = item.sittings.map((s) => s.day);
@@ -62,9 +71,22 @@ function labelled(item: HistoryItem): HistorySeason[] {
   return [{ label: "", number: null, episodes: [], others: 1, seconds, first: min(days), last: max(days), done: max(days) }];
 }
 
-function placeOf(s: HistorySeason, show: ScreenShow, choice: Choice): number | null {
+/** The item with the numbers its match found for named episodes. */
+export function numbered(item: HistoryItem, match: Match | MatchStub | null): HistoryItem {
+  const numbers = match && "numbers" in match ? match.numbers : undefined;
+  if (!numbers) return item;
+  return {
+    ...item, seasons: item.seasons.map((s) => {
+      const found = (s.names ?? []).flatMap((n) => numbers[s.label]?.[n] ?? []);
+      return found.length ? { ...s, episodes: [...new Set([...s.episodes, ...found])].sort((a, b) => a - b), others: s.others - found.length } : s;
+    }),
+  };
+}
+
+/** TMDB's number for this season of the item, or null when it has none that fits. */
+export function placeOf(s: HistorySeason, show: ScreenShow, choice: Choice): number | null {
   const known = (n: number | null | undefined) => (n != null && show.seasons.some((x) => x.number === n) ? n : null);
-  // Netflix splits some shows differently, so its Season 8 can be older than TMDB's.
+  // A service splits some shows differently, so its Season 8 can be older than TMDB's.
   const late = show.seasons.some((x) => x.number === s.number && x.releaseDate && x.releaseDate > s.last);
   const own = known(choice.places?.[s.label]) ?? (late ? null : known(s.number));
   if (own !== null || s.number !== null) return own;
@@ -73,7 +95,7 @@ function placeOf(s: HistorySeason, show: ScreenShow, choice: Choice): number | n
   return named?.number ?? (show.seasons.length === 1 ? show.seasons[0].number : null);
 }
 
-/** The show's seasons that were watched, and Netflix's labels for those TMDB has no place for. */
+/** The show's seasons that were watched, and the service's labels for those TMDB has no place for. */
 export function seasonsOf(item: HistoryItem, show: ScreenShow, choice: Choice): { seasons: SeasonView[]; unplaced: string[] } {
   const placed = new Map<number, HistorySeason[]>();
   const unplaced: string[] = [];

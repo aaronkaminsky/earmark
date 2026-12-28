@@ -4,12 +4,12 @@ import { externalId, importItem, libraryEntry } from "../db/schema";
 import { ProviderUnavailableError } from "../providers/http.server";
 import type { ScreenHit, ScreenSource } from "../providers/types";
 import { fetchMatch } from "./history-match.server";
-import { filmOf, isTicked, pileOf, seasonsOf, type Choice, type HistoryStatus, type Match, type Pile, type SeasonView } from "./history";
+import { filmOf, isTicked, pileOf, seasonsOf, type Choice, type HistoryStatus, type Match, type Pile, type SeasonView, type Service } from "./history";
 import { fullMatch, historyRows, type HistoryRow } from "./history.server";
 import { GONE, NO_TMDB } from "./screen-pages.server";
 import { movieHere, seasonHere, TMDB_SHOW } from "./screen.server";
 
-/** What the Netflix review page shows, and the changes made on it. */
+/** What the review page of viewing history shows, and the changes made on it. */
 
 export const PAGE_SIZE = 50;
 export const TABS = ["yours", "children", "barely", "unmatched", "done"] as const;
@@ -17,15 +17,15 @@ export type Tab = (typeof TABS)[number];
 
 export type ReviewRow = {
   id: number;
-  /** Netflix's name for it. */
+  /** The service's name for it. */
   name: string;
   also: boolean; ticked: boolean; follow: boolean; last: string;
   match: { kind: "movie" | "tv"; id: number; title: string; year: number | null; posterUrl: string | null; check: boolean; guess: boolean } | null;
   others: ScreenHit[];
-  /** `here` is the status it already has in the library. */
-  seasons: (SeasonView & { here: string | null })[];
-  film: { status: HistoryStatus; last: string; times: number; here: string | null } | null;
-  /** Netflix's names for seasons TMDB has no place for, and the seasons there are to choose from. */
+  /** `here` is the status it already has in the library; `finish`, that the user wants it marked watched. */
+  seasons: (SeasonView & { here: string | null; finish: boolean })[];
+  film: { status: HistoryStatus; last: string; times: number; here: string | null; finish: boolean } | null;
+  /** The service's names for seasons TMDB has no place for, and the seasons there are to choose from. */
   unplaced: string[]; places: number[];
 };
 export type DoneRow = { id: number; name: string; added: boolean; href: string | null };
@@ -52,12 +52,12 @@ function reviewRow(db: Db, r: HistoryRow, pile: Pile): ReviewRow {
   if (m?.kind === "movie") {
     const f = filmOf(r.item, m.movie, r.choice);
     row.match = { kind: "movie", id: m.movie.id, title: m.movie.title, year: m.movie.releaseDate ? Number(m.movie.releaseDate.slice(0, 4)) : null, posterUrl: m.movie.posterUrl, check: m.check, guess: !!m.guess && !r.choice.stay };
-    row.film = { status: f.status, last: f.last, times: f.viewings.length, here: statusOf(db, movieHere(db, m.movie)) };
+    row.film = { status: f.status, last: f.last, times: f.viewings.length, here: statusOf(db, movieHere(db, m.movie)), finish: !!r.choice.finish };
   } else if (m?.kind === "tv") {
     const { seasons, unplaced } = seasonsOf(r.item, m.show, r.choice);
     const seriesId = seriesHere(db, m.show.id);
     row.match = { kind: "tv", id: m.show.id, title: m.show.title, year: m.show.year, posterUrl: m.show.posterUrl, check: m.check, guess: !!m.guess && !r.choice.stay };
-    row.seasons = seasons.map((s) => ({ ...s, here: seriesId === null ? null : statusOf(db, seasonHere(db, seriesId, m.show.seasons.find((x) => x.number === s.number)!)) }));
+    row.seasons = seasons.map((s) => ({ ...s, finish: !!r.choice.seasons?.[s.number]?.finish, here: seriesId === null ? null : statusOf(db, seasonHere(db, seriesId, m.show.seasons.find((x) => x.number === s.number)!)) }));
     row.unplaced = unplaced;
     row.places = m.show.seasons.map((s) => s.number);
   }
@@ -69,8 +69,8 @@ function doneRow(db: Db, r: HistoryRow): DoneRow {
   return { id: r.id, name: r.item.name, added: r.status === "resolved", href: r.workId !== null ? `/works/${r.workId}` : seriesId !== null ? `/series/${seriesId}` : null };
 }
 
-export function reviewPage(db: Db, url: URL): ReviewPage {
-  const all = historyRows(db);
+export function reviewPage(db: Db, service: Service, url: URL): ReviewPage {
+  const all = historyRows(db, service);
   const placed = all.flatMap((r): { r: HistoryRow; tab: Tab; last: string }[] =>
     r.status === "pending" ? [] : [{ r, tab: r.status === "resolved" || r.status === "skipped" ? "done" : pileOf(r.item, fullMatch(r), r.choice), last: lastOf(r) }]);
   const counts = Object.fromEntries(TABS.map((t) => [t, placed.filter((p) => p.tab === t).length])) as Record<Tab, number>;
@@ -93,22 +93,22 @@ type Result = { ok: true } | { error: string };
 const DECIDED = { error: "That one is no longer waiting. Reload the page." };
 const STATUSES: readonly string[] = ["read", "abandoned", "in_progress"] satisfies HistoryStatus[];
 
-function openRow(db: Db, id: number): HistoryRow | null {
-  const r = Number.isInteger(id) ? historyRows(db, [id])[0] : undefined;
+function openRow(db: Db, service: Service, id: number): HistoryRow | null {
+  const r = Number.isInteger(id) ? historyRows(db, service, [id])[0] : undefined;
   return r && r.status !== "resolved" && r.status !== "skipped" ? r : null;
 }
 const saveChoice = (db: Db, id: number, choice: Choice) =>
   db.update(importItem).set({ choice: JSON.stringify(choice), updatedAt: new Date().toISOString() }).where(eq(importItem.id, id)).run();
 
 /** Ticks or unticks rows. */
-export function tick(db: Db, ids: number[], on: boolean): Result {
-  db.transaction(() => { for (const r of historyRows(db, ids)) if (openRow(db, r.id)) saveChoice(db, r.id, { ...r.choice, tick: on }); });
+export function tick(db: Db, service: Service, ids: number[], on: boolean): Result {
+  db.transaction(() => { for (const r of historyRows(db, service, ids)) if (openRow(db, service, r.id)) saveChoice(db, r.id, { ...r.choice, tick: on }); });
   return { ok: true };
 }
 
 /** One choice about a row: whether to follow it, a status, a season to leave out, or where a season belongs. */
-export function choose(db: Db, form: FormData): Result {
-  const r = openRow(db, Number(form.get("id")));
+export function choose(db: Db, service: Service, form: FormData): Result {
+  const r = openRow(db, service, Number(form.get("id")));
   if (!r) return DECIDED;
   const text = (k: string) => (form.has(k) ? String(form.get(k)) : null);
   const { choice } = r;
@@ -126,9 +126,13 @@ export function choose(db: Db, form: FormData): Result {
     const status = text("status");
     if (status !== null && !STATUSES.includes(status)) return { error: "Choose a status." };
     const off = text("off");
-    if (season === null) { if (status) choice.status = status as HistoryStatus; }
+    const finish = text("finish");
+    if (season === null) {
+      if (status) choice.status = status as HistoryStatus;
+      if (finish !== null) choice.finish = finish === "1";
+    }
     else if (!/^\d{1,4}$/.test(season)) return { error: "Choose a season the show has." };
-    else choice.seasons = { ...choice.seasons, [season]: { ...choice.seasons?.[season], ...(status ? { status: status as HistoryStatus } : {}), ...(off === null ? {} : { off: off === "1" }) } };
+    else choice.seasons = { ...choice.seasons, [season]: { ...choice.seasons?.[season], ...(status ? { status: status as HistoryStatus } : {}), ...(off === null ? {} : { off: off === "1" }), ...(finish === null ? {} : { finish: finish === "1" }) } };
   }
   saveChoice(db, r.id, choice);
   return { ok: true };
@@ -145,20 +149,22 @@ function lookupFailed(e: unknown): { error: string } {
 }
 
 /** "It is this one." What was chosen for the seasons of another match goes. */
-export async function matchRow(db: Db, source: ScreenSource | null, form: FormData): Promise<Result> {
+export async function matchRow(db: Db, service: Service, source: ScreenSource | null, form: FormData): Promise<Result> {
   const id = Number(form.get("id"));
   const kind = form.get("kind");
   const tmdbId = Number(form.get("tmdbId"));
   if (!source) return { error: NO_TMDB };
   if ((kind !== "movie" && kind !== "tv") || !Number.isInteger(tmdbId) || tmdbId <= 0) return { error: GONE };
+  const asked = openRow(db, service, id);
+  if (!asked) return DECIDED;
   let match: Match | null;
   try {
-    match = await fetchMatch(source, { kind, id: tmdbId }, new Date());
+    match = await fetchMatch(source, { kind, id: tmdbId }, asked.item, new Date());
   } catch (e) {
     return lookupFailed(e);
   }
   if (!match) return { error: GONE };
-  const r = openRow(db, id);
+  const r = openRow(db, service, id);
   if (!r) return DECIDED;
   const before = fullMatch(r);
   match.others = before ? [...hitOf(before), ...before.others].filter((h) => h.kind !== kind || h.id !== tmdbId) : [];

@@ -405,13 +405,13 @@ test("every intent 404s on a photo batch, not just resolve", async () => {
   }
 });
 
-test("viewing history is not among the library imports, and can't be opened or processed as one", async () => {
+test.each(["netflix", "prime"] as const)("%s viewing history is not among the library imports, and can't be opened or processed as one", async (service) => {
   const { getDb } = await import("../app/db/client.server");
-  const { stageHistory, netflixBatch } = await import("../app/lib/history.server");
+  const { stageHistory, historyBatch } = await import("../app/lib/history.server");
   const { loader, action: importAction } = await import("../app/routes/_app.import");
   const { loader: batchLoader, action } = await import("../app/routes/_app.import_.$batchId");
-  stageHistory(getDb(), [{ key: "movie|fog", name: "Fog", kind: "movie", also: false, sittings: [{ day: "2019-01-01", seconds: 6000 }], seasons: [] }]);
-  const id = netflixBatch(getDb())!;
+  stageHistory(getDb(), service, [{ key: "movie|fog", name: "Fog", kind: "movie", also: false, sittings: [{ day: "2019-01-01", seconds: 6000 }], seasons: [] }]);
+  const id = historyBatch(getDb(), service)!;
   const { batches } = await (loader as any)({ request: await authedRequest("http://x/import") });
   expect(batches.length).toBeGreaterThan(0);
   expect(batches.map((b: { id: number }) => b.id)).not.toContain(id);

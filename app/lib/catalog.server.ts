@@ -224,7 +224,7 @@ export function upsertLibraryEntry(
 export function addConsumptionEvent(
   db: Db,
   workId: number,
-  e: { source: "sjpl" | "manual" | "barcode" | "vision" | "netflix"; occurredAt?: string; rawData?: string; editionId?: number; sourceOrdinal?: number },
+  e: { source: "sjpl" | "manual" | "barcode" | "vision" | "netflix" | "prime"; occurredAt?: string; rawData?: string; editionId?: number; sourceOrdinal?: number },
 ): void {
   db.insert(consumptionEvent).values({ workId, ...e }).run();
 }

@@ -101,7 +101,8 @@ const stub = (m: Match | MatchStub | null): MatchStub | null => {
 };
 
 function decide(db: Db, r: HistoryRow, status: "resolved" | "skipped", workId: number | null = null): void {
-  const kept = stub(r.match);
+  // A guess left out is no answer: put back, it is looked for again.
+  const kept = status === "skipped" && fullMatch(r)?.guess ? null : stub(r.match);
   db.update(importItem).set({ status, workId, candidates: kept && JSON.stringify(kept), updatedAt: new Date().toISOString() }).where(eq(importItem.id, r.id)).run();
 }
 

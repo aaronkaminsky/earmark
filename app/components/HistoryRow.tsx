@@ -71,6 +71,7 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
     save.submit({ intent: "match", id, kind: h.kind, tmdbId: String(h.id) }, { method: "post" });
   };
   const m = row.match;
+  const near = m || finding ? null : row.others[0];
   const canAdd = !!row.film || row.seasons.some((s) => !s.off);
   return (
     <li className="flex gap-3 py-3">
@@ -80,11 +81,17 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-medium">{m?.title ?? row.name}</span>
           {m ? <span className={QUIET}>{[m.kind === "tv" ? "TV" : "Film", m.year].filter(Boolean).join(" · ")}</span> : null}
-          {m?.check ? <span className="text-amber-700 dark:text-amber-400">Check this</span> : null}
+          {m?.guess || m?.check ? <span className="text-amber-700 dark:text-amber-400">{m.guess ? "Is this it? Tick it if so" : "Check this"}</span> : null}
           {row.also ? <span className={QUIET}>Also on another profile</span> : null}
         </p>
         {m && m.title !== row.name ? <p className={cn("text-xs", QUIET)}>Netflix calls it {row.name}</p> : null}
         {m ? null : <p className={QUIET}>{formatReadDate(row.last)}</p>}
+        {near ? (
+          <p className="flex flex-wrap items-center gap-2">
+            Perhaps {near.title} <span className={QUIET}>{[near.kind === "tv" ? "TV" : "Film", near.year].filter(Boolean).join(" · ")}</span>
+            <Button type="button" variant="secondary" size="sm" disabled={save.state !== "idle"} aria-label={`Yes, ${row.name} is ${near.title}`} onClick={() => match(near)}>This one</Button>
+          </p>
+        ) : null}
         {row.film ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={QUIET}>{formatReadDate(row.film.last)}{row.film.times > 1 ? `, watched ${row.film.times} times` : ""}</span>

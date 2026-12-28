@@ -68,7 +68,7 @@ const ABOUT: Record<Tab, string> = {
   yours: "These are ticked already. Untick what someone else watched.",
   children: "Children's shows and animated family films. Tick any you watched yourself.",
   barely: "One episode, or part of a film. Tick any worth a record.",
-  unmatched: "TMDB has nothing by exactly this name, or no such season. Search for it, or leave it out.",
+  unmatched: "TMDB has no exact match, or no such season. Where there is a likely answer it is filled in: tick it if it's right. Otherwise search, or leave it out.",
   done: "What you have added and left out.",
 };
 

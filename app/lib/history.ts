@@ -3,6 +3,9 @@ import type { ScreenHit, ScreenMovie, ScreenShow } from "../providers/types";
 import type { HistoryItem, HistorySeason } from "./netflix";
 import { normalizeSeriesName } from "./normalize";
 
+/** The review page. */
+export const HISTORY_PATH = "/import/netflix";
+
 export type HistoryStatus = "read" | "abandoned" | "in_progress";
 
 /** `check`: more than one has the name, or it was found as the other kind. `others` are the rest of what the search gave. */

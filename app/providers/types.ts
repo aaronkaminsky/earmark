@@ -93,10 +93,14 @@ export interface ScreenHit { kind: "movie" | "tv"; id: number; title: string; ye
 /** What is known about a film or a season: the plot as the source has it, not cleaned. */
 export interface ScreenFacts { releaseDate: string | null; posterUrl: string | null; overview: string | null }
 /** `collectionId` is the run of films it belongs to, known only when the film was asked for by number. */
-export interface ScreenMovie extends ScreenFacts { id: number; title: string; collectionId?: number | null }
-export interface ScreenSeason extends ScreenFacts { id: number; number: number; episodes: number | null }
+export interface ScreenMovie extends ScreenFacts {
+  id: number; title: string; collectionId?: number | null;
+  /** TMDB's genre numbers, and the length in minutes; like `collectionId`, only when asked for by number. */
+  genres?: number[]; runtime?: number | null;
+}
+export interface ScreenSeason extends ScreenFacts { id: number; number: number; episodes: number | null; name?: string | null }
 /** Numbered seasons only, in order: specials are left out. */
-export interface ScreenShow { id: number; title: string; year: number | null; posterUrl: string | null; overview: string | null; seasons: ScreenSeason[] }
+export interface ScreenShow { id: number; title: string; year: number | null; posterUrl: string | null; overview: string | null; genres?: number[]; seasons: ScreenSeason[] }
 
 /** Looks up films and shows. `movie` and `show` are null when the source has none by that number. */
 export interface ScreenSource {

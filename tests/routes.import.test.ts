@@ -404,3 +404,22 @@ test("every intent 404s on a photo batch, not just resolve", async () => {
     expect(caught.status, intent).toBe(404);
   }
 });
+
+test("viewing history is not among the library imports, and can't be opened or processed as one", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { stageHistory, netflixBatch } = await import("../app/lib/history.server");
+  const { loader, action: importAction } = await import("../app/routes/_app.import");
+  const { loader: batchLoader, action } = await import("../app/routes/_app.import_.$batchId");
+  stageHistory(getDb(), [{ key: "movie|fog", name: "Fog", kind: "movie", also: false, sittings: [{ day: "2019-01-01", seconds: 6000 }], seasons: [] }]);
+  const id = netflixBatch(getDb())!;
+  const { batches } = await (loader as any)({ request: await authedRequest("http://x/import") });
+  expect(batches.length).toBeGreaterThan(0);
+  expect(batches.map((b: { id: number }) => b.id)).not.toContain(id);
+  const params = { batchId: String(id) };
+  await expect((batchLoader as any)({ request: await authedRequest(`http://x/import/${id}`), params })).rejects.toMatchObject({ status: 404 });
+  const form = new FormData();
+  form.set("intent", "process");
+  form.set("batchId", String(id));
+  await expect((action as any)({ request: await authedRequest(`http://x/import/${id}`, { method: "POST", body: form }), params })).rejects.toMatchObject({ status: 404 });
+  await expect((importAction as any)({ request: await authedRequest("http://x/import", { method: "POST", body: form }) })).rejects.toMatchObject({ status: 404 });
+});

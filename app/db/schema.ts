@@ -203,7 +203,7 @@ export const consumptionEvent = sqliteTable("consumption_event", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   workId: integer("work_id").notNull().references(() => work.id),
   editionId: integer("edition_id").references(() => edition.id),
-  source: text("source", { enum: ["sjpl", "manual", "barcode", "vision"] }).notNull(),
+  source: text("source", { enum: ["sjpl", "manual", "barcode", "vision", "netflix"] }).notNull(),
   occurredAt: text("occurred_at"),
   sourceOrdinal: integer("source_ordinal"),
   rawData: text("raw_data"),
@@ -268,6 +268,8 @@ export const importItem = sqliteTable("import_item", {
   candidates: text("candidates"),
   error: text("error"),
   unavailableProviders: text("unavailable_providers"),
+  /** What the user chose for a row of viewing history, as JSON, until they add it. See history.ts. */
+  choice: text("choice"),
   ...timestamps,
 }, (t) => [index("item_batch").on(t.batchId), index("item_status").on(t.status)]);
 

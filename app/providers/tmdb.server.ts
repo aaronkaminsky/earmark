@@ -10,6 +10,7 @@ const DAY = 24 * 60 * 60;
 type Raw = {
   id: number; title?: string; name?: string; release_date?: string; first_air_date?: string;
   air_date?: string | null; poster_path?: string | null; overview?: string | null;
+  genres?: { id: number }[]; runtime?: number | null;
 };
 type RawSeason = Raw & { season_number: number; episode_count?: number };
 
@@ -17,6 +18,7 @@ const poster = (path: string | null | undefined) => (path ? `${POSTERS}${path}` 
 const day = (d: string | null | undefined) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
 const year = (d: string | null | undefined) => (day(d) ? Number(d!.slice(0, 4)) : null);
 const facts = (r: Raw, date: string | null | undefined): ScreenFacts => ({ releaseDate: day(date), posterUrl: poster(r.poster_path), overview: r.overview || null });
+const genres = (r: Raw) => (r.genres ?? []).map((g) => g.id);
 
 /** One from each list in turn. */
 const alternate = <T>(lists: T[][]): T[] =>
@@ -63,7 +65,7 @@ export function tmdbSource(db: Db, token: string): ScreenSource {
     },
     async movie(id) {
       const r = await one<Raw & { belongs_to_collection?: { id: number } | null }>(`/movie/${id}`);
-      return r?.title ? { id: r.id, title: r.title, ...facts(r, r.release_date), collectionId: r.belongs_to_collection?.id ?? null } : null;
+      return r?.title ? { id: r.id, title: r.title, ...facts(r, r.release_date), collectionId: r.belongs_to_collection?.id ?? null, genres: genres(r), runtime: r.runtime || null } : null;
     },
     async collection(id) {
       const r = await one<{ parts?: Raw[] }>(`/collection/${id}`);
@@ -73,9 +75,9 @@ export function tmdbSource(db: Db, token: string): ScreenSource {
       const r = await one<Raw & { seasons?: RawSeason[] }>(`/tv/${id}`);
       if (!r?.name) return null;
       return {
-        id: r.id, title: r.name, year: year(r.first_air_date), posterUrl: poster(r.poster_path), overview: r.overview || null,
+        id: r.id, title: r.name, year: year(r.first_air_date), posterUrl: poster(r.poster_path), overview: r.overview || null, genres: genres(r),
         seasons: (r.seasons ?? []).filter((s) => s.season_number > 0).sort((a, b) => a.season_number - b.season_number)
-          .map((s) => ({ id: s.id, number: s.season_number, episodes: s.episode_count || null, ...facts(s, s.air_date) })),
+          .map((s) => ({ id: s.id, number: s.season_number, episodes: s.episode_count || null, name: s.name || null, ...facts(s, s.air_date) })),
       };
     },
   };

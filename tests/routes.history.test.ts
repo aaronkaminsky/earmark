@@ -76,6 +76,7 @@ test("a loaded file is looked up and sorted into piles, latest first", async () 
   expect(names(await rowsOf("?pile=yours&year=2018"))).toEqual(["Salt Years"]);
   expect(await rowsOf("?pile=barely")).toMatchObject([{ name: "Night Ferry", ticked: false, film: { status: "abandoned" } }]);
   expect(await rowsOf("?pile=unmatched")).toMatchObject([{ name: "Paper Moons", match: null, ticked: false }]);
+  expect(await render("?pile=unmatched")).toContain("Mar 2, 2018");
   const html = await render();
   for (const text of ["Salt Roads", "Also on another profile", "4 of 4 episodes", "stopped at 1", "Pick up again", "The Lost Winter", "Add 2 ticked"]) expect(html).toContain(text);
 });

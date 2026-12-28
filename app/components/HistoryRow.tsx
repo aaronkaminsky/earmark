@@ -13,13 +13,15 @@ import { Input } from "./Input";
 import { Select } from "./Select";
 
 const QUIET = "text-gray-500 dark:text-gray-400";
+/** `Select` sets its own height and padding, so these have to insist. */
+const SMALL = "min-h-0! px-2! py-1! text-xs!";
 const HISTORY_STATUSES = ["read", "abandoned", "in_progress"];
 
 function StatusPick({ label, status, here, onPick }: { label: string; status: string; here: string | null; onPick: (status: string) => void }) {
   if (here) return <span className={QUIET}>In your library: {statusWord(here, "tv", "title")}</span>;
   return (
     <span className="flex items-center gap-2">
-      <Select value={status} onChange={(e) => onPick(e.target.value)} aria-label={`Status of ${label}`} className="py-1 text-xs">
+      <Select value={status} onChange={(e) => onPick(e.target.value)} aria-label={`Status of ${label}`} className={SMALL}>
         {HISTORY_STATUSES.map((s) => <option key={s} value={s}>{statusWord(s, "tv", "title")}</option>)}
       </Select>
       {status === "abandoned" ? <Button type="button" variant="secondary" size="sm" aria-label={`Pick up ${label} again`} onClick={() => onPick("in_progress")}>Pick up again</Button> : null}
@@ -82,6 +84,7 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
           {row.also ? <span className={QUIET}>Also on another profile</span> : null}
         </p>
         {m && m.title !== row.name ? <p className={cn("text-xs", QUIET)}>Netflix calls it {row.name}</p> : null}
+        {m ? null : <p className={QUIET}>{formatReadDate(row.last)}</p>}
         {row.film ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={QUIET}>{formatReadDate(row.film.last)}{row.film.times > 1 ? `, watched ${row.film.times} times` : ""}</span>
@@ -109,7 +112,7 @@ export function HistoryRow({ row, ticked, onTick, onMatched }: { row: ReviewRow;
         {row.unplaced.map((label) => (
           <label key={label} className="flex flex-wrap items-center gap-2 text-amber-700 dark:text-amber-400">
             {label ? `“${label}” isn't a season TMDB lists.` : "Netflix doesn't say which season this was."}
-            <Select value="" onChange={(e) => choose({ label, season: e.target.value })} aria-label={`Season for ${label || "the rest"} of ${row.name}`} className="py-1 text-xs">
+            <Select value="" onChange={(e) => choose({ label, season: e.target.value })} aria-label={`Season for ${label || "the rest"} of ${row.name}`} className={SMALL}>
               <option value="">Left out</option>
               {row.places.map((n) => <option key={n} value={n}>It's season {n}</option>)}
             </Select>

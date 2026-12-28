@@ -3,15 +3,18 @@ import { Form, Link, redirect, useActionData, useLoaderData } from "react-router
 import type { Route } from "./+types/_app.import";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
+import { HistoryLoad } from "../components/HistoryLoad";
 import { PageHeader } from "../components/PageHeader";
 import { Textarea } from "../components/Textarea";
 import { getDb } from "../db/client.server";
 import { importBatch, importItem } from "../db/schema";
 import { requireAuth } from "../lib/auth.server";
+import { HISTORY_PATH } from "../lib/history";
 import { NETFLIX, netflixBatch } from "../lib/history.server";
 import { createBatchFromJsonl, processBatch } from "../lib/import.server";
 import { getProviders } from "../providers/index.server";
 import { pageTitle } from "../lib/page-title";
+import { HEADING, TEXT_BUTTON } from "../lib/ui";
 
 export const meta = () => pageTitle("Import");
 
@@ -28,7 +31,9 @@ export async function loader({ request }: Route.LoaderArgs) {
     for (const i of items) counts[i.status] = (counts[i.status] ?? 0) + 1;
     return { ...b, counts, total: items.length };
   });
-  return { batches };
+  const history = netflixBatch(db);
+  const waiting = history === null ? [] : db.select({ status: importItem.status }).from(importItem).where(eq(importItem.batchId, history)).all();
+  return { batches, netflix: { total: waiting.length, left: waiting.filter((r) => r.status !== "resolved" && r.status !== "skipped").length } };
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -55,11 +60,21 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function ImportPage() {
-  const { batches } = useLoaderData<typeof loader>();
+  const { batches, netflix } = useLoaderData<typeof loader>();
   const data = useActionData<typeof action>();
   return (
     <div>
       <PageHeader title="Import" />
+      <section className="mb-8">
+        <h2 className={HEADING}>Netflix history</h2>
+        {netflix.total ? (
+          <p className="text-sm">
+            <Link to={HISTORY_PATH} className={TEXT_BUTTON}>{netflix.left ? "Carry on with the review" : "Open the review"}</Link>
+            <span className="text-gray-500 dark:text-gray-400">{netflix.left ? ` · ${netflix.left} of ${netflix.total} titles left` : " · every title is decided"}</span>
+          </p>
+        ) : <HistoryLoad />}
+      </section>
+      <h2 className={HEADING}>Library checkouts</h2>
       <Form method="post" className="mb-6 space-y-2">
         <input type="hidden" name="intent" value="create" />
         <Textarea name="jsonl" rows={6} placeholder="Paste JSONL from scripts/parse_sjpl_export.py" className="w-full" />

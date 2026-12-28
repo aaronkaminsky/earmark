@@ -18,9 +18,14 @@ export function addedFrom(db: Db, workId: number): { at: string | null; from: st
   const sources: { at: string; from: string }[] = [];
   const imp = db.$client.prepare(
     `SELECT b.source, i.created_at at FROM import_item i JOIN import_batch b ON b.id = i.batch_id
-     WHERE i.work_id = ? ORDER BY i.created_at LIMIT 1`,
+     WHERE i.work_id = ? AND b.source <> 'netflix' ORDER BY i.created_at LIMIT 1`,
   ).get(workId) as { source: string; at: string } | undefined;
   if (imp) sources.push({ at: imp.at, from: imp.source === "photo" ? "from a photo scan" : "from the library import" });
+  // Marked on the viewing itself: a date added to something already here says nothing about where that came from.
+  const netflix = db.$client.prepare(
+    "SELECT created_at at FROM consumption_event WHERE work_id = ? AND source = 'netflix' AND json_extract(raw_data, '$.added') = 1 LIMIT 1",
+  ).get(workId) as { at: string } | undefined;
+  if (netflix) sources.push({ at: netflix.at, from: "from Netflix history" });
   // A release's key uses whichever author its source listed first, so try every author of the book.
   const authors = (db.$client.prepare(
     "SELECT c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id WHERE wc.work_id = ?",

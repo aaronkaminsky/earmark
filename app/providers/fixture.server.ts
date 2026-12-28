@@ -377,18 +377,27 @@ const lights: ScreenShow = {
 };
 const ferry = { id: 601, title: "Night Ferry", releaseDate: "2021-06-04", posterUrl: null, overview: "The last crossing of the year is late, and nobody on board will say why." };
 
+// Reserved for e2e/history.spec.ts: a show and a film the other specs don't add.
+const roads: ScreenShow = {
+  id: 502, title: "Salt Roads", year: 2015, posterUrl: null, overview: "A driver takes the coast road each winter to see who still lives along it.",
+  seasons: [1, 2].map((n) => ({ id: 5020 + n, number: n, episodes: 5 - n, releaseDate: `${2014 + n}-10-01`, posterUrl: null, overview: `Winter ${n} on the coast road, and fewer lights on than there were the year before.` })),
+};
+const years = { id: 602, title: "Salt Years", releaseDate: "2012-02-03", posterUrl: null, overview: "Three sisters run the last salt works in the bay until the sea wall goes." };
+const SHOWS = [lights, roads];
+const FILMS = [ferry, years];
+
 /** Films and shows for tests and the e2e run. */
 export function fixtureScreenSource(): ScreenSource {
   return {
     name: "fixture",
-    async search(query) {
+    async search(query, { kind } = {}) {
       const q = query.toLowerCase();
       return [
-        { kind: "tv" as const, id: lights.id, title: lights.title, year: lights.year, posterUrl: null, overview: lights.overview },
-        { kind: "movie" as const, id: ferry.id, title: ferry.title, year: 2021, posterUrl: null, overview: ferry.overview },
-      ].filter((h) => h.title.toLowerCase().includes(q));
+        ...SHOWS.map((s) => ({ kind: "tv" as const, id: s.id, title: s.title, year: s.year, posterUrl: null, overview: s.overview })),
+        ...FILMS.map((f) => ({ kind: "movie" as const, id: f.id, title: f.title, year: Number(f.releaseDate.slice(0, 4)), posterUrl: null, overview: f.overview })),
+      ].filter((h) => h.title.toLowerCase().includes(q) && (!kind || h.kind === kind));
     },
-    async movie(id) { return id === ferry.id ? ferry : null; },
-    async show(id) { return id === lights.id ? lights : null; },
+    async movie(id) { return FILMS.find((f) => f.id === id) ?? null; },
+    async show(id) { return SHOWS.find((s) => s.id === id) ?? null; },
   };
 }

@@ -49,6 +49,7 @@ import { editMode } from "../lib/edit-mode.server";
 import { isEditShortcut } from "../lib/nav";
 import { publishNotice, setEditor } from "../lib/save-notice";
 import { localDay, parseReadDate } from "../lib/read-date";
+import { lastWatched } from "../lib/history.server";
 import { addReading, changeReading, readingsOf, removeReading, setStatus } from "../lib/read-dates.server";
 import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
@@ -132,6 +133,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     bookNames: mode.editing && contents ? bookLabels(db, id).map((b) => b.label) : [],
     collectionAnswer: w.isCollection, hardcoverSaysCollection: hardcoverCollection,
     w, unpublished: isUnpublished(w), cover: displayCover(db, id), creators, seriesRows, editions, entry: entry ?? null, readings: readingsOf(db, id),
+    stoppedOn: entry?.status === "abandoned" ? lastWatched(db, id) : null,
     added: addedFrom(db, id),
     snapshot,
     mergeQ,
@@ -329,7 +331,7 @@ function useEditShortcut(editing: boolean) {
 }
 
 export default function WorkPage() {
-  const { w, screen, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergeTotal, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
+  const { w, screen, tags, lookingUp, neighbours, contents, collectedIn, readWithin, bookNames, collectionAnswer, hardcoverSaysCollection: hcCollection, unpublished, cover, creators, seriesRows, editions, entry, readings, stoppedOn, editing, match, finder, publishedText: published, creatorNames, seriesNames, snapshot, mergeQ, mergeResults, mergeTotal, mergePreview, borrowUrl, added } = useLoaderData<typeof loader>();
   const collectionIsOn = collectionAnswer ?? hcCollection;
   const [sp] = useSearchParams();
   const manage = sp.get("manage");
@@ -433,7 +435,7 @@ export default function WorkPage() {
             </div>
             {screen?.finder ? <ScreenMatch workId={w.id} finder={screen.finder} /> : null}
             {finder ? <MatchFinder key={`match-${w.id}`} workId={w.id} {...finder} /> : null}
-            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} mediaType={w.mediaType} episodeCount={w.episodeCount} />
+            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} mediaType={w.mediaType} episodeCount={w.episodeCount} stoppedOn={stoppedOn} />
           </div>
           {isBook || w.description || lookingUp || editing ? (
             <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook, own: isBook && (w.headlineOwn || w.subjectsOwn || w.pageCountOwn) } : undefined} />

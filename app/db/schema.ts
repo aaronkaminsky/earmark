@@ -194,7 +194,7 @@ export const libraryEntry = sqliteTable("library_entry", {
   priority: text("priority", { enum: PRIORITIES }),
   /** When the priority was last set (ISO). Orders High books; unlike updated_at, a rating or note edit leaves it alone. */
   prioritySetAt: text("priority_set_at"),
-  /** The last episode watched of a season underway. Means nothing in any other status. */
+  /** The last episode watched of a season underway, or of one given up on. Means nothing in any other status. */
   lastEpisode: integer("last_episode"),
   ...timestamps,
 });

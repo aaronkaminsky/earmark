@@ -73,16 +73,22 @@ export function movieHere(db: Db, m: ScreenMovie): number | null {
   return rows.find((r) => normalizeSeriesName(r.title) === name && (r.year === null || year === null || r.year === year))?.id ?? null;
 }
 
+/** The film's work, made if there is none, with what TMDB says of it and no status. */
+export function listMovie(db: Db, m: ScreenMovie, now: Date): { workId: number; created: boolean } {
+  const here = movieHere(db, m);
+  const workId = here ?? db.insert(work).values({ title: m.title, mediaType: "movie" }).returning().get().id;
+  link(db, "work", workId, TMDB_MOVIE, m.id);
+  // A film with no date stays plain: old ones lack it too, so it doesn't mean "not out yet".
+  writeFacts(db, workId, m, { now, isNew: !here });
+  return { workId, created: !here };
+}
+
 /** Adds a film. One already in the library keeps its status and history, and gains whatever it lacked. */
 export function addMovie(db: Db, m: ScreenMovie, status: LibraryStatus, now = new Date()): { workId: number; created: boolean } {
   return db.transaction(() => {
-    const here = movieHere(db, m);
-    const workId = here ?? db.insert(work).values({ title: m.title, mediaType: "movie" }).returning().get().id;
-    link(db, "work", workId, TMDB_MOVIE, m.id);
-    // A film with no date stays plain: old ones lack it too, so it doesn't mean "not out yet".
-    writeFacts(db, workId, m, { now, isNew: !here });
-    setIfNone(db, workId, status);
-    return { workId, created: !here };
+    const listed = listMovie(db, m, now);
+    setIfNone(db, listed.workId, status);
+    return listed;
   });
 }
 

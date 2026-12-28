@@ -12,8 +12,8 @@ import { seriesFamilies } from "./series-type.server";
 
 /** What the Add and work pages need for films and shows: searching TMDB, and turning their forms into additions and matches. */
 
-const NO_TMDB = "Looking up films and shows needs a TMDB key. Set TMDB_TOKEN in .env and restart.";
-const GONE = "TMDB no longer has that one. Search again.";
+export const NO_TMDB = "Looking up films and shows needs a TMDB key. Set TMDB_TOKEN in .env and restart.";
+export const GONE = "TMDB no longer has that one. Search again.";
 const STATUSES: readonly string[] = ["want_to_read", "in_progress", "read", "abandoned"];
 
 function lookupError(e: unknown): string {

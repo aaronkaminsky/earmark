@@ -5,6 +5,7 @@ import type { ScreenFacts, ScreenMovie, ScreenSeason, ScreenShow, ScreenSource }
 import { cleanPlot } from "./book-text";
 import { deleteWork, recordManualRead, upsertLibraryEntry } from "./catalog.server";
 import { setSeriesFollowStatus } from "./follows.server";
+import { SERVICE_KEYS } from "./history";
 import type { LibraryStatus } from "./import.server";
 import { WATCHING_SQL } from "./media";
 import { normalizeSeriesName } from "./normalize";
@@ -333,8 +334,8 @@ function clearUnconfirmed(db: Db, now: Date): void {
          WHEN json_extract(candidates, '$.guess') THEN NULL
          WHEN json_extract(candidates, '$.kind') = 'movie' THEN json_object('kind', 'movie', 'id', json_extract(candidates, '$.movie.id'))
          WHEN json_extract(candidates, '$.kind') = 'tv' THEN json_object('kind', 'tv', 'id', json_extract(candidates, '$.show.id')) END
-       WHERE batch_id IN (SELECT id FROM import_batch WHERE source = 'netflix') AND json_extract(candidates, '$.at') < ?`,
-    ).run(limit);
+       WHERE batch_id IN (SELECT id FROM import_batch WHERE source IN (SELECT value FROM json_each(?))) AND json_extract(candidates, '$.at') < ?`,
+    ).run(JSON.stringify(SERVICE_KEYS), limit);
     db.$client.prepare("DELETE FROM provider_cache WHERE provider = 'tmdb' AND expires_at < ?").run(now.toISOString());
   });
 }

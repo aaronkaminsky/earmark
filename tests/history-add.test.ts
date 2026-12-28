@@ -29,7 +29,7 @@ const both = lights(season(1, 10, "2019-02-01"), season(2, 4, "2019-03-01"));
 
 /** Stages an item and gives it its match, as the background lookup would. Returns its row. */
 function staged(db: TestDb, item: HistoryItem, m: Match, choice: Choice = {}): number {
-  stageHistory(db, [item]);
+  stageHistory(db, "netflix", [item]);
   const row = db.select().from(importItem).all().filter((r) => r.status === "pending").at(-1)!;
   db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify(m), choice: JSON.stringify(choice) }).where(eq(importItem.id, row.id)).run();
   return row.id;
@@ -43,7 +43,7 @@ const idOf = (db: TestDb, title: string) => db.select().from(work).where(eq(work
 test("a show's seasons are added as they were watched, with the day each was finished", () => {
   const db = createTestDb();
   const id = staged(db, both, asShow);
-  expect(addRows(db, [id])).toEqual({ added: 1 });
+  expect(addRows(db, "netflix", [id])).toEqual({ added: 1 });
   expect(library(db)).toEqual([["Harbor Lights: Season 1", "read", null], ["Harbor Lights: Season 2", "abandoned", 4]]);
   const [one, two] = [idOf(db, "Harbor Lights: Season 1"), idOf(db, "Harbor Lights: Season 2")];
   expect(readingsOf(db, one).map((r) => r.date)).toEqual(["2019-02-01"]);
@@ -58,11 +58,11 @@ test("a show's seasons are added as they were watched, with the day each was fin
 
 test("an imported show stays out of Now, Next up and the suggestions, unless it is picked up or followed", async () => {
   const db = createTestDb();
-  addRows(db, [staged(db, lights(season(1, 10, "2019-02-01"), season(2, 10, "2019-03-01")), asShow)]);
+  addRows(db, "netflix", [staged(db, lights(season(1, 10, "2019-02-01"), season(2, 10, "2019-03-01")), asShow)]);
   expect([readingNow(db), await nextUpWidget(db, null), suggestedFollows(db), db.select().from(follow).all()]).toEqual([[], [], [], []]);
 
   const other = createTestDb();
-  addRows(other, [staged(other, both, asShow, { follow: true, seasons: { 2: { status: "in_progress" } } })]);
+  addRows(other, "netflix", [staged(other, both, asShow, { follow: true, seasons: { 2: { status: "in_progress" } } })]);
   expect(readingNow(other)).toMatchObject([{ title: "Harbor Lights: Season 2", lastEpisode: 4 }]);
   expect(other.select().from(follow).get()).toMatchObject({ status: "active" });
 });
@@ -70,17 +70,17 @@ test("an imported show stays out of Now, Next up and the suggestions, unless it 
 test("a show the library already had is still suggested", () => {
   const db = createTestDb();
   addShow(db, show, { through: 1, current: null, episode: null, follow: false });
-  addRows(db, [staged(db, lights(season(2, 10, "2019-03-01")), asShow)]);
+  addRows(db, "netflix", [staged(db, lights(season(2, 10, "2019-03-01")), asShow)]);
   expect(suggestedFollows(db)).toMatchObject([{ name: "Harbor Lights", readCount: 2 }]);
 });
 
 test("a season taken out is not added, and a show with none left waits", () => {
   const db = createTestDb();
-  addRows(db, [staged(db, both, asShow, { seasons: { 2: { off: true } } })]);
+  addRows(db, "netflix", [staged(db, both, asShow, { seasons: { 2: { off: true } } })]);
   expect(library(db)).toEqual([["Harbor Lights: Season 1", "read", null]]);
   const empty = createTestDb();
   const id = staged(empty, both, asShow, { seasons: { 1: { off: true }, 2: { off: true } } });
-  expect(addRows(empty, [id])).toEqual({ added: 0 });
+  expect(addRows(empty, "netflix", [id])).toEqual({ added: 0 });
   expect(rowOf(empty, id).status).toBe("needs_review");
   expect(empty.select().from(series).all()).toEqual([]);
   expect(undoable(empty)).toEqual([]);
@@ -88,11 +88,11 @@ test("a season taken out is not added, and a show with none left waits", () => {
 
 test("a film has a date for each viewing, and one given up on has none", () => {
   const db = createTestDb();
-  addRows(db, [staged(db, film("2019-05-01", "2021-06-01"), asFilm)]);
+  addRows(db, "netflix", [staged(db, film("2019-05-01", "2021-06-01"), asFilm)]);
   expect(library(db)).toEqual([["Fog", "read", null]]);
   expect(readingsOf(db, idOf(db, "Fog")).map((r) => r.date)).toEqual(["2019-05-01", "2021-06-01"]);
   const given = createTestDb();
-  addRows(given, [staged(given, film("2019-05-01"), asFilm, { status: "abandoned" })]);
+  addRows(given, "netflix", [staged(given, film("2019-05-01"), asFilm, { status: "abandoned" })]);
   expect(library(given)).toEqual([["Fog", "abandoned", null]]);
   expect(readingsOf(given, idOf(given, "Fog"))).toEqual([]);
   // Watching it to the end later is one viewing, on the day it is marked.
@@ -103,7 +103,7 @@ test("a film has a date for each viewing, and one given up on has none", () => {
 test("something in the library keeps its status, and gains a date only if it was watched and has none", () => {
   const db = createTestDb();
   addShow(db, show, { through: 1, current: 2, episode: 7, follow: false });
-  addRows(db, [staged(db, both, asShow)]);
+  addRows(db, "netflix", [staged(db, both, asShow)]);
   expect(library(db)).toEqual([["Harbor Lights: Season 1", "read", null], ["Harbor Lights: Season 2", "in_progress", 7]]);
   const one = idOf(db, "Harbor Lights: Season 1");
   expect(readingsOf(db, one).map((r) => r.date)).toEqual(["2019-02-01"]);
@@ -112,21 +112,21 @@ test("something in the library keeps its status, and gains a date only if it was
 
   const wanted = createTestDb();
   addMovie(wanted, fog, "want_to_read");
-  addRows(wanted, [staged(wanted, film("2019-05-01"), asFilm)]);
+  addRows(wanted, "netflix", [staged(wanted, film("2019-05-01"), asFilm)]);
   expect(library(wanted)).toEqual([["Fog", "want_to_read", null]]);
   expect(wanted.select().from(consumptionEvent).all()).toEqual([]);
 
   const dated = createTestDb();
   const { workId } = addMovie(dated, fog, "read");
   dated.update(consumptionEvent).set({ occurredAt: "2006" }).run();
-  addRows(dated, [staged(dated, film("2019-05-01"), asFilm)]);
+  addRows(dated, "netflix", [staged(dated, film("2019-05-01"), asFilm)]);
   expect(readingsOf(dated, workId).map((r) => r.date)).toEqual(["2006"]);
 });
 
 test("a later file adds only the viewing that is new", () => {
   const db = createTestDb();
-  addRows(db, [staged(db, film("2019-05-01"), asFilm)]);
-  addRows(db, [staged(db, film("2019-05-01", "2021-06-01"), asFilm)]);
+  addRows(db, "netflix", [staged(db, film("2019-05-01"), asFilm)]);
+  addRows(db, "netflix", [staged(db, film("2019-05-01", "2021-06-01"), asFilm)]);
   expect(readingsOf(db, idOf(db, "Fog")).map((r) => r.date)).toEqual(["2019-05-01", "2021-06-01"]);
 });
 
@@ -134,8 +134,8 @@ test("adding is one thing to undo, and the rows come back as they were", () => {
   const db = createTestDb();
   const ids = [staged(db, both, asShow, { follow: true }), staged(db, film("2019-05-01"), asFilm)];
   const before = ids.map((id) => rowOf(db, id));
-  expect(addRows(db, ids)).toEqual({ added: 2 });
-  expect(addRows(db, ids)).toEqual({ added: 0 });
+  expect(addRows(db, "netflix", ids)).toEqual({ added: 2 });
+  expect(addRows(db, "netflix", ids)).toEqual({ added: 0 });
   const [u, ...more] = undoable(db);
   expect([u.label, more]).toEqual(["Added 2 from Netflix", []]);
   undo(db, u.id);
@@ -145,23 +145,23 @@ test("adding is one thing to undo, and the rows come back as they were", () => {
 test("a row left out is kept by its number, can be undone, and can be put back", async () => {
   const db = createTestDb();
   const id = staged(db, film("2019-05-01"), asFilm);
-  expect(leaveOut(db, [id])).toEqual({ left: 1 });
+  expect(leaveOut(db, "netflix", [id])).toEqual({ left: 1 });
   expect(rowOf(db, id)).toMatchObject({ status: "skipped", candidates: '{"kind":"movie","id":9}' });
   expect(undoable(db)[0].label).toBe('Left out "Fog"');
-  putBack(db, id);
+  putBack(db, "netflix", id);
   expect(rowOf(db, id).status).toBe("pending");
   const source = { movie: async (n: number) => (n === 9 ? fog : null) } as ScreenSource;
   expect(await matchItem(source, film("2019-05-01"), JSON.parse(rowOf(db, id).candidates!), new Date())).toMatchObject({ movie: { id: 9 } });
-  addRows(db, [staged(db, both, asShow)]);
+  addRows(db, "netflix", [staged(db, both, asShow)]);
   const added = db.select().from(importItem).all().at(-1)!;
-  putBack(db, added.id);
-  leaveOut(db, [added.id]);
+  putBack(db, "netflix", added.id);
+  leaveOut(db, "netflix", [added.id]);
   expect(rowOf(db, added.id).status).toBe("resolved");
 });
 
 test("rows that are not viewing history, or not matched, are never added", () => {
   const db = createTestDb();
-  stageHistory(db, [film("2019-05-01")]);
-  expect(addRows(db, [1, 99])).toEqual({ added: 0 });
+  stageHistory(db, "netflix", [film("2019-05-01")]);
+  expect(addRows(db, "netflix", [1, 99])).toEqual({ added: 0 });
   expect(library(db)).toEqual([]);
 });

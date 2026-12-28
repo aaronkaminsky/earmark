@@ -399,5 +399,9 @@ export function fixtureScreenSource(): ScreenSource {
     },
     async movie(id) { return FILMS.find((f) => f.id === id) ?? null; },
     async show(id) { return SHOWS.find((s) => s.id === id) ?? null; },
+    async episodes(showId, season) {
+      const s = SHOWS.find((x) => x.id === showId)?.seasons.find((x) => x.number === season);
+      return s ? Array.from({ length: s.episodes ?? 0 }, (_, i) => ({ number: i + 1, name: `Winter ${season}.${i + 1}` })) : null;
+    },
   };
 }

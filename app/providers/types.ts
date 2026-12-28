@@ -109,6 +109,8 @@ export interface ScreenSource {
   search(query: string, only?: { kind?: ScreenHit["kind"]; year?: number | null }): Promise<ScreenHit[]>;
   movie(id: number): Promise<ScreenMovie | null>;
   show(id: number): Promise<ScreenShow | null>;
+  /** The episodes of one season, or null when there is no such season. */
+  episodes?(showId: number, season: number): Promise<{ number: number; name: string | null }[] | null>;
   /** The films of a collection, announced ones too. */
   collection?(id: number): Promise<ScreenMovie[] | null>;
 }

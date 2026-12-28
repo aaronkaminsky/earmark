@@ -142,16 +142,20 @@ collections its films belong to. They arrive in Releases, as new books do.
 The switch in the sidebar (at the top on a phone) shows only books, only films and shows, or both. Each
 device remembers its own choice. A link always opens its page, whichever side is chosen.
 
-### Loading your Netflix history
+### Loading your Netflix or Prime Video history
 
 Ask Netflix for a copy of your data (Account, then Security & Privacy), and when it arrives choose
 `ViewingActivity.csv` on the Import page. Your browser reads the file and sends Earmark only the profile
 you pick. The titles are then looked up at TMDB, so this needs `TMDB_TOKEN`; a long history takes several
 minutes, and you can start reviewing while it runs.
 
+For Prime Video, ask Amazon for your Prime Video data (Account, then Request My Data) and choose `Viewing History.csv`. Only titles,
+days and how long you watched are sent; the file's location and device details stay in your browser. Prime doesn't
+say which profile watched something, so look out for other people's. It has a review of its own.
+
 The review sorts everything into piles. Untick what someone else watched, then add a page at a time; your
 place is kept between visits. A season you only partly watched comes in as Abandoned, with the episode you
-reached. Press **Pick up again** to have it on Now instead. Loading a newer file later brings only what is new.
+reached. Press **Pick up again** to have it on Now instead. Something already in your library keeps its status unless you press **Mark it watched**. Loading a newer file later brings only what is new.
 
 ### Scanning a shelf by photograph
 

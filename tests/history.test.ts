@@ -17,40 +17,40 @@ const decide = (db: TestDb, id: number, status: "resolved" | "skipped") => db.up
 test("loading a file twice leaves one row for each title, in one batch", () => {
   const db = createTestDb();
   const items = [lights(season("Season 1", [1, 2])), ferry("2019-05-01")];
-  expect(stageHistory(db, items)).toEqual({ added: 2, updated: 0, known: 0 });
-  expect(stageHistory(db, items)).toEqual({ added: 0, updated: 0, known: 2 });
+  expect(stageHistory(db, "netflix", items)).toEqual({ added: 2, updated: 0, known: 0 });
+  expect(stageHistory(db, "netflix", items)).toEqual({ added: 0, updated: 0, known: 2 });
   expect(rows(db).map((r) => [r.item.name, r.status])).toEqual([["Harbor Lights", "pending"], ["Night Ferry", "pending"]]);
   expect(db.select().from(importBatch).all().map((b) => b.source)).toEqual(["netflix"]);
 });
 
 test("a row not decided yet takes a later file's figures and keeps what was chosen", () => {
   const db = createTestDb();
-  stageHistory(db, [lights(season("Season 1", [1]))]);
+  stageHistory(db, "netflix", [lights(season("Season 1", [1]))]);
   db.update(importItem).set({ status: "needs_review", candidates: '{"kind":"tv"}', choice: '{"tick":false}' }).run();
-  expect(stageHistory(db, [lights(season("Season 1", [1, 2]))])).toEqual({ added: 0, updated: 1, known: 0 });
+  expect(stageHistory(db, "netflix", [lights(season("Season 1", [1, 2]))])).toEqual({ added: 0, updated: 1, known: 0 });
   expect(rows(db)).toMatchObject([{ status: "needs_review", candidates: '{"kind":"tv"}', choice: '{"tick":false}', item: { seasons: [{ episodes: [1, 2] }] } }]);
 });
 
 test("after a title is added, a later file brings back only what is new", () => {
   const db = createTestDb();
-  stageHistory(db, [lights(season("Season 1", [1])), ferry("2019-05-01")]);
+  stageHistory(db, "netflix", [lights(season("Season 1", [1])), ferry("2019-05-01")]);
   for (const r of rows(db)) decide(db, r.id, "resolved");
   const later = [lights(season("Season 1", [1, 2]), season("Season 2", [1])), ferry("2019-05-01", "2021-06-01")];
-  expect(stageHistory(db, later)).toEqual({ added: 2, updated: 0, known: 0 });
+  expect(stageHistory(db, "netflix", later)).toEqual({ added: 2, updated: 0, known: 0 });
   expect(rows(db).slice(2)).toMatchObject([
     { status: "pending", item: { name: "Harbor Lights", seasons: [{ label: "Season 2" }] } },
     { status: "pending", item: { name: "Night Ferry", sittings: [{ day: "2021-06-01" }] } },
   ]);
   expect(rows(db)[2].item.seasons).toHaveLength(1);
-  expect(stageHistory(db, later)).toEqual({ added: 0, updated: 0, known: 2 });
+  expect(stageHistory(db, "netflix", later)).toEqual({ added: 0, updated: 0, known: 2 });
   expect(rows(db)).toHaveLength(4);
 });
 
 test("a title left out stays out", () => {
   const db = createTestDb();
-  stageHistory(db, [lights(season("Season 1", [1]))]);
+  stageHistory(db, "netflix", [lights(season("Season 1", [1]))]);
   decide(db, rows(db)[0].id, "skipped");
-  expect(stageHistory(db, [lights(season("Season 1", [1]), season("Season 2", [1]))])).toEqual({ added: 0, updated: 0, known: 1 });
+  expect(stageHistory(db, "netflix", [lights(season("Season 1", [1]), season("Season 2", [1]))])).toEqual({ added: 0, updated: 0, known: 1 });
   expect(rows(db)).toHaveLength(1);
 });
 

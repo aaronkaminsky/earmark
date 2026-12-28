@@ -165,10 +165,10 @@ test("without a TMDB token the page says what is missing", async () => {
 test("Import offers the file, and the way back to a review underway", async () => {
   const mod = await import("../app/routes/_app.import");
   const read = async () => (mod.loader as any)({ request: await request("/import"), params: {} });
-  expect((await read()).netflix).toEqual({ total: 0, left: 0 });
+  expect((await read()).services[0]).toMatchObject({ total: 0, left: 0 });
   await loaded();
   await post({ intent: "leave", shown: [await idOf("Paper Moons")], ticked: [] });
-  expect((await read()).netflix).toEqual({ total: 4, left: 3 });
+  expect((await read()).services[0]).toMatchObject({ total: 4, left: 3 });
 });
 
 test("a season given up on says where, and when", async () => {
@@ -201,4 +201,25 @@ test("a likely answer is filled in for the user to confirm, and a near miss is o
   await post({ intent: "tick", id, on: "1" });
   await post({ intent: "add", shown: [id], ticked: [id] });
   expect((await load("?pile=done")).done).toMatchObject([{ name: "Salt Years: IMAX", added: true }]);
+});
+
+test("Prime's page is its own, behind the login, and names Prime", async () => {
+  await loaded([film("Salt Years")]);
+  const prime = await import("../app/routes/_app.import_.prime");
+  await expect((prime.loader as any)({ request: new Request("http://x/import/prime"), params: {} })).rejects.toMatchObject({ status: 302 });
+  await expect((prime.action as any)({ request: new Request("http://x/import/prime", { method: "POST", body: new FormData() }), params: {} })).rejects.toMatchObject({ status: 302 });
+  const form = new FormData();
+  form.set("intent", "load");
+  form.set("items", JSON.stringify([film("Paper Moons")]));
+  const res = await (prime.action as any)({ request: await request("/import/prime", { method: "POST", body: form }), params: {} });
+  expect(res.headers.get("Location")).toBe("/import/prime");
+  const page = async () => (prime.loader as any)({ request: await request("/import/prime"), params: {} });
+  await vi.waitFor(async () => expect((await page()).waiting).toBe(0));
+  const loaderData = await page();
+  expect(names(loaderData.rows)).toEqual(["Paper Moons"]);
+  expect(names(await rowsOf(""))).toEqual(["Salt Years"]);
+  const Stub = createRoutesStub([{ path: "*", Component: prime.default as any, id: "r", HydrateFallback: () => null }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/import/prime"], hydrationData: { loaderData: { r: loaderData } } }));
+  expect(html).toContain("Prime Video history");
+  expect(html).not.toContain("Netflix");
 });

@@ -203,7 +203,7 @@ export const consumptionEvent = sqliteTable("consumption_event", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   workId: integer("work_id").notNull().references(() => work.id),
   editionId: integer("edition_id").references(() => edition.id),
-  source: text("source", { enum: ["sjpl", "manual", "barcode", "vision", "netflix"] }).notNull(),
+  source: text("source", { enum: ["sjpl", "manual", "barcode", "vision", "netflix", "prime"] }).notNull(),
   occurredAt: text("occurred_at"),
   sourceOrdinal: integer("source_ordinal"),
   rawData: text("raw_data"),

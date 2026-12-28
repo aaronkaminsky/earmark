@@ -12,13 +12,15 @@ export type NetflixRow = {
 };
 
 export type HistorySeason = {
-  /** The season as Netflix words it, which may be empty. */
+  /** The season as the service words it, which may be empty. */
   label: string;
   number: number | null;
   /** The numbers of the episodes watched, in order. */
   episodes: number[];
-  /** How many more were watched whose number Netflix doesn't give. */
+  /** How many more were watched whose number isn't given. */
   others: number;
+  /** What those others are called, when the service names episodes and doesn't number them. */
+  names?: string[];
   seconds: number;
   /** The first and last days any of it was watched, and the day its last new episode was. */
   first: string; last: string; done: string;
@@ -34,10 +36,10 @@ export type HistoryItem = {
 
 const NOT_NETFLIX = { error: "That doesn't look like Netflix's viewing activity. Choose ViewingActivity.csv." };
 /** Less than this of a film or an episode, in all, doesn't count as watching it. */
-const MIN_SECONDS = 5 * 60;
+export const MIN_SECONDS = 5 * 60;
 
 /** Every field of every line. A line end inside quotes belongs to its field. */
-function csvLines(text: string): string[][] {
+export function csvLines(text: string): string[][] {
   const lines: string[][] = [];
   let line: string[] = [];
   for (const m of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {

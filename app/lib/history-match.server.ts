@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { importItem } from "../db/schema";
 import { ProviderUnavailableError } from "../providers/http.server";
-import type { ScreenHit, ScreenSource } from "../providers/types";
+import type { ScreenHit, ScreenShow, ScreenSource } from "../providers/types";
 import type { Match, MatchStub } from "./history";
 import { netflixBatch } from "./history.server";
 import type { HistoryItem } from "./netflix";
@@ -27,8 +27,38 @@ export async function fetchMatch(source: ScreenSource, { kind, id }: MatchStub, 
   return show && { ...base, kind, show };
 }
 
+const daysOf = (item: HistoryItem) => [...item.sittings.map((s) => s.day), ...item.seasons.flatMap((s) => [s.first, s.last])].sort();
+
+/** How badly the show's seasons fit what was watched of them: lower is better. */
+function misfit(item: HistoryItem, show: ScreenShow): number {
+  let wrong = 0;
+  let exact = 0;
+  for (const s of item.seasons) {
+    if (s.number === null) continue;
+    const season = show.seasons.find((x) => x.number === s.number);
+    const top = Math.max(0, ...s.episodes);
+    if (!season || (season.episodes !== null && top > season.episodes) || (season.releaseDate && season.releaseDate > s.last)) wrong++;
+    else if (top && top === season.episodes) exact++;
+  }
+  // One season that can't be right outweighs any number that end where the viewing did.
+  return wrong * 1000 - exact;
+}
+
+/** Of several shows with one name, the first that fits best, and whether another fits as well. */
+async function bestShow(source: ScreenSource, item: HistoryItem, hits: ScreenHit[]): Promise<{ hit: ScreenHit; tied: boolean }> {
+  const scored: { hit: ScreenHit; score: number }[] = [];
+  for (const hit of hits.slice(0, OTHERS)) {
+    const show = await source.show(hit.id);
+    if (show) scored.push({ hit, score: misfit(item, show) });
+  }
+  const best = Math.min(...scored.map((s) => s.score));
+  const fitting = scored.filter((s) => s.score === best);
+  return { hit: fitting[0]?.hit ?? hits[0], tied: fitting.length !== 1 };
+}
+
 /**
- * Finds the film or show of this name, however it is spelled. Failing that, one the name fits once words Netflix may have
+ * Finds the film or show of this name, however it is spelled. Of several, it takes one that was out when this was watched,
+ * and the show whose seasons fit. Failing that, one the name fits once words Netflix may have
  * added are taken off, as a guess. Anything else is only offered.
  */
 export async function matchItem(source: ScreenSource, item: HistoryItem, stub: MatchStub | null, now: Date, before?: Extra): Promise<Match> {
@@ -36,16 +66,29 @@ export async function matchItem(source: ScreenSource, item: HistoryItem, stub: M
   if (again) return again;
   const seen = new Map<string, ScreenHit>();
   const kinds = item.kind === "movie" ? ["movie", "tv"] as const : ["tv", "movie"] as const;
+  const watched = daysOf(item);
+  const [firstYear, lastYear] = [watched[0], watched.at(-1)!].map((d) => Number(d.slice(0, 4)));
+  const yearInName = Number(/\(((?:19|20)\d\d)\)\s*$/.exec(item.name)?.[1] ?? NaN);
+  /** One of the name that came out only after this was watched. */
+  let late: ScreenHit | null = null;
+  const take = (hit: ScreenHit, check: boolean, guess: boolean) => {
+    seen.delete(`${hit.kind} ${hit.id}`);
+    return fetchMatch(source, { kind: hit.kind, id: hit.id }, now, { check, others: [...seen.values()].slice(0, OTHERS), ...(guess ? { guess } : {}) });
+  };
   const look = async (name: string, kind: ScreenHit["kind"], guess: boolean): Promise<Match | null> => {
     const hits = await source.search(name, { kind });
     for (const h of hits) seen.set(`${h.kind} ${h.id}`, { ...h, overview: null });
     const exact = hits.filter((h) => normalizeSeriesName(h.title) === normalizeSeriesName(name));
     const same = exact.length ? exact : hits.filter((h) => nameKey(h.title) === nameKey(name));
-    if (!same.length) return null;
-    seen.delete(`${kind} ${same[0].id}`);
-    return fetchMatch(source, { kind, id: same[0].id }, now, {
-      check: same.length > 1 || kind !== item.kind, others: [...seen.values()].slice(0, OTHERS), ...(guess ? { guess } : {}),
-    });
+    const by = (year: number) => same.filter((h) => h.year === null || h.year <= year);
+    const named = same.filter((h) => h.year === yearInName);
+    const fits = named.length ? named : by(firstYear);
+    if (!fits.length) {
+      late ??= same[0];
+      return null;
+    }
+    const best = kind === "tv" && fits.length > 1 ? await bestShow(source, item, fits) : { hit: fits[0], tied: !named.length && by(lastYear).length > 1 };
+    return take(best.hit, best.tied || kind !== item.kind, guess);
   };
   for (const kind of kinds) {
     for (const name of namesOf(item.name)) {
@@ -53,6 +96,8 @@ export async function matchItem(source: ScreenSource, item: HistoryItem, stub: M
       if (match) return match;
     }
   }
+  const tooLate = late && await take(late, false, true);
+  if (tooLate) return tooLate;
   for (const name of guessesOf(item.name)) {
     for (const kind of kinds) {
       const match = await look(name, kind, true);

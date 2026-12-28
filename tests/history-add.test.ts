@@ -16,7 +16,7 @@ import type { ScreenMovie, ScreenShow, ScreenSource } from "../app/providers/typ
 
 type TestDb = ReturnType<typeof createTestDb>;
 const facts = { posterUrl: null, overview: null };
-const show: ScreenShow = { id: 5, title: "Harbor Lights", year: 2019, posterUrl: null, overview: null, seasons: [1, 2, 3].map((n) => ({ id: 50 + n, number: n, episodes: 10, releaseDate: `${2018 + n}-03-01`, ...facts })) };
+const show: ScreenShow = { id: 5, title: "Harbor Lights", year: 2019, posterUrl: null, overview: null, seasons: [1, 2, 3].map((n) => ({ id: 50 + n, number: n, episodes: 10, releaseDate: `${2014 + n}-03-01`, ...facts })) };
 const fog: ScreenMovie = { id: 9, title: "Fog", releaseDate: "2005-06-04", ...facts, runtime: 90 };
 const AT = "2026-01-05T00:00:00.000Z";
 const match = (m: { kind: "tv"; show: ScreenShow } | { kind: "movie"; movie: ScreenMovie }): Match => ({ at: AT, check: false, others: [], ...m });

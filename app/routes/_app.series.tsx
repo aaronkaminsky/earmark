@@ -24,6 +24,7 @@ import { FOLLOW_STATUSES } from "../lib/follows.server";
 import { isSeriesType, isWatching, mediaTypeLabel, SERIES_TYPES } from "../lib/media";
 import { newReleasesBySeries } from "../lib/releases.server";
 import { listAllSeries } from "../lib/series.server";
+import { seriesFamilies } from "../lib/series-type.server";
 import { followLabel } from "../lib/settled";
 import { useSettled } from "../lib/use-settled";
 import { getSeriesSource } from "../providers/index.server";
@@ -35,9 +36,13 @@ const UP_NEXT = "next";
 
 const FOLLOW_FILTER_LABELS: Record<(typeof FOLLOW_FILTERS)[number], string> = {
   active: "active",
-  archived: "archived",
+  archived: "archived / no longer following",
   none: "not followed",
 };
+
+/** What a row's menu offers. Shows and films are followed or not; a series of books is archived. */
+const followAction = (status: string | null, watching: boolean) =>
+  status === "active" ? (watching ? "Stop following" : "Archive") : status === "archived" ? (watching ? "Follow again" : "Resume watching") : "Follow";
 
 export async function action({ request }: Route.ActionArgs) {
   await requireAuth(request);
@@ -71,7 +76,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   const db = getDb();
   const withNew = <T extends { id: number; followStatus: string | null }>(list: T[]) => {
     const news = newReleasesBySeries(db);
-    return list.map((r) => ({ ...r, newCount: r.followStatus === "active" ? (news.get(r.id) ?? 0) : 0 }));
+    const watching = new Set(seriesFamilies(db).filter((s) => s.family === "watching").map((s) => s.id));
+    return list.map((r) => ({ ...r, watching: watching.has(r.id), newCount: r.followStatus === "active" ? (news.get(r.id) ?? 0) : 0 }));
   };
   const q = url.searchParams.get("q") ?? undefined;
   const typeParam = url.searchParams.get("type");
@@ -151,7 +157,7 @@ export default function SeriesList() {
                   </td>
                   <td className="px-4 py-2 tabular-nums">{r.workCount}</td>
                   <td className="px-4 py-2">
-                    {r.followStatus ? <Badge tone={r.followStatus}>{r.followStatus}</Badge> : <span className="text-gray-500 dark:text-gray-400">not followed</span>}
+                    {r.followStatus ? <Badge tone={r.followStatus}>{r.followStatus === "archived" && r.watching ? "no longer following" : r.followStatus}</Badge> : <span className="text-gray-500 dark:text-gray-400">not followed</span>}
                     {/* Only for follows you are actively watching: the question this answers is
                         "which of the series I am keeping up with still have something left",
                         so an archived or unfollowed series showing a count would be noise. */}
@@ -164,14 +170,14 @@ export default function SeriesList() {
                       <Form
                         method="post" preventScrollReset
                         // With no follow filter the row stays, and shows the change itself.
-                        onSubmit={() => { if (sp.get("follow")) settle([r], followLabel(r.name, r.followStatus === "active" ? "archived" : "active")); }}
+                        onSubmit={() => { if (sp.get("follow")) settle([r], followLabel(r.name, r.followStatus === "active" ? "archived" : "active", r.watching)); }}
                       >
                         <input type="hidden" name="intent" value="set_follow" />
                         <input type="hidden" name="seriesId" value={r.id} />
                         <input type="hidden" name="status" value={r.followStatus === "active" ? "archived" : "active"} />
                         <input type="hidden" name="returnTo" value={search} />
                         <Button type="submit" variant="secondary" size="sm">
-                          {r.followStatus === "active" ? "Archive" : r.followStatus === "archived" ? "Resume watching" : "Follow"}
+                          {followAction(r.followStatus, r.watching)}
                         </Button>
                       </Form>
                     </RowMenu>

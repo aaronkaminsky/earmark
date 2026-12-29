@@ -46,6 +46,15 @@ test("a film and a show: add, move the bookmark, finish a season, and the next o
   await page.getByRole("button", { name: "Watched", exact: true }).click();
   await expect(page.getByLabel("Last episode watched")).toHaveCount(0);
 
+  // Not watched takes the status away, and Undo gives it back.
+  const notWatched = page.getByRole("button", { name: "Not watched", exact: true });
+  await expect(notWatched).toHaveAttribute("aria-pressed", "false");
+  await notWatched.click();
+  await expect(page.getByText("Choose a status to add a rating or note.")).toBeVisible();
+  await expect(notWatched).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Watched", exact: true })).toHaveAttribute("aria-pressed", "true");
+
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Harbor Lights: Season 3" }).first()).toBeVisible();
   await page.goto(series);

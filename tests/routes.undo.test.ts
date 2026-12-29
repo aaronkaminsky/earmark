@@ -181,6 +181,31 @@ test("the Undo page and its action need a login", async () => {
   await expect((action as any)({ request: new Request("http://x/undo", { method: "POST", body: new FormData() }) })).rejects.toMatchObject({ status: 302 });
 });
 
+test("a followed show is stopped, not archived, on its page, in the list and in Undo", async () => {
+  const { db, schema, undoable } = await lib();
+  const { action, loader } = await import("../app/routes/_app.series");
+  const page = await import("../app/routes/_app.series_.$id");
+  const s = db.insert(schema.series).values({ name: "Undo Lights", mediaType: "tv" }).returning().get();
+  // Films and seasons together make it Mixed; it is still something you watch.
+  for (const mediaType of ["tv", "movie"] as const) {
+    const w = db.insert(schema.work).values({ title: `Undo Lights ${mediaType}`, mediaType }).returning().get();
+    db.insert(schema.seriesWork).values({ seriesId: s.id, workId: w.id }).run();
+  }
+  for (const status of ["active", "archived"]) await (action as any)({ request: await request("/series", { intent: "set_follow", seriesId: String(s.id), status }), params: {} });
+  expect(undoable(db)[0].label).toBe('Stopped following "Undo Lights"');
+  const { rows } = await (loader as any)({ request: await request("/series?q=Undo+Lights"), params: {} });
+  expect(rows).toMatchObject([{ name: "Undo Lights", mediaType: "mixed", watching: true, followStatus: "archived" }]);
+  const data = await (page.loader as any)({ request: await request(`/series/${s.id}`), params: { id: String(s.id) } });
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createRoutesStub } = await import("react-router");
+  const Stub = createRoutesStub([{ id: "s", path: "/series/:id", Component: page.default as any, loader: () => data }]);
+  const html = renderToStaticMarkup(createElement(Stub, { initialEntries: [`/series/${s.id}`], hydrationData: { loaderData: { s: data } } }));
+  expect(html).toContain("No longer following");
+  expect(html).toContain(">Follow again<");
+  expect(html).not.toMatch(/Archive/);
+});
+
 test("archiving or resuming a series can be undone; a first follow has nothing recorded", async () => {
   const { db, schema, undo, undoable } = await lib();
   const { action } = await import("../app/routes/_app.series");

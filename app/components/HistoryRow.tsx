@@ -16,7 +16,7 @@ import { Select } from "./Select";
 const QUIET = "text-gray-500 dark:text-gray-400";
 /** `Select` sets its own height and padding, so these have to insist. */
 const SMALL = "min-h-0! px-2! py-1! text-xs!";
-const HISTORY_STATUSES = ["read", "abandoned", "in_progress"];
+const HISTORY_STATUSES = ["read", "abandoned", "in_progress", "want_to_read"];
 
 /** The status it would be added with. Something in the library keeps its own, unless the user marks it watched. */
 function StatusPick({ label, status, here, finish, onPick, onFinish }: {

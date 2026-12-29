@@ -416,3 +416,49 @@ test("a field save answers with what saved, or refuses with a 400 and what to pu
   const refused = await post(id, { intent: "set_title", title: " " });
   expect([refused.init.status, refused.data]).toEqual([400, { error: "A book needs a title." }]);
 });
+
+/** A season of a show, with its row in the series. */
+async function freshSeason(mediaType: "tv" | "movie" = "tv", inShow = true) {
+  const { getDb } = await import("../app/db/client.server");
+  const { work } = await import("../app/db/schema");
+  const { addWorkToSeries, createSeries } = await import("../app/lib/series.server");
+  const db = getDb();
+  const id = db.insert(work).values({ title: `Salt Roads: Season ${++freshCounter}`, mediaType }).returning().get().id;
+  if (inShow) addWorkToSeries(db, createSeries(db, { name: `Salt Roads ${freshCounter}`, mediaType }).seriesId, id, 1);
+  return id;
+}
+
+test("a season can go back to not watched, losing its rating, note and dates, and Undo brings them back", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { readingsOf } = await import("../app/lib/read-dates.server");
+  const { undo, undoable } = await import("../app/lib/undo.server");
+  const db = getDb();
+  const id = await freshSeason();
+  await post(id, { intent: "set_status", status: "in_progress" });
+  await post(id, { intent: "set_status", status: "read" });
+  await post(id, { intent: "set_rating", rating: "4" });
+  await post(id, { intent: "set_notes", notes: "Good ending" });
+  const dates = readingsOf(db, id).map((r) => r.date);
+  expect(dates).toHaveLength(1);
+
+  expect(await post(id, { intent: "clear_status" })).toEqual({ ok: true });
+  expect(await entryOf(id)).toBeUndefined();
+  expect(readingsOf(db, id)).toEqual([]);
+  const [last] = undoable(db);
+  expect(last.label).toMatch(/^Marked "Salt Roads: Season \d+" as not watched$/);
+  // Again changes nothing, so there is nothing more to undo.
+  await post(id, { intent: "clear_status" });
+  expect(undoable(db)[0].id).toBe(last.id);
+
+  undo(db, last.id);
+  expect(await entryOf(id)).toMatchObject({ status: "read", rating: 4, notes: "Good ending" });
+  expect(readingsOf(db, id).map((r) => r.date)).toEqual(dates);
+});
+
+test("only a season listed in a show can go back to not watched", async () => {
+  for (const id of [await freshWork(), await freshSeason("movie"), await freshSeason("tv", false)]) {
+    await post(id, { intent: "set_status", status: "abandoned" });
+    expect((await post(id, { intent: "clear_status" })).init.status).toBe(400);
+    expect((await entryOf(id)).status).toBe("abandoned");
+  }
+});

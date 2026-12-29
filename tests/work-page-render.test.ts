@@ -492,3 +492,15 @@ test("films have no pages, ISBN or Hardcover fields", async () => {
   const html = await render(await makeWork({ mediaType: "movie" }), EDIT);
   expect([fieldTag(html, "Pages"), fieldTag(html, "Add an ISBN"), html.includes("Not matched")]).toEqual(["", "", false]);
 });
+
+test("a season in a show offers Not watched, pressed while it has no status; a book, a film and a loose season don't", async () => {
+  const season = await makeWork({ mediaType: "tv", seriesName: "Clearable Show" });
+  expect(button(await render(season), "Not watched")).toContain('aria-pressed="true"');
+  await act(season, { intent: "set_status", status: "abandoned" });
+  expect(button(await render(season), "Not watched")).toContain('aria-pressed="false"');
+  for (const over of [{ seriesName: "Clearable Books" }, { seriesName: "Clearable Films", mediaType: "movie" as const }, { mediaType: "tv" as const }]) {
+    const html = await render(await makeWork(over));
+    expect(button(html, "Abandoned")).not.toBe("");
+    expect(html).not.toMatch(/>Not (watched|read)</);
+  }
+});

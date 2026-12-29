@@ -165,3 +165,17 @@ test("rows that are not viewing history, or not matched, are never added", () =>
   expect(addRows(db, "netflix", [1, 99])).toEqual({ added: 0 });
   expect(library(db)).toEqual([]);
 });
+
+test("a season or film can be added as one to watch, with no date, and one with a status keeps it", () => {
+  const db = createTestDb();
+  addRows(db, "netflix", [staged(db, both, asShow, { seasons: { 2: { status: "want_to_read" } } })]);
+  addRows(db, "netflix", [staged(db, film("2018-01-01"), asFilm, { status: "want_to_read" })]);
+  expect(library(db)).toEqual([["Harbor Lights: Season 1", "read", null], ["Harbor Lights: Season 2", "want_to_read", null], ["Fog", "want_to_read", null]]);
+  expect(readingsOf(db, idOf(db, "Harbor Lights: Season 2"))).toEqual([]);
+  expect(readingsOf(db, idOf(db, "Fog"))).toEqual([]);
+
+  const owned = createTestDb();
+  addMovie(owned, fog, "read");
+  addRows(owned, "netflix", [staged(owned, film("2018-01-01"), asFilm, { status: "want_to_read" })]);
+  expect(library(owned)).toEqual([["Fog", "read", null]]);
+});

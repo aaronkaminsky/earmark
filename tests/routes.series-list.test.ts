@@ -173,10 +173,11 @@ test("each row's menu offers the action for its state", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { createRoutesStub } = await import("react-router");
   const route = await import("../app/routes/_app.series");
-  const row = (id: number, name: string, followStatus: string | null, newCount: number) => ({
-    id, name, mediaType: "book", workCount: 1, followStatus, unreadCount: 0, newCount,
+  const row = (id: number, name: string, followStatus: string | null, newCount: number, mediaType = "book") => ({
+    id, name, mediaType, watching: mediaType !== "book", workCount: 1, followStatus, unreadCount: 0, newCount,
   });
-  const data = { rows: [row(1, "Newish", "active", 3), row(2, "Plain", null, 0), row(3, "Shelved", "archived", 0)] };
+  const data = { rows: [row(1, "Newish", "active", 3), row(2, "Plain", null, 0), row(3, "Shelved", "archived", 0),
+    row(4, "Harbor Lights", "active", 0, "tv"), row(5, "Salt Roads", "archived", 0, "mixed")] };
   const Stub = createRoutesStub([{ id: "series", path: "/series", Component: route.default as any, loader: () => data }]);
   const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/series?q=x"], hydrationData: { loaderData: { series: data } } }));
   const rowHtml = (name: string) => html.split("<tr").find((t) => t.includes(`>${name}</a>`)) ?? "";
@@ -184,6 +185,11 @@ test("each row's menu offers the action for its state", async () => {
   expect(menuButtons("Plain")).toEqual(["Follow"]);
   expect(menuButtons("Newish")).toEqual(["Archive"]);
   expect(menuButtons("Shelved")).toEqual(["Resume watching"]);
+  expect(rowHtml("Shelved")).toContain(">archived<");
+  expect(menuButtons("Harbor Lights")).toEqual(["Stop following"]);
+  expect(menuButtons("Salt Roads")).toEqual(["Follow again"]);
+  expect(rowHtml("Salt Roads")).toContain(">no longer following<");
+  expect(rowHtml("Salt Roads")).not.toContain(">archived<");
   expect(rowHtml("Newish")).toContain("3 new");
   expect(rowHtml("Plain")).not.toContain(" new<");
   expect(rowHtml("Plain")).toContain('name="returnTo" value="?q=x"');

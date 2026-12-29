@@ -68,6 +68,14 @@ export function setStatus(db: Db, workId: number, status: LibraryStatus): Status
   });
 }
 
+/** Takes away a status, and with it the rating, note and dates that hung on it. The user's own goes through recordUndo. */
+export function clearStatus(db: Db, workId: number): void {
+  db.transaction(() => {
+    db.delete(consumptionEvent).where(eq(consumptionEvent.workId, workId)).run();
+    db.delete(libraryEntry).where(eq(libraryEntry.workId, workId)).run();
+  });
+}
+
 /** Puts back statuses that finishing `collectionId` changed. A book given another status since keeps it. */
 export function undoStatuses(db: Db, collectionId: number, was: readonly StatusWas[]): void {
   db.transaction(() => {

@@ -101,6 +101,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-29 — **Seasons without a status:** a season's page has a Not watched button, which clears its status, rating, note and dates and can be undone. A show or a series of films is worded Stop following, not Archive. The Netflix and Prime reviews offer Want to watch.
 - 2026-12-28 — **Prime Video history:** Import takes Prime's `Viewing History.csv` into a review of its own, beside Netflix's. Prime names episodes without numbering them, so their numbers come from TMDB. In both reviews, something the library has as unfinished can be marked watched. Spec: `docs/superpowers/specs/2026-12-28-prime-history-design.md`.
 - 2026-12-28 — **Netflix history:** Import takes Netflix's `ViewingActivity.csv`, drops trailers and moments, matches the rest at TMDB and sorts it into piles to review: probably yours, children's, barely tried, couldn't match. Nothing is added until ticked, and each Add can be undone. A half-watched season comes in as Abandoned with the episode it stopped at, unless you press Pick up again. Imported shows aren't followed or suggested unless asked. Spec: `docs/superpowers/specs/2026-12-27-netflix-history-design.md`.
 - 2026-12-27 — **Compare before merging:** each possible duplicate in Tidy up has a Compare link that opens the merge preview for its two books. The scan pages, Add and a creator's backlist name statuses in words.

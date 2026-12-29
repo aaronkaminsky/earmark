@@ -5,6 +5,7 @@ import type { Db } from "../db/client.server";
 import { series, work } from "../db/schema";
 import { mergeWorks, notDuplicatesOf } from "./catalog.server";
 import { type FollowStatus, getSeriesFollow, setSeriesFollowStatus, suppressSeriesSuggestion } from "./follows.server";
+import { isWatchingSeries } from "./series-type.server";
 import { followLabel, suggestionLabel } from "./settled";
 import { mergedBooks, recordUndo } from "./undo.server";
 
@@ -14,7 +15,7 @@ import { mergedBooks, recordUndo } from "./undo.server";
  */
 export function followOrUndo(db: Db, s: { id: number; name: string }, status: FollowStatus): void {
   const set = () => setSeriesFollowStatus(db, s.id, status);
-  if (getSeriesFollow(db, s.id)) recordUndo(db, { label: followLabel(s.name, status), path: "/series" }, set);
+  if (getSeriesFollow(db, s.id)) recordUndo(db, { label: followLabel(s.name, status, isWatchingSeries(db, s.id)), path: "/series" }, set);
   else set();
 }
 

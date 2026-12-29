@@ -155,7 +155,7 @@ say which profile watched something, so look out for other people's. It has a re
 
 The review sorts everything into piles. Untick what someone else watched, then add a page at a time; your
 place is kept between visits. A season you only partly watched comes in as Abandoned, with the episode you
-reached. Press **Pick up again** to have it on Now instead. Something already in your library keeps its status unless you press **Mark it watched**. Loading a newer file later brings only what is new.
+reached. Press **Pick up again** to have it on Now instead, or choose **Want to watch** if you only mean to. Something already in your library keeps its status unless you press **Mark it watched**. Loading a newer file later brings only what is new.
 
 ### Scanning a shelf by photograph
 

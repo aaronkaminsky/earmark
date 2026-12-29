@@ -103,6 +103,7 @@ export function recordUndo<T>(db: Db, about: { label: string; path: string }, ac
 }
 
 type Book = { id: number; title: string };
+export const notWatched = (b: Book) => ({ label: `Marked "${b.title}" as not watched`, path: `/works/${b.id}` });
 export const removedBook = (b: Book) => ({ label: `Removed "${b.title}"`, path: `/works/${b.id}` });
 export const mergedBooks = (dropped: Book[], kept: Book) => (dropped.length === 1
   ? { label: mergedLabel([dropped[0].title], kept.title), path: `/works/${dropped[0].id}` }

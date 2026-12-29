@@ -11,7 +11,7 @@ export const SERVICES = {
 export type Service = keyof typeof SERVICES;
 export const SERVICE_KEYS = Object.keys(SERVICES) as Service[];
 
-export type HistoryStatus = "read" | "abandoned" | "in_progress";
+export type HistoryStatus = "read" | "abandoned" | "in_progress" | "want_to_read";
 
 /** `check`: more than one has the name, or it was found as the other kind. `others` are the rest of what the search gave. */
 export type Match = {

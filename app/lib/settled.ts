@@ -13,7 +13,8 @@ export const mergedLabel = (dropped: string[], kept: string) =>
   `Merged ${dropped.length === 1 ? q(dropped[0]) : `${dropped.length} books`} into ${q(kept)}`;
 export const notDuplicateLabel = (title: string) => `Marked ${q(title)} as not a duplicate`;
 export const suggestionLabel = (name: string) => `Dismissed the suggestion to follow ${q(name)}`;
-export const followLabel = (name: string, status: "active" | "archived") => `${status === "active" ? "Following" : "Archived"} ${q(name)}`;
+export const followLabel = (name: string, status: "active" | "archived", watching = false) =>
+  `${status === "active" ? "Following" : watching ? "Stopped following" : "Archived"} ${q(name)}`;
 export const seenLabel = (title: string) => `Marked ${q(title)} as seen`;
 export const kindLabel = (title: string, series: string, kind: SeriesKind) => `Set ${q(title)} in ${q(series)} to “${KIND_LABEL[kind]}”`;
 export const ignoredLabel = {

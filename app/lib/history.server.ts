@@ -120,7 +120,7 @@ function recordViewing(db: Db, service: Service, workId: number, v: Viewing): vo
     addConsumptionEvent(db, workId, { source: service, occurredAt, rawData: JSON.stringify(added ? { ...raw, added } : raw) });
   const entry = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).get();
   if (!entry) {
-    upsertLibraryEntry(db, workId, { status: v.status, lastEpisode: v.status === "read" ? null : v.stoppedAt });
+    upsertLibraryEntry(db, workId, { status: v.status, lastEpisode: v.status === "read" || v.status === "want_to_read" ? null : v.stoppedAt });
     if (v.status === "read") for (const day of v.days) add(day, true);
     else add(undefined, true);
     return;

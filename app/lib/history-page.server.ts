@@ -91,7 +91,7 @@ export function reviewPage(db: Db, service: Service, url: URL): ReviewPage {
 
 type Result = { ok: true } | { error: string };
 const DECIDED = { error: "That one is no longer waiting. Reload the page." };
-const STATUSES: readonly string[] = ["read", "abandoned", "in_progress"] satisfies HistoryStatus[];
+const STATUSES: readonly string[] = ["read", "abandoned", "in_progress", "want_to_read"] satisfies HistoryStatus[];
 
 function openRow(db: Db, service: Service, id: number): HistoryRow | null {
   const r = Number.isInteger(id) ? historyRows(db, service, [id])[0] : undefined;

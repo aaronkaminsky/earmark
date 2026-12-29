@@ -100,7 +100,7 @@ test("choices are kept, and the ones that make no sense are refused", async () =
   await post({ intent: "choose", id, label: "The Lost Winter", season: "2" });
   expect((await rowsOf(""))[0]).toMatchObject({ ticked: false, follow: true, unplaced: [], seasons: [{ number: 1, off: true, status: "read" }, { number: 2, status: "in_progress" }] });
   expect(await post({ intent: "choose", id, label: "The Lost Winter", season: "9" })).toMatchObject({ code: 400 });
-  expect(await post({ intent: "choose", id, season: "2", status: "want_to_read" })).toMatchObject({ code: 400 });
+  expect(await post({ intent: "choose", id, season: "2", status: "excluded" })).toMatchObject({ code: 400 });
   expect(await post({ intent: "choose", id: "9999", follow: "1" })).toMatchObject({ code: 400 });
   const film = await idOf("Salt Years");
   await post({ intent: "choose", id: film, status: "abandoned" });
@@ -222,4 +222,17 @@ test("Prime's page is its own, behind the login, and names Prime", async () => {
   const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/import/prime"], hydrationData: { loaderData: { r: loaderData } } }));
   expect(html).toContain("Prime Video history");
   expect(html).not.toContain("Netflix");
+});
+
+test("Want to watch can be chosen for a season and a film", async () => {
+  const wants = [{ ...film("Salt Years", "2022-03-02"), key: "movie|want years" }, { ...roads, key: "tv|want roads", seasons: roads.seasons.slice(0, 2) }];
+  await loaded(wants);
+  const { importItem } = await import("../app/db/schema");
+  const row = async (key: string) => String((await db()).select().from(importItem).all().find((r) => JSON.parse(r.raw).key === key)!.id);
+  expect(await post({ intent: "choose", id: await row("movie|want years"), status: "want_to_read" })).toEqual({ ok: true });
+  expect(await post({ intent: "choose", id: await row("tv|want roads"), season: "2", status: "want_to_read" })).toEqual({ ok: true });
+  const rows = (await load()).rows;
+  expect(rows.find((r: any) => r.film?.status === "want_to_read")).toBeDefined();
+  expect(rows.flatMap((r: any) => r.seasons).some((s: any) => s.number === 2 && s.status === "want_to_read")).toBe(true);
+  expect(await render()).toContain(">Want to watch</option>");
 });

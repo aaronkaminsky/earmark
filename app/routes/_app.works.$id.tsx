@@ -36,7 +36,7 @@ import { statusSaved } from "../lib/collection-finish.server";
 import { hardcoverSaysCollection } from "../lib/collection-answer.server";
 import { getProviders, getScreenSource, getSeriesSource } from "../providers/index.server";
 import { formatReleaseDate } from "../lib/release-date";
-import { mergedBooks, recordUndo, removedBook } from "../lib/undo.server";
+import { mergedBooks, notWatched, recordUndo, removedBook } from "../lib/undo.server";
 import { isUnpublished } from "../lib/unpublished.server";
 import { clearUserCover, CoverError, displayCover, MAX_COVER_BYTES, setLinkCover, setUploadCover } from "../lib/covers.server";
 import { mergeCandidates } from "../lib/merge-search.server";
@@ -50,7 +50,7 @@ import { isEditShortcut } from "../lib/nav";
 import { publishNotice, setEditor } from "../lib/save-notice";
 import { localDay, parseReadDate } from "../lib/read-date";
 import { lastWatched } from "../lib/history.server";
-import { addReading, changeReading, readingsOf, removeReading, setStatus } from "../lib/read-dates.server";
+import { addReading, changeReading, clearStatus, readingsOf, removeReading, setStatus } from "../lib/read-dates.server";
 import { borrowSearchUrl } from "../lib/config.server";
 import { isLibraryStatus } from "../lib/library-status";
 import { isPriority } from "../lib/priority";
@@ -198,6 +198,15 @@ export async function action({ request, params }: Route.ActionArgs) {
     return statusSaved(setStatus(getDb(), id, status));
   }
 
+  if (intent === "clear_status") {
+    const db = getDb();
+    const w = db.select().from(work).where(eq(work.id, id)).get();
+    const inShow = !!db.select().from(seriesWork).where(eq(seriesWork.workId, id)).get();
+    if (w?.mediaType !== "tv" || !inShow) return data({ error: "Only a season of a show can go back to not watched." }, { status: 400 });
+    if (db.select().from(libraryEntry).where(eq(libraryEntry.workId, id)).get()) recordUndo(db, notWatched(w), () => clearStatus(db, id));
+    return { ok: true as const };
+  }
+
   if (intent === "set_episode") {
     const result = setBookmark(getDb(), id, String(form.get("episode") ?? ""));
     return "error" in result ? data(result, { status: 400 }) : result;
@@ -272,7 +281,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   throw new Response("bad intent", { status: 400 });
 }
 
-const AUTO_SAVE_INTENTS = new Set([...EDIT_INTENTS, "set_status", "set_rating", "set_notes", "set_episode", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
+const AUTO_SAVE_INTENTS = new Set([...EDIT_INTENTS, "set_status", "clear_status", "set_rating", "set_notes", "set_episode", "set_cover_link", "set_cover_upload", "remove_cover", "add_reading", "set_reading", "remove_reading"]);
 
 /**
  * The auto-saving fields post through fetchers. A dropped connection or a server error there
@@ -435,7 +444,7 @@ export default function WorkPage() {
             </div>
             {screen?.finder ? <ScreenMatch workId={w.id} finder={screen.finder} /> : null}
             {finder ? <MatchFinder key={`match-${w.id}`} workId={w.id} {...finder} /> : null}
-            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} mediaType={w.mediaType} episodeCount={w.episodeCount} stoppedOn={stoppedOn} />
+            <YourCopy key={w.id} entry={entry} readings={readings} readWithin={readWithin} mediaType={w.mediaType} episodeCount={w.episodeCount} stoppedOn={stoppedOn} clearable={w.mediaType === "tv" && seriesRows.length > 0} />
           </div>
           {isBook || w.description || lookingUp || editing ? (
             <BookPlot key={`plot-${w.id}`} headline={w.headline} plot={w.description} tags={tags} looking={lookingUp} edit={editing ? { source: w.descriptionSource, wanted: isBook, own: isBook && (w.headlineOwn || w.subjectsOwn || w.pageCountOwn) } : undefined} />

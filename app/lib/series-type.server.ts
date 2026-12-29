@@ -45,3 +45,6 @@ export function seriesFamilies(db: Db): { id: number; name: string; family: stri
       id, name, family: type !== "mixed" ? familyOf(type) : reading > 0 || works === 0 ? "reading" : watching === works ? "watching" : "mixed",
     }));
 }
+
+/** Whether a series holds only what you watch: it is worded as a show, not as books. */
+export const isWatchingSeries = (db: Db, seriesId: number): boolean => seriesFamilies(db).some((s) => s.id === seriesId && s.family === "watching");

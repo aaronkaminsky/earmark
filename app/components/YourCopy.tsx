@@ -29,10 +29,12 @@ function StoppedAt({ episode, of, on }: { episode: number | null; of: number | n
  * of a field supersedes an earlier one. Every control is a real form, so it works without JS.
  * Render it with `key={workId}`: fetcher state must not carry over to another book.
  */
-export function YourCopy({ entry, readings, readWithin, mediaType = "book", episodeCount = null, stoppedOn = null }: {
+export function YourCopy({ entry, readings, readWithin, mediaType = "book", episodeCount = null, stoppedOn = null, clearable = false }: {
   entry: Entry | null; readings: Reading[]; readWithin: CollectedIn[]; mediaType?: string; episodeCount?: number | null;
   /** The last day it was watched, if it was given up on and that is known. */
   stoppedOn?: string | null;
+  /** A season stays in its show without a status; anything else would be removed instead. */
+  clearable?: boolean;
 }) {
   const status = useFetcher<SaveResult>();
   const rating = useFetcher<SaveResult>();
@@ -40,7 +42,8 @@ export function YourCopy({ entry, readings, readWithin, mediaType = "book", epis
   const pendingPriority = priority.formData?.get("priority");
   const shownPriority = pendingPriority != null ? (pendingPriority === "" ? null : String(pendingPriority)) : entry?.priority ?? null;
 
-  const shownStatus = (status.formData?.get("status") as LibraryStatus | null) ?? entry?.status ?? null;
+  const clearing = status.formData?.get("intent") === "clear_status";
+  const shownStatus = clearing ? null : (status.formData?.get("status") as LibraryStatus | null) ?? entry?.status ?? null;
   const pendingRating = rating.formData?.get("rating");
   const shownRating = pendingRating !== undefined && pendingRating !== null
     ? (pendingRating === "" ? null : Number(pendingRating))
@@ -63,8 +66,14 @@ export function YourCopy({ entry, readings, readWithin, mediaType = "book", epis
             {isWatching(mediaType) ? statusWord(b.status, mediaType, "title") : b.label}
           </button>
         ))}
+        {clearable ? (
+          <button type="submit" form="clear-status" aria-pressed={shownStatus === null} className={cn(CHIP, shownStatus === null ? CHIP_ON : CHIP_IDLE)}>
+            {statusWord(null, mediaType, "title")}
+          </button>
+        ) : null}
         <SaveFeedback fetcher={status} />
       </status.Form>
+      {clearable ? <status.Form id="clear-status" method="post" hidden><input type="hidden" name="intent" value="clear_status" /></status.Form> : null}
 
       {entry ? (
         <>

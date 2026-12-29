@@ -16,7 +16,7 @@ import { requireAuth } from "../lib/auth.server";
 import { getSeriesFollow } from "../lib/follows.server";
 import { isWatching } from "../lib/media";
 import { shortSeasonTitle } from "../lib/season-title";
-import { seriesFamilies } from "../lib/series-type.server";
+import { isWatchingSeries } from "../lib/series-type.server";
 import { pageTitle } from "../lib/page-title";
 import { seriesCandidates } from "../lib/releases.server";
 import { publishNotice } from "../lib/save-notice";
@@ -50,7 +50,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     }
   }
   const progress = seriesProgress(db, seriesId);
-  const watching = seriesFamilies(db).find((s) => s.id === seriesId)?.family === "watching";
+  const watching = isWatchingSeries(db, seriesId);
   // A show's own page needn't repeat its name before every season.
   if (watching) for (const w of progress.works) w.title = shortSeasonTitle(w.title, progress.seriesName);
   return {
@@ -139,7 +139,7 @@ export default function SeriesPage() {
                 <Form method="post" preventScrollReset>
                   <input type="hidden" name="intent" value="follow" />
                   <input type="hidden" name="status" value={p.follow.status === "active" ? "archived" : "active"} />
-                  <button type="submit" className={ITEM}>{p.follow.status === "active" ? "Archive" : p.watching ? "Follow again" : "Resume watching"}</button>
+                  <button type="submit" className={ITEM}>{p.follow.status === "active" ? (p.watching ? "Stop following" : "Archive") : p.watching ? "Follow again" : "Resume watching"}</button>
                 </Form>
               ) : null}
               {p.watching ? null : <Form method="post" preventScrollReset>
@@ -176,7 +176,7 @@ export default function SeriesPage() {
       </Card>
 
       <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
-        {p.follow?.status === "active" ? "Following" : p.follow ? "Archived" : "Not followed"}
+        {p.follow?.status === "active" ? "Following" : p.follow ? (p.watching ? "No longer following" : "Archived") : "Not followed"}
         {p.hardcover && (p.hardcover.status === "matched" || p.hardcover.status === "manual") ? (
           <>
             {" · Hardcover: "}

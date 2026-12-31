@@ -15,6 +15,7 @@ import type { Side } from "../lib/side";
 import { viewOf, type SideView } from "../lib/side.server";
 import { backupHealth } from "../lib/backup.server";
 import { NOTIFY_STALE_HOURS } from "../lib/backup-health";
+import { leadCreators, seriesLeadCreators } from "../lib/creators.server";
 import { borrowSearchUrl, ntfyConfig } from "../lib/config.server";
 import { nextUpWidget, readingNow, RECENT_LIMIT, recentlyChanged } from "../lib/dashboard.server";
 import { maybeStartBackgroundReleaseCheck, newReleasesBySeries, releaseCheckState } from "../lib/releases.server";
@@ -46,9 +47,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   const all = next.rows;
   const reading = view.pick(readingNow(db), byWork);
   const newCounts = newReleasesBySeries(db);
+  const byBook = leadCreators(db, all.flatMap((r) => r.workId ?? []));
+  const bySeries = seriesLeadCreators(db, all.flatMap((r) => (r.workId == null ? r.seriesId ?? [] : [])));
   return {
     side: view.side,
-    upNext: { rows: all.map((r) => ({ ...r, newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length, elsewhere: next.elsewhere },
+    upNext: { rows: all.map((r) => ({ ...r, creator: r.workId != null ? byBook.get(r.workId) : bySeries.get(r.seriesId!), newCount: r.seriesId == null ? 0 : newCounts.get(r.seriesId) ?? 0 })), total: all.length, elsewhere: next.elsewhere },
     backup: backupHealth(db),
     notify: ntfyConfig() ? jobHealth(db, "notify", NOTIFY_STALE_HOURS) : null,
     releaseCheck: releaseCheckState(db),

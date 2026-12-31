@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { ExternalLink, Search } from "lucide-react";
 import { Form, Link, useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/_app.library";
 import { Badge } from "../components/Badge";
@@ -13,12 +13,15 @@ import { SortLink } from "../components/SortLink";
 import { mediaTypeIcon } from "../components/icons";
 import { getDb } from "../db/client.server";
 import { requireAuth } from "../lib/auth.server";
+import { borrowSearchUrl } from "../lib/config.server";
+import { leadCreators } from "../lib/creators.server";
 import { viewOf } from "../lib/side.server";
-import { MEDIA_TYPES, mediaTypeLabel } from "../lib/media";
+import { MEDIA_TYPES, isWatching, mediaTypeLabel } from "../lib/media";
 import { statusWord } from "../lib/status-label";
 import { searchLibrary } from "../lib/search.server";
 import { PRIORITIES, PRIORITY_LABEL } from "../lib/priority";
 import { pageTitle } from "../lib/page-title";
+import { borrowLink } from "../lib/work-page";
 
 const PAGE = 100;
 const MORE = "inline-flex min-h-10 items-center font-medium text-orange-700 hover:underline dark:text-orange-400";
@@ -44,11 +47,16 @@ export async function loader({ request }: Route.LoaderArgs) {
   // Every row drawn at once is slow on a phone, so a long list comes 100 at a time.
   const show = url.searchParams.get("show");
   const limit = show === "all" ? rows.length : Math.max(PAGE, Math.floor(Number(show)) || PAGE);
-  return { rows: rows.slice(0, limit), total: rows.length, elsewhere };
+  const shown = rows.slice(0, limit);
+  const wanted = shown.filter((r) => r.status === "want_to_read" && !isWatching(r.mediaType));
+  const by = leadCreators(db, wanted.map((r) => r.workId));
+  const template = borrowSearchUrl();
+  const borrow = Object.fromEntries(wanted.map((r) => [r.workId, borrowLink(r.title, by.get(r.workId), template)]));
+  return { rows: shown, borrow, total: rows.length, elsewhere };
 }
 
 export default function Library() {
-  const { rows, total, elsewhere } = useLoaderData<typeof loader>();
+  const { rows, borrow, total, elsewhere } = useLoaderData<typeof loader>();
   const [sp] = useSearchParams();
   const showing = (show: string) => {
     const next = new URLSearchParams(sp);
@@ -99,7 +107,17 @@ export default function Library() {
               return (
                 <tr key={r.workId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                   <td className="px-4 py-2"><CoverThumb coverUrl={r.coverUrl} mediaType={r.mediaType} /></td>
-                  <td className="px-4 py-2"><Link to={`/works/${r.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link></td>
+                  <td className="px-4 py-2">
+                    <Link to={`/works/${r.workId}`} className="font-medium hover:text-orange-600 dark:hover:text-orange-400">{r.title}</Link>
+                    {borrow[r.workId] ? (
+                      <a
+                        href={borrow[r.workId]} target="_blank" rel="noreferrer" aria-label={`Borrow ${r.title}`}
+                        className="flex w-fit items-center py-1 gap-1 text-xs text-gray-600 hover:text-orange-700 dark:text-gray-300 dark:hover:text-orange-400"
+                      >
+                        Borrow<ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </td>
                   <td className="px-4 py-2 text-gray-600 dark:text-gray-400">
                     {r.authors.map((name, i) => (
                       <span key={i}>

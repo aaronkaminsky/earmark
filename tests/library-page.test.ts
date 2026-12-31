@@ -78,3 +78,24 @@ test("a status is written as words, in the row and in the filter, and stays on o
   expect(html).toMatch(/<option value="in_progress"[^>]*>In progress<\/option>/);
   expect(html).not.toMatch(/>(in_progress|want_to_read)</);
 });
+
+test("a wanted book has a Borrow link to the library's search; a read book and a wanted season don't", async () => {
+  const { getDb } = await import("../app/db/client.server");
+  const { ingestCandidate, upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const { work } = await import("../app/db/schema");
+  const { eq } = await import("drizzle-orm");
+  const db = getDb();
+  const add = (title: string, status: "read" | "want_to_read") => {
+    const { workId } = ingestCandidate(db, { provider: "t", externalId: title, title, authors: ["Ada Quill"], isbns: [] });
+    upsertLibraryEntry(db, workId, { status });
+    return workId;
+  };
+  add("Night Ferry", "want_to_read"); add("Paper Moons", "read");
+  db.update(work).set({ mediaType: "tv" }).where(eq(work.id, add("Harbor Lights", "want_to_read"))).run();
+  const html = await page("?q=Quill");
+  for (const title of ["Night Ferry", "Paper Moons", "Harbor Lights"]) expect(html).toContain(title);
+  const links = html.match(/<a [^>]*search\.worldcat\.org[^>]*>/g) ?? [];
+  expect(links).toHaveLength(1);
+  expect(links[0]).toContain("q=Night%20Ferry%20Ada%20Quill");
+  expect(links[0]).toContain('aria-label="Borrow Night Ferry"');
+});

@@ -2,21 +2,21 @@ import { ExternalLink } from "lucide-react";
 import { Link, useFetcher } from "react-router";
 import type { NextUpRow } from "../lib/dashboard.server";
 import { isWatching } from "../lib/media";
-import { externalLinks } from "../lib/work-page";
+import { borrowLink } from "../lib/work-page";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { CoverThumb } from "./CoverThumb";
 import { SaveFeedback, type SaveResult } from "./NoteField";
 import { RowMenu } from "./RowMenu";
 
-export type UpNextRow = NextUpRow & { newCount: number };
+export type UpNextRow = NextUpRow & { newCount: number; creator?: string };
 
 const LINK = "hover:text-orange-700 dark:hover:text-orange-400";
 
 function UpNextItem({ row, borrowUrl }: { row: UpNextRow; borrowUrl: string }) {
   const save = useFetcher<SaveResult>();
   const priority = useFetcher<SaveResult>();
-  const borrow = externalLinks(row.title, undefined, borrowUrl).find((l) => l.label === "Borrow")!.href;
+  const borrow = borrowLink(row.title, row.creator, borrowUrl);
   const watched = isWatching(row.mediaType ?? "book");
   const progress = `${row.read} of ${row.total} ${watched ? "watched" : "read"}`;
   const pct = row.total ? Math.round((row.read / row.total) * 100) : 0;

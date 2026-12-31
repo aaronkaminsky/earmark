@@ -11,6 +11,32 @@ function likeContains(term: string): string {
   return `%${term.replace(/[\\%_]/g, "\\$&")}%`;
 }
 
+/** Each work's first credited author, or its first credit of any kind; a work with none is left out. */
+export function leadCreators(db: Db, workIds: number[]): Map<number, string> {
+  const rows = db.$client.prepare(
+    `SELECT wc.work_id id, c.name FROM work_creator wc JOIN creator c ON c.id = wc.creator_id
+     WHERE wc.work_id IN (SELECT value FROM json_each(?)) ORDER BY wc.role <> 'author', wc.rowid`,
+  ).all(JSON.stringify(workIds)) as { id: number; name: string }[];
+  return firstOfEach(rows);
+}
+
+/** The author most of a series' works share, for a book known only from the series' list. */
+export function seriesLeadCreators(db: Db, seriesIds: number[]): Map<number, string> {
+  const rows = db.$client.prepare(
+    `SELECT sw.series_id id, c.name FROM series_work sw
+     JOIN work_creator wc ON wc.work_id = sw.work_id JOIN creator c ON c.id = wc.creator_id
+     WHERE sw.series_id IN (SELECT value FROM json_each(?))
+     GROUP BY sw.series_id, c.id ORDER BY MAX(wc.role = 'author') DESC, COUNT(*) DESC, MIN(wc.rowid)`,
+  ).all(JSON.stringify(seriesIds)) as { id: number; name: string }[];
+  return firstOfEach(rows);
+}
+
+function firstOfEach(rows: { id: number; name: string }[]): Map<number, string> {
+  const first = new Map<number, string>();
+  for (const r of rows) if (!first.has(r.id)) first.set(r.id, r.name);
+  return first;
+}
+
 export function listAllCreators(
   db: Db,
   opts: { q?: string; works?: "any" | "none"; sort?: "name" | "workCount"; dir?: "asc" | "desc"; follow?: "active" | "archived" } = {},

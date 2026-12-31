@@ -4,7 +4,7 @@ import type { Db } from "../db/client.server";
 import { creator, externalId, follow, jobRun, libraryEntry, release, series, work } from "../db/schema";
 import type { PlotFields } from "./backlist";
 import { checkUnpublished, noteFutureRelease } from "./unpublished.server";
-import { UnavailableProviders } from "../providers/http.server";
+import { UnavailableProviders, patient } from "../providers/http.server";
 import type { UnavailableProvider } from "../providers/outage";
 import type { MetadataProvider, ScreenSource, SeriesMember, SeriesSource, WorkCandidate } from "../providers/types";
 import { findByExternalId, findWorkByMatchKey, ingestCandidate, recordManualRead, upsertLibraryEntry } from "./catalog.server";
@@ -305,7 +305,7 @@ function followLabel(db: Db, f: { id: number; targetType: string; targetId: numb
   return row?.name ?? `follow #${f.id}`;
 }
 
-export async function runReleaseCheck(
+export const runReleaseCheck = patient(async function runReleaseCheck(
   db: Db,
   providers: MetadataProvider[],
   opts: { onlyStale?: boolean; staleAfterMs?: number; seriesSource?: SeriesSource | null; screenSource?: ScreenSource | null } = {},
@@ -354,7 +354,7 @@ export async function runReleaseCheck(
     finishedAt: new Date().toISOString(),
   }).where(eq(jobRun.id, run.id)).run();
   return stats;
-}
+});
 
 /** Starts a check in the background unless one is already running. True when it started. */
 export function startReleaseCheck(

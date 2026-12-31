@@ -19,8 +19,9 @@ function HardcoverSetForm() {
 export function SeriesHardcover({ page: p }: {
   page: Pick<SeriesPageData, "hardcover" | "hardcoverAuthRejected" | "hardcoverError" | "compare" | "compareLoadable">;
 }) {
-  if (!p.hardcover || p.hardcoverAuthRejected) return null;
   const trackMode = p.compare?.trackMode;
+  // With the token rejected, only the choice that works on the saved list is left.
+  if (!p.hardcover || (p.hardcoverAuthRejected && !trackMode)) return null;
   return (
     <EditSection
       id="hardcover" heading="Hardcover" defaultOpen={!!p.hardcoverError}
@@ -35,7 +36,7 @@ export function SeriesHardcover({ page: p }: {
         </p>
       )}
     >
-      <div className="flex flex-wrap items-center gap-2 text-gray-600 dark:text-gray-300">
+      {p.hardcoverAuthRejected ? null : <div className="flex flex-wrap items-center gap-2 text-gray-600 dark:text-gray-300">
         {p.hardcover.status === "matched" || p.hardcover.status === "manual" ? (
           <>
             <Form method="post" preventScrollReset>
@@ -56,7 +57,7 @@ export function SeriesHardcover({ page: p }: {
             <HardcoverSetForm />
           </>
         )}
-      </div>
+      </div>}
       {trackMode ? (
         <Form method="post" preventScrollReset className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
           <input type="hidden" name="intent" value="set_track_mode" />

@@ -354,6 +354,21 @@ test("no Hardcover section without a token or with a rejected token, but the not
   expect(section(ok, "hardcover")).toContain(">Match now<");
 });
 
+test("with a rejected token and a saved comparison, Volumes or Issues can still be chosen, and nothing that has to ask Hardcover", async () => {
+  ingestCandidate(getDb(), { provider: "t", externalId: "group-1", title: "Group Dawn", authors: ["Group Testauthor"],
+    isbns: [GROUP_ISBN], seriesName: "Group Saga", seriesPosition: 1 });
+  const id = getDb().select().from(series).all().find((s) => s.name === "Group Saga")!.id;
+  await act(id, { intent: "hardcover_match" });
+  await act(id, { intent: "compare_load" });
+  const asking = [">Unlink<", "Use a different series", 'value="hardcover_set"'];
+  const ok = section(await renderPage(id), "hardcover");
+  for (const s of asking) expect(ok).toContain(s);
+  const rejected = section(await renderPage(id, "", { hardcoverAuthRejected: true }), "hardcover");
+  expect(rejected).toMatch(/<button[^>]*value="volumes"[^>]*>Volumes</);
+  expect(rejected).toMatch(/<button[^>]*value="issues"[^>]*>Issues</);
+  for (const s of asking) expect(rejected).not.toContain(s);
+});
+
 test("Hardcover and Books forms that redirect back keep the scroll position", () => {
   const src = pageSource();
   const intents = ["compare_load", "hardcover_unlink", "hardcover_match", "hardcover_set", "set_track_mode",

@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { externalId, libraryEntry, seriesWork, work } from "../db/schema";
+import { patient } from "../providers/http.server";
 import type { ScreenFacts, ScreenMovie, ScreenSeason, ScreenShow, ScreenSource } from "../providers/types";
 import { cleanPlot } from "./book-text";
 import { deleteWork, recordManualRead, upsertLibraryEntry } from "./catalog.server";
@@ -341,7 +342,7 @@ function clearUnconfirmed(db: Db, now: Date): void {
 }
 
 /** Asks TMDB again about what is due, then clears what has gone unconfirmed too long, which needs no token. */
-export async function refreshScreen(db: Db, source: ScreenSource | null, o: { now: Date }): Promise<{ failed: string | null }> {
+export const refreshScreen = patient(async function refreshScreen(db: Db, source: ScreenSource | null, o: { now: Date }): Promise<{ failed: string | null }> {
   let failed: string | null = null;
   if (source) {
     const shows = new Map<number, ScreenShow | null>();
@@ -362,7 +363,7 @@ export async function refreshScreen(db: Db, source: ScreenSource | null, o: { no
   }
   clearUnconfirmed(db, o.now);
   return { failed };
-}
+});
 
 const SWEEP_MS = 6 * 60 * 60_000;
 const REST_AFTER_FAILURE_MS = 10 * 60_000;

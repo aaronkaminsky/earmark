@@ -53,8 +53,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 
 ### Bugs and tech debt
 
-- **The provider retry ladder runs in full on the first failure of a foreground button press** (`app/providers/http.server.ts`). A timeout and a per-provider cooldown bound the cost and stop it repeating, but the first rate-limited click still pays the full `[2s, 8s, 30s]` ladder. Consider a shortened ladder when the caller is a foreground request.
-- **Series page: with a rejected Hardcover token but a cached comparison, the Track mode (Volumes/Issues) toggle is unreachable,** because the Hardcover section hides when the token is rejected. Raised in slice 5b review 2026-12-12.
 - **`seriesAuthors` takes only the top 3 authors per series,** so a series with more than three credited authors won't search all of them (`app/lib/releases.server.ts`).
 - **Photo capture follow-ups:**
   - **`scanBatch`'s duplicate check is N+1 over a full table scan.** For every candidate of every item, `scanBatch` (`app/lib/scan.server.ts`) calls `findExistingWork`, which falls through to `findWorkByMatchKey` — and that pulls the entire `work × work_creator × creator` join into JS (`app/lib/catalog.server.ts:10`). A 40-book batch with two candidates each is ~80 full-table scans on every load of `/scan/:batchId`. Fine at the current library size; the fix when it bites is to resolve the whole batch's candidates in one pass.
@@ -102,6 +100,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-31 — **Shorter wait for a busy source, and the Volumes/Issues switch stays:** a button press that meets a rate limit tries once more after 2 seconds instead of for 40; background jobs and scan or import batches still wait it out. The switch no longer disappears when Hardcover rejects the token, as long as the comparison is saved.
 - 2026-12-30 — **Library shortcut:** a want-to-read book has a Borrow link in the Library list too, Up next's names the author, and a BiblioCommons library is searched by title and author fields. The hold itself is placed on the library's site.
 - 2026-12-29 — **Seasons without a status:** a season's page has a Not watched button, which clears its status, rating, note and dates and can be undone. A show or a series of films is worded Stop following, not Archive. The Netflix and Prime reviews offer Want to watch.
 - 2026-12-28 — **Prime Video history:** Import takes Prime's `Viewing History.csv` into a review of its own, beside Netflix's. Prime names episodes without numbering them, so their numbers come from TMDB. In both reviews, something the library has as unfinished can be marked watched. Spec: `docs/superpowers/specs/2026-12-28-prime-history-design.md`.

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { release } from "../db/schema";
+import { patient } from "../providers/http.server";
 import type { SourceDetails, WorkCandidate } from "../providers/types";
 import type { DetailSources } from "./book-details.server";
 import { cleanPlot, cleanTags } from "./book-text";
@@ -50,7 +51,7 @@ async function askHardcover(source: DetailSources["seriesSource"], rows: DueRele
  * Looks the rows up: Hardcover, then Open Library, then the description Google Books sent with the row. When a source
  * is down the run stops, and the rows it had no answer for stay due.
  */
-export async function fillReleasePlots(
+export const fillReleasePlots = patient(async function fillReleasePlots(
   db: Db, sources: DetailSources, rows: DueRelease[], now: Date,
 ): Promise<{ looked: number; plots: number; failed: string | null }> {
   const result = { looked: 0, plots: 0, failed: null as string | null };
@@ -79,7 +80,7 @@ export async function fillReleasePlots(
     result.failed = messageOf(e);
   }
   return result;
-}
+});
 
 let running = false;
 let restUntil = 0;

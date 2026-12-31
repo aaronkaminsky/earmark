@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { importBatch, importItem, jobRun, libraryEntry } from "../db/schema";
+import { patient } from "../providers/http.server";
 import type { MetadataProvider, WorkCandidate } from "../providers/types";
 import { addConsumptionEvent, findOwnedByScan, ingestCandidate, upsertLibraryEntry } from "./catalog.server";
 import { mergeSeriesFromRecord, resolvePhotoRecord, resolveSjplRecord, type SjplRecord } from "./resolve.server";
@@ -61,7 +62,7 @@ function attachWork(
   });
 }
 
-export async function processBatch(
+export const processBatch = patient(async function processBatch(
   db: Db,
   batchId: number,
   providers: MetadataProvider[],
@@ -143,7 +144,7 @@ export async function processBatch(
     status: "done", summary: JSON.stringify(stats), finishedAt: new Date().toISOString(),
   }).where(eq(jobRun.id, run.id)).run();
   return stats;
-}
+});
 
 export function resolveItemWithCandidate(
   db: Db,

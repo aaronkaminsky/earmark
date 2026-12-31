@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import type { Db } from "../db/client.server";
@@ -6,6 +7,15 @@ import type { UnavailableProvider } from "./outage";
 
 /** How the app waits its turn. Tests of what is asked, not how fast, replace `wait` so they needn't sit through it. */
 export const pacing = { wait: (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)) };
+
+/** Waits before asking a busy (429) source again: one short one while somebody is waiting for the page, or a job's longer ones. */
+const BRIEF_RETRIES_MS = [2000];
+const PATIENT_RETRIES_MS = [2000, 8000, 30000];
+const patience = new AsyncLocalStorage<true>();
+
+/** Wraps a background job or a bulk lookup, so that every request made inside it waits out a busy source. */
+export const patient = <A extends unknown[], R>(job: (...args: A) => Promise<R>) =>
+  (...args: A): Promise<R> => patience.run(true, () => job(...args));
 
 const lastCall = new Map<string, number>();
 const cooldownUntil = new Map<string, number>();
@@ -102,7 +112,7 @@ async function cachedRequestJson(
   const {
     ttlSeconds = 60 * 60 * 24 * 7,
     minIntervalMs = 1000,
-    retryDelaysMs = [2000, 8000, 30000],
+    retryDelaysMs = patience.getStore() ? PATIENT_RETRIES_MS : BRIEF_RETRIES_MS,
     timeoutMs = 10_000,
     cooldownLadderMs = [30_000, 120_000, 300_000],
     logUrl,

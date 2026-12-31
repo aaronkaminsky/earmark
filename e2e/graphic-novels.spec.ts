@@ -39,7 +39,7 @@ test("a likely graphic novel is asked about, sorted, undone, and then found by t
   await page.goto("/library?q=Panelwork");
   await page.getByLabel("Type").selectOption({ label: "Graphic novel" });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Panelwork Two" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Panelwork Two", exact: true })).toBeVisible();
   await page.getByLabel("Type").selectOption({ label: "Book" });
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/type=book/);

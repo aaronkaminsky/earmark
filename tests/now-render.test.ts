@@ -116,6 +116,11 @@ test("a library next book offers Start and Borrow; a Hardcover-only one offers A
   expect(hardcover).not.toContain(">Start</button>");
 });
 
+test("Up next's Borrow link names the author", async () => {
+  const html = await render(upNext([next(1, { workId: 5, creator: "Ada Quill" })]));
+  expect(rowOf(html, 1)).toContain("q=Next%201%20Ada%20Quill");
+});
+
 test("an Up next row puts the title first and its actions right under it", async () => {
   const row = rowOf(await render(upNext([next(1, { workId: 5 })])), 1);
   const title = row.indexOf("Next 1");

@@ -37,13 +37,33 @@ export function joinNames(names: string[]): string {
 
 export type ExternalLink = { label: "Wikipedia" | "Goodreads" | "Borrow" | "Buy" | "TMDB"; href: string };
 
+/** Words only, in lower case: brackets, colons, "+", " - " and capital AND/OR/NOT all mean something in a BiblioCommons search. */
+const plainWords = (text: string) => text.replace(/[^\p{L}\p{M}\p{N}'’-]+/gu, " ").replace(/(^|\s)-+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const withoutAsides = (text: string) => text.replace(/\([^)]*\)/g, " ");
+
+/** The title without a subtitle, volume label or bracketed aside, which a library often words differently. */
+function mainTitle(title: string): string {
+  const main = withoutAsides(title).split(":")[0].replace(/[\s,]*(\b(vol|volume|book)\b\.?\s*|#)\d.*$/i, "");
+  return plainWords(main) || plainWords(title);
+}
+
+/** The library catalogue's search for a book. A BiblioCommons library gets its title-and-author search, which finds far fewer strays. */
+export function borrowLink(title: string, creator: string | undefined, template: string): string {
+  const site = template.match(/^https:\/\/[^/]+\.bibliocommons\.com(?=\/)/)?.[0];
+  if (!site) return template.replaceAll("{query}", encodeURIComponent([title, creator].filter(Boolean).join(" ")));
+  const by = creator ? plainWords(withoutAsides(creator)) || plainWords(creator) : "";
+  const wanted = mainTitle(title);
+  const query = [wanted && `title:(${wanted})`, by && `contributor:(${by})`].filter(Boolean).join(" ");
+  return `${site}/v2/search?query=${encodeURIComponent(query)}&searchType=bl`;
+}
+
 export function externalLinks(title: string, firstCreator: string | undefined, borrowUrl: string): ExternalLink[] {
   // Title plus one creator: enough to disambiguate a catalogue search without over-constraining it.
   const q = encodeURIComponent([title, firstCreator].filter(Boolean).join(" "));
   return [
     { label: "Wikipedia", href: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(title)}` },
     { label: "Goodreads", href: `https://www.goodreads.com/search?q=${q}` },
-    { label: "Borrow", href: borrowUrl.replaceAll("{query}", q) },
+    { label: "Borrow", href: borrowLink(title, firstCreator, borrowUrl) },
     { label: "Buy", href: `https://www.google.com/search?tbm=bks&q=${q}` },
   ];
 }

@@ -43,7 +43,6 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
   - **Slice 2 — per-book crops.** Request a bounding box per spine, validate it against the image bounds, and render a CSS crop beside each review row. Split out because boxes are the least reliable part of the extraction and shouldn't gate the feature.
   - **Slice 3 — single-cover fast path.** When extraction yields exactly one book, skip the review list and land on a confirm card.
   - **Later — ISBN barcode capture.** A different technique (digit reading or a barcode library), deliberately not part of the vision work.
-- **Shortcuts to add a want-to-read book to my San Jose Public Library queue** (requires authentication).
 - **Movies and TV: history from other services.** Netflix and Prime Video are done. Peacock and Disney+ wait for a file from each: a new one needs a reader like `app/lib/prime.ts`, an entry in `SERVICES` and a page.
 - **Multi-user support** — per-user accounts/libraries instead of one shared password gate.
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
@@ -88,6 +87,8 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **A wrong future date on Hardcover comes back.** For a want-to-read book with this year's year or none, the routine check of its series re-applies Hardcover's date after you clear it. Books from earlier years are safe. Fixing it needs a stored "it's out" answer.
 - Release alerts' contained-story check counts only books marked as collections by hand, not Hardcover-flagged ones.
 - **A long run of connected films is only partly checked for new ones.** Films are found through the TMDB collections of the films already in the series, so one in a collection not yet represented has to be added by hand. Without a TMDB token, or for a show not matched at TMDB, the check passes over.
+- **No holds or availability from inside the app** (looked into 2026-12-30). No official BiblioCommons API turned up; the known tool signs in with the card number and PIN and uses private endpoints, and the catalogue refuses automated requests.
+- **A Borrow search on BiblioCommons leaves out subtitles and volume labels,** so a volume's link can list its siblings too. Libraries word those differently, and a strict search would find nothing.
 - **Export leaves out the episode bookmark and episode counts.**
 - **The line left by an add or a first follow has no Undo.** Background lookups start writing on the new book or follow at once, and Undo leaves alone whatever has changed since. The line's Open leads to it instead.
 
@@ -101,6 +102,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2026-12-30 — **Library shortcut:** a want-to-read book has a Borrow link in the Library list too, Up next's names the author, and a BiblioCommons library is searched by title and author fields. The hold itself is placed on the library's site.
 - 2026-12-29 — **Seasons without a status:** a season's page has a Not watched button, which clears its status, rating, note and dates and can be undone. A show or a series of films is worded Stop following, not Archive. The Netflix and Prime reviews offer Want to watch.
 - 2026-12-28 — **Prime Video history:** Import takes Prime's `Viewing History.csv` into a review of its own, beside Netflix's. Prime names episodes without numbering them, so their numbers come from TMDB. In both reviews, something the library has as unfinished can be marked watched. Spec: `docs/superpowers/specs/2026-12-28-prime-history-design.md`.
 - 2026-12-28 — **Netflix history:** Import takes Netflix's `ViewingActivity.csv`, drops trailers and moments, matches the rest at TMDB and sorts it into piles to review: probably yours, children's, barely tried, couldn't match. Nothing is added until ticked, and each Add can be undone. A half-watched season comes in as Abandoned with the episode it stopped at, unless you press Pick up again. Imported shows aren't followed or suggested unless asked. Spec: `docs/superpowers/specs/2026-12-27-netflix-history-design.md`.

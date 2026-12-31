@@ -105,7 +105,7 @@ notification settings and `APP_URL`, which the image can't use yet.
 | `ANTHROPIC_API_KEY` | no | Enables shelf scanning. See below. |
 | `VISION_MODEL` | no | Model for shelf scanning: `opus` (default), `sonnet` or `haiku`, each meaning the version the app lists. |
 | `SCANS_DIR` | no | Where scanned photographs are kept. Defaults to `data/scans` (`/data/scans` under Docker). |
-| `BORROW_SEARCH_URL` | no | Your library's catalogue search for the "Borrow" links, with `{query}` where the search terms go, e.g. `https://yourlibrary.bibliocommons.com/v2/search?query={query}&searchType=keyword`. Defaults to WorldCat. |
+| `BORROW_SEARCH_URL` | no | Your library's catalogue search for the "Borrow" links, with `{query}` where the search terms go, e.g. `https://yourlibrary.bibliocommons.com/v2/search?query={query}&searchType=keyword`. A BiblioCommons library is searched by title and author, whatever search the address names. Defaults to WorldCat. |
 | `BACKUP_DIR`, `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | no | See [Backups](#backups). |
 | `NTFY_TOPIC` | no | Turns on phone notifications; works as a password. See [Notifications](#notifications). |
 | `NTFY_SERVER` | no | The ntfy server to send through. Defaults to `https://ntfy.sh`. |

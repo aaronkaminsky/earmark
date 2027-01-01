@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Form, Link } from "react-router";
 import type { CompareRow, LibraryWork } from "../lib/series-compare";
+import type { MergePreview } from "../lib/merge-entries";
 import type { GroupedMember } from "../lib/series-groups";
 import type { Problem } from "../lib/series-problems";
 import type { GroupedComparison } from "../lib/series-standing";
@@ -8,6 +9,7 @@ import { statusLabel } from "../lib/status-label";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { MergePreviewPanel } from "./LibraryMaintenance";
 import { Select } from "./Select";
 
 
@@ -124,9 +126,29 @@ function sentence(problem: Problem, row: CompareRow | undefined, compare: Groupe
   }
 }
 
+const letter = (i: number) => String.fromCharCode(65 + i);
+
+/** A merge of each copy with the first, two at a time, as the preview takes. */
+function MergeCopies({ works, merges }: { works: LibraryWork[]; merges: MergePreview[] }) {
+  return works.slice(1).map((w, i) => {
+    const preview = merges.find((m) => m.current.id === works[0].workId && m.other.id === w.workId);
+    if (!preview) return null;
+    const other = letter(i + 1);
+    return (
+      <details key={w.workId}>
+        <summary className="cursor-pointer font-medium">{`Merge A and ${other}…`}</summary>
+        <MergePreviewPanel
+          preview={preview} intent="merge_copies"
+          names={{ current: { heading: "Book A", phrase: "book A" }, other: { heading: `Book ${other}`, phrase: `book ${other}` } }}
+        />
+      </details>
+    );
+  });
+}
+
 /** What is wrong with a row or an unpaired book, both sides of it, and the fixes. Rendered under the row. */
-export function ProblemPanel({ problem, row, work, compare, pairable }: {
-  problem: Problem; row?: CompareRow; work?: LibraryWork; compare: GroupedComparison; pairable: SeriesMember[];
+export function ProblemPanel({ problem, row, work, compare, pairable, merges = [] }: {
+  problem: Problem; row?: CompareRow; work?: LibraryWork; compare: GroupedComparison; pairable: SeriesMember[]; merges?: MergePreview[];
 }) {
   const differs = problem.kind === "numbers";
   let columns: ReactNode = null;
@@ -134,13 +156,14 @@ export function ProblemPanel({ problem, row, work, compare, pairable }: {
   if (row?.kind === "duplicate") {
     columns = row.works.map((w, i) => (
       <div key={w.workId} className="space-y-2">
-        <LibraryColumn heading={`Your book ${String.fromCharCode(65 + i)}`} work={w} member={row.member} via={null} differs={false} />
+        <LibraryColumn heading={`Your book ${letter(i)}`} work={w} member={row.member} via={null} differs={false} />
         <div className="flex flex-wrap items-center gap-2">
           <IdForms work={w} bookId={row.member.externalId} intent="compare_reject" label="Not this book" />
           <PairWith work={w} pairable={pairable} />
         </div>
       </div>
     ));
+    fixes = <MergeCopies works={row.works} merges={merges} />;
   } else if (row && (row.kind === "owned" || row.kind === "assumed")) {
     const w = row.work;
     columns = (

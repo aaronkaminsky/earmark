@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { Form, Link } from "react-router";
 import {
   eventsText, CAN_UNDO, removalSummaryText, seriesText,
@@ -54,28 +54,37 @@ function SnapshotColumn({ heading, s, beside }: { heading: string; s: WorkSnapsh
   );
 }
 
-function MergePreviewPanel({ preview }: { preview: MergePreview }) {
+type MergeNames = Record<"current" | "other", { heading: string; phrase: string }>;
+const BOOK_PAGE_NAMES: MergeNames = {
+  current: { heading: "This book", phrase: "this book" }, other: { heading: "Other book", phrase: "the other book" },
+};
+
+/** What a merge would leave, with a choice of which book to keep. `names` is what the page around it calls the two. */
+export function MergePreviewPanel({ preview, intent = "merge_work", names = BOOK_PAGE_NAMES }: {
+  preview: MergePreview; intent?: string; names?: MergeNames;
+}) {
   const { current, other } = preview;
   const [keepId, setKeepId] = useState(preview.defaultKeepId);
+  const choice = useId();
   const kept = keepId === current.id ? current : other;
   const dropped = keepId === current.id ? other : current;
   const outcome = preview.outcomes[keepId];
-  const from = dropped === current ? "this book" : "the other book";
+  const from = (dropped === current ? names.current : names.other).phrase;
   return (
     <section aria-label="Merge preview" className="mt-4 space-y-4">
       <div className="flex flex-wrap gap-4">
-        <SnapshotColumn heading="This book" s={current} beside={other} />
-        <SnapshotColumn heading="Other book" s={other} beside={current} />
+        <SnapshotColumn heading={names.current.heading} s={current} beside={other} />
+        <SnapshotColumn heading={names.other.heading} s={other} beside={current} />
       </div>
       <fieldset className="space-y-1 text-sm">
         <legend className="font-semibold">Keep which record?</legend>
         <label className="flex items-center gap-2">
-          <input type="radio" name="keepChoice" checked={keepId === current.id} onChange={() => setKeepId(current.id)} />
-          <span>Keep this book ("<TitleDiff title={current.title} others={[other.title]} />")</span>
+          <input type="radio" name={choice} checked={keepId === current.id} onChange={() => setKeepId(current.id)} />
+          <span>Keep {names.current.phrase} ("<TitleDiff title={current.title} others={[other.title]} />")</span>
         </label>
         <label className="flex items-center gap-2">
-          <input type="radio" name="keepChoice" checked={keepId === other.id} onChange={() => setKeepId(other.id)} />
-          <span>Keep the other book ("<TitleDiff title={other.title} others={[current.title]} />")</span>
+          <input type="radio" name={choice} checked={keepId === other.id} onChange={() => setKeepId(other.id)} />
+          <span>Keep {names.other.phrase} ("<TitleDiff title={other.title} others={[current.title]} />")</span>
         </label>
       </fieldset>
       <div role="group" aria-label="Combined result" className="space-y-1 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-900">
@@ -91,8 +100,8 @@ function MergePreviewPanel({ preview }: { preview: MergePreview }) {
         <p>Links: <Values items={outcome.links} keyOf={linkKey} had={kept.links} from={from} show={(l) => <LinkName link={l} />} /></p>
       </div>
       <p className="text-sm">"{dropped.title}" will be deleted. {CAN_UNDO}</p>
-      <Form method="post">
-        <input type="hidden" name="intent" value="merge_work" />
+      <Form method="post" preventScrollReset={intent !== "merge_work"}>
+        <input type="hidden" name="intent" value={intent} />
         <input type="hidden" name="keepId" value={kept.id} />
         <input type="hidden" name="otherId" value={dropped.id} />
         <Button type="submit" variant="danger">Confirm merge</Button>

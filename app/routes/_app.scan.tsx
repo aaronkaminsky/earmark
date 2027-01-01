@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Form, Link, redirect, useActionData, useLoaderData, useNavigation, useSubmit } from "react-router";
 import { Camera } from "lucide-react";
 import type { Route } from "./+types/_app.scan";
@@ -162,6 +162,9 @@ export default function ScanPage() {
   const [preparing, setPreparing] = useState(false);
   const resized = useRef<Resized | null>(null);
   const picks = useRef(createLatest());
+  // Lets a preview go once another replaces it or the page is left, and drops a photo still being prepared then.
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+  useEffect(() => () => { picks.current.next(); }, []);
 
   const busy = navigation.state !== "idle";
   const phase = preparing ? "preparing" : busy ? "scanning" : "idle";
@@ -189,15 +192,7 @@ export default function ScanPage() {
       const out = await resizeToJpeg(file, MAX_EDGE, JPEG_QUALITY);
       if (!picks.current.isLatest(id)) return;
       resized.current = out;
-      setPreview((old) => {
-        if (old) URL.revokeObjectURL(old.url);
-        return {
-          url: URL.createObjectURL(out.blob),
-          width: out.width,
-          height: out.height,
-          bytes: out.blob.size,
-        };
-      });
+      setPreview({ url: URL.createObjectURL(out.blob), width: out.width, height: out.height, bytes: out.blob.size });
     } catch (err) {
       if (!picks.current.isLatest(id)) return;
       resized.current = null;

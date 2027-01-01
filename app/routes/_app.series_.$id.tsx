@@ -24,6 +24,7 @@ import { handleSeriesAction } from "../lib/series-actions.server";
 import { loadComparison } from "../lib/series-compare.server";
 import { groupLabel, readUpTo, seriesStanding, type GroupedComparison } from "../lib/series-standing";
 import { seriesOtherThan, seriesProgress, worksNotInSeries } from "../lib/series.server";
+import { copyPreviews } from "../lib/work-maintenance.server";
 import { hardcoverAuthRejected } from "../providers/hardcover.server";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { outageFailureNotice, outageNotice, parseUnavailable } from "../providers/outage";
@@ -73,6 +74,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     hardcoverAuthRejected: hardcoverAuthRejected(),
     hardcoverError: url.searchParams.get("hardcoverError"),
     compare,
+    merges: copyPreviews(db, compare),
     compareLoadable: !!source && matched && compare === null,
     compareError: url.searchParams.get("compareError"),
   };

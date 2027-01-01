@@ -10,6 +10,7 @@ import type { CompareRow } from "../app/lib/series-compare";
 import type { LibraryWork } from "../app/lib/series-compare";
 import type { GroupedMember } from "../app/lib/series-groups";
 import type { GroupedComparison } from "../app/lib/series-standing";
+import type { MergePreview, WorkSnapshot } from "../app/lib/merge-entries";
 
 const member = (id: string, title: string, over: Partial<GroupedMember>): GroupedMember => ({
   externalId: id, title, authors: ["A"], position: null, releaseDate: null, releaseYear: null,
@@ -641,6 +642,32 @@ test("a duplicate row's panel has one column and one Not this book per work", ()
   expect(html).toContain(">Your book B<");
   expect(html.match(/>Not this book</g)).toHaveLength(2);
   expect(html.match(/>Pair</g)).toHaveLength(2);
+});
+
+test("a duplicate row's panel offers a merge for each copy beside the first, naming the books as the panel does", () => {
+  const copies = [work(4, "Main Two", 2), work(5, "Main Two Again", 2), work(6, "Main Two Once More", 2)];
+  const snap = (w: LibraryWork): WorkSnapshot => ({
+    id: w.workId, title: w.title, mediaType: "book", firstPublicationYear: null, authors: [`Author ${w.workId}`], isbns: [], editionCount: 0,
+    entry: null, eventCount: 0, lastReadAt: null, series: [], links: [],
+  });
+  const outcome = { entry: null, eventCount: 0, series: [], authors: ["Author 4", "Author 5", "Author 6"], isbns: [], links: [] };
+  const preview = (a: LibraryWork, b: LibraryWork): MergePreview =>
+    ({ current: snap(a), other: snap(b), defaultKeepId: a.workId, outcomes: { [a.workId]: outcome, [b.workId]: outcome } });
+  const row: CompareRow = { kind: "duplicate", member: mainTwo, works: copies };
+  const elsewhere = preview(work(8, "Another Pair", 3), work(9, "Another Pair Again", 3));
+  const Stub = createRoutesStub([{ path: "/", Component: () => createElement(ProblemPanel, {
+    problem: { kind: "duplicate" }, row, compare: { ...base, groups: [] }, pairable: [],
+    merges: [preview(copies[0], copies[1]), preview(copies[0], copies[2]), elsewhere],
+  }) }]);
+  const html = renderToStaticMarkup(createElement(Stub));
+  expect([...html.matchAll(/<summary[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["Merge A and B…", "Merge A and C…"]);
+  expect(html).toContain('aria-label="Book A"');
+  expect(html).toContain('aria-label="Book C"');
+  expect(html).toContain("(from book B)");
+  expect(html).not.toMatch(/Keep this book|from this book/);
+  expect(html).not.toContain("Another Pair");
+  // Two previews can be open at once, so their choices must not share a name.
+  expect(new Set([...html.matchAll(/type="radio" name="([^"]*)"/g)].map((m) => m[1])).size).toBe(2);
 });
 
 test("an unlisted book is in the main list with a triangle, and its panel has It's fine", () => {

@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { importItem } from "../db/schema";
-import { ProviderUnavailableError } from "../providers/http.server";
+import { ProviderUnavailableError, patient } from "../providers/http.server";
 import type { ScreenHit, ScreenShow, ScreenSource } from "../providers/types";
 import { placeOf, SERVICE_KEYS, type Match, type MatchStub } from "./history";
 import { historyBatch } from "./history.server";
@@ -161,7 +161,7 @@ function earlier(candidates: string | null): { stub: MatchStub | null; more?: Ex
 }
 
 /** Looks up everything that is due. An outage ends it, and what is left waits for the next run. */
-export async function runHistoryMatch(db: Db, source: ScreenSource, now: () => Date = () => new Date()): Promise<{ failed: string | null }> {
+export const runHistoryMatch = patient(async function runHistoryMatch(db: Db, source: ScreenSource, now: () => Date = () => new Date()): Promise<{ failed: string | null }> {
   const due = dueForMatch(db, now());
   let failed: string | null = null;
   const worker = async () => {
@@ -181,7 +181,7 @@ export async function runHistoryMatch(db: Db, source: ScreenSource, now: () => D
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
   return { failed };
-}
+});
 
 const REST_AFTER_FAILURE_MS = 60_000;
 let running = false;

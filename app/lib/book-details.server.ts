@@ -1,6 +1,7 @@
 import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { pairingRejection, work } from "../db/schema";
+import { patient } from "../providers/http.server";
 import type { MetadataProvider, SeriesSource, SourceDetails } from "../providers/types";
 import { cleanPlot, cleanTags, hasComicLabel } from "./book-text";
 import { sortNewBook } from "./graphic-novels.server";
@@ -99,7 +100,7 @@ export function writeDetails(db: Db, workId: number, found: Found): void {
  * has answered; when one is down, the rest of the run stops and those books stay due. So does a book whose ISBN or
  * match the user changed in the meantime: what was found may belong to another book.
  */
-export async function fillDetails(
+export const fillDetails = patient(async function fillDetails(
   db: Db, sources: DetailSources, books: DueBook[], o: { now: Date; dryRun?: boolean },
 ): Promise<FillResult> {
   const result: FillResult = { looked: 0, plots: { hardcover: 0, openlibrary: 0 }, tags: 0, pages: 0, ratings: 0, failed: [], samples: [] };
@@ -166,7 +167,7 @@ export async function fillDetails(
     }
   }
   return result;
-}
+});
 
 /** On merge, before the dropped work goes: a plot, tagline, tags or page count of the user's wins, then the kept work's; empty fields are filled. */
 export function mergeDetails(db: Db, keptId: number, droppedId: number): void {

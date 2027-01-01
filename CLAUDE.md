@@ -20,7 +20,7 @@ Run all three before a PR. Don't run Vitest and Playwright at the same time: a l
 - `app/routes/`: flat routes. `_app.*` pages need a login; each has a loader, an action and its page component.
 - `app/lib/*.server.ts`: queries and rules, taking `db` as the first argument. Routes stay thin and call these.
 - `app/lib/*.ts` without `.server`: pure code the browser may also load. Never import a `.server` file from a component, except as a type.
-- `app/providers/`: Open Library, Google Books, Hardcover, TMDB and Claude vision. Every lookup goes through `cachedFetchJson` in `http.server.ts`, which caches, waits between requests, retries and cools down.
+- `app/providers/`: Open Library, Google Books, Hardcover, TMDB and Claude vision. Every lookup goes through `cachedFetchJson` in `http.server.ts`, which caches, waits between requests, retries and cools down. Wrap a new background job in `patient` (same file), or a rate limit gets only the one short retry a button press does.
 - `app/components/`, `app/app.css`: the interface, with Tailwind 4. Dark mode follows the system.
 - `app/db/schema.ts` and `drizzle/`: tables and migrations.
 - `scripts/`: jobs (`backup-db`, `notify`, `fill-details`), macOS agents, demo data. Files ending in a date, such as `-2026-09`, are finished one-off fixes kept as a record: don't edit or rerun them.

@@ -97,4 +97,41 @@ test("compare a series with Hardcover: pair an extra, use or keep its position, 
   await menu("Compare End");
   await row("Compare End").getByRole("button", { name: "Add" }).click();
   await expect(row("Compare End")).toContainText("read");
+
+  // A second copy of a book is merged from its row's panel, and the page stays where it was.
+  const seriesUrl = page.url();
+  await page.goto("/add");
+  const form = page.getByRole("form", { name: "Add a book by hand" });
+  if (!(await form.isVisible())) await page.locator("summary", { has: page.getByText(/hand/) }).click();
+  await form.getByLabel("Title").fill("Compare End (Signed)");
+  await form.getByLabel(/^Authors/).fill("Compare Testauthor");
+  await form.getByLabel(/^Series/).selectOption({ label: "Compare Saga" });
+  await form.getByLabel(/^Number/).fill("4");
+  await form.locator('select[name="status"]').selectOption("read");
+  await form.getByRole("button").click();
+  await page.waitForURL(/\/works\/\d+/);
+  await page.goto(seriesUrl);
+  await expect(row("Compare End")).toContainText("2 copies");
+  await page.getByRole("button", { name: /^Problem with Compare End/ }).click();
+  const panel = page.locator("[id^=panel-]");
+  await panel.getByText("Merge A and B…").click();
+  const preview = panel.getByRole("region", { name: "Merge preview" });
+  await preview.getByRole("radio", { name: /\("Compare End"\)$/ }).check();
+  await expect(preview.getByRole("group", { name: "Combined result" })).toContainText("Status: Read");
+  await page.screenshot({ path: "test-results/merge-copies.png", fullPage: true });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 412, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await preview.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/merge-copies-phone.png", fullPage: true });
+  await page.setViewportSize(desktop);
+  await preview.getByRole("button", { name: "Confirm merge" }).click();
+  await expect(row("Compare End")).not.toContainText("copies");
+  await expect(row("Compare End")).toHaveCount(1);
+  expect(page.url()).toBe(seriesUrl);
+
+  // Undo returns to the series with both copies back.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row("Compare End")).toContainText("2 copies");
+  expect(new URL(page.url()).pathname).toBe(new URL(seriesUrl).pathname);
 });

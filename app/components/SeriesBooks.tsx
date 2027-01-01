@@ -14,7 +14,7 @@ import { Input } from "./Input";
 import { SeriesComparison } from "./SeriesComparison";
 import { KindForm } from "./SeriesRowForms";
 
-type BooksPage = Pick<SeriesPageData, "works" | "watching" | "compare" | "follow" | "addAuthor" | "mergeQ" | "addableWorks">;
+type BooksPage = Pick<SeriesPageData, "works" | "watching" | "compare" | "merges" | "follow" | "addAuthor" | "mergeQ" | "addableWorks">;
 
 function ComparisonSummary({ compare }: { compare: GroupedComparison }) {
   const groups = shownGroups(compare);
@@ -130,7 +130,7 @@ export function SeriesBooks({ page: p }: { page: BooksPage }) {
       summary={p.compare ? (
         <>
           <ComparisonSummary compare={p.compare} />
-          <SeriesComparison compare={p.compare} followed={p.follow?.status === "active"} />
+          <SeriesComparison compare={p.compare} merges={p.merges} followed={p.follow?.status === "active"} />
         </>
       ) : (
         <div className="space-y-3">

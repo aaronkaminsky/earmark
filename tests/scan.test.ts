@@ -276,6 +276,35 @@ test("scanBatch flags a candidate already in the library", async () => {
   expect(found.items[1].candidates[0].existing).toBeNull();
 });
 
+test("scanBatch reads the library's titles once, however many candidates, and still tells two works apart", async () => {
+  const { ingestCandidate, upsertLibraryEntry } = await import("../app/lib/catalog.server");
+  const db = createTestDb();
+  const fog: WorkCandidate = { provider: "openlibrary", externalId: "OL70W", title: "Fog", authors: ["Ada Quill"], isbns: [] };
+  const ferry: WorkCandidate = { ...fog, externalId: "OL71W", title: "Night Ferry" };
+  const [fogId, ferryId] = [fog, ferry].map((c) => {
+    const { workId } = ingestCandidate(db, c);
+    upsertLibraryEntry(db, workId, { status: "read" });
+    return workId;
+  });
+  // Another source's ids, so only title and author can match.
+  const elsewhere = (c: WorkCandidate): WorkCandidate => ({ ...c, provider: "googlebooks", externalId: `GB-${c.externalId}` });
+  const { batchId } = createBatchFromPhoto(db, [{ title: "Fog", authors: [] }, { title: "Night Ferry", authors: [] }], { bytes: jpeg, width: 100, height: 100 });
+  const items = db.select().from(importItem).where(eq(importItem.batchId, batchId)).all();
+  // Same title and author under another id from a source whose ids name works: a different book.
+  const sets = [[elsewhere(fog), { ...fog, externalId: "OL99W" }], [elsewhere(ferry), { ...ferry, title: "Salt Roads", externalId: "OL98W" }]];
+  items.forEach((i, n) => db.update(importItem).set({ status: "needs_review", candidates: JSON.stringify(sets[n]) }).where(eq(importItem.id, i.id)).run());
+
+  const prepare = db.$client.prepare.bind(db.$client);
+  let reads = 0;
+  db.$client.prepare = ((sql: string) => {
+    if (/FROM work w\s+LEFT JOIN work_creator/.test(sql)) reads++;
+    return prepare(sql);
+  }) as typeof db.$client.prepare;
+  const found = scanBatch(db, batchId)!;
+  expect(found.items.map((i) => i.candidates.map((c) => c.existing?.workId ?? null))).toEqual([[fogId, null], [ferryId, null]]);
+  expect(reads).toBe(1);
+});
+
 test("scanBatch reports a work with no library entry as not owned", async () => {
   const { ingestCandidate } = await import("../app/lib/catalog.server");
   const db = createTestDb();

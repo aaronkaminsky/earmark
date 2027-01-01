@@ -6,6 +6,7 @@ import { contentsWork, holdingCollections } from "../lib/series-contents";
 import { isGrouped } from "../lib/series-groups";
 import { groupLabel, placeUnlisted, rowNumber, rowTitle, shownGroups, type GroupedComparison, type GroupedRows } from "../lib/series-standing";
 import { isRescued, rowProblem, unlistedProblem } from "../lib/series-problems";
+import type { MergePreview } from "../lib/merge-entries";
 import type { SeriesMember } from "../providers/types";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -113,7 +114,7 @@ function Tag({ children }: { children: string }) {
   );
 }
 
-type Panel = { openKey: string | null; onToggle: (key: string) => void; pairable: SeriesMember[] };
+type Panel = { openKey: string | null; onToggle: (key: string) => void; pairable: SeriesMember[]; merges: MergePreview[] };
 
 const PANEL_HEADERS = [
   { label: "#", className: "w-10 py-1", visible: true },
@@ -185,7 +186,7 @@ function MemberRow({ row, group, followed, compare, fold, panel }: {
       </tr>
       {panelOpen ? (
         <PanelRow id={`panel-${key}`}>
-          <ProblemPanel problem={problem} row={row} compare={compare} pairable={panel.pairable} />
+          <ProblemPanel problem={problem} row={row} compare={compare} pairable={panel.pairable} merges={panel.merges} />
         </PanelRow>
       ) : null}
     </>
@@ -317,8 +318,8 @@ function flaggedKeys(compare: GroupedComparison): Set<string> {
   return keys;
 }
 
-export function SeriesComparison({ compare, followed, initialOpenKey = null }: {
-  compare: GroupedComparison; followed: boolean; initialOpenKey?: string | null;
+export function SeriesComparison({ compare, followed, merges = [], initialOpenKey = null }: {
+  compare: GroupedComparison; followed: boolean; merges?: MergePreview[]; initialOpenKey?: string | null;
 }) {
   const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
   const toggle = (workId: number) => setFolded((prev) => {
@@ -333,7 +334,7 @@ export function SeriesComparison({ compare, followed, initialOpenKey = null }: {
   const dismissed = compare.groups.flatMap((g) => g.rows.filter((r) => r.kind === "dismissed").map((row) => ({ row, group: g })));
   const pairable = compare.groups.flatMap((g) => g.rows)
     .filter((r) => r.kind === "missing" || r.kind === "dismissed").map((r) => r.member);
-  const panel: Panel = { openKey, onToggle: (key) => setOpenKey((cur) => (cur === key ? null : key)), pairable };
+  const panel: Panel = { openKey, onToggle: (key) => setOpenKey((cur) => (cur === key ? null : key)), pairable, merges };
   return (
     <section className="mb-6" aria-label="Compared with Hardcover">
       {shownGroups(compare).map((g) => <GroupTable key={groupKey(g)} group={g} followed={followed} compare={compare} folded={folded} onToggle={toggle} panel={panel} />)}

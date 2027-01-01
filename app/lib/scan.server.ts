@@ -9,7 +9,7 @@ import { scansDir } from "./config.server";
 import { isLibraryStatus } from "./library-status";
 import { resolveItemWithCandidate, type LibraryStatus } from "./import.server";
 import { actualCost, PRICES } from "./vision-pricing";
-import { addBookByHand, findBookByTitle, findExistingWork, findOwnedByScan, LIBRARY } from "./catalog.server";
+import { addBookByHand, findBookByTitle, findExistingWork, findOwnedByScan, LIBRARY, matchKeyFinder } from "./catalog.server";
 
 /**
  * What a scan cost. The per-MTok prices are stored alongside the token counts on
@@ -175,8 +175,8 @@ export type ScanItem = {
 };
 
 /** The library entry a candidate resolves to, if any. */
-export function ownCopy(db: Db, c: WorkCandidate): ScanCandidate["existing"] {
-  const workId = findExistingWork(db, c);
+export function ownCopy(db: Db, c: WorkCandidate, byKey?: ReturnType<typeof matchKeyFinder>): ScanCandidate["existing"] {
+  const workId = findExistingWork(db, c, byKey);
   if (!workId) return null;
   const [entry] = db.select().from(libraryEntry).where(eq(libraryEntry.workId, workId)).all();
   return entry ? { workId, status: entry.status } : null;
@@ -188,6 +188,7 @@ export function scanBatch(db: Db, batchId: number): {
 } | null {
   const [batch] = db.select().from(importBatch).where(eq(importBatch.id, batchId)).all();
   if (!batch || batch.source !== "photo") return null;
+  const byKey = matchKeyFinder(db);
   const items = db.select().from(importItem)
     .where(eq(importItem.batchId, batchId)).all()
     .map((i) => {
@@ -211,7 +212,7 @@ export function scanBatch(db: Db, batchId: number): {
       } catch {
         unavailable = [];
       }
-      const candidates = parsed.map((c) => ({ ...c, existing: ownCopy(db, c) }));
+      const candidates = parsed.map((c) => ({ ...c, existing: ownCopy(db, c, byKey) }));
       return { id: i.id, status: i.status, workId: i.workId, book, candidates, unavailable };
     });
   return { batch, items };

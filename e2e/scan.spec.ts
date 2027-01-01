@@ -42,19 +42,34 @@ test("login → scan → review → add", async ({ page }) => {
       { selector, width, height },
     );
 
+  // Every preview made has to be let go, or the photos stay in memory until the tab closes.
+  await page.evaluate(() => {
+    const w = window as unknown as { previews: Set<string> };
+    w.previews = new Set();
+    const [create, revoke] = [URL.createObjectURL.bind(URL), URL.revokeObjectURL.bind(URL)];
+    URL.createObjectURL = (o: Blob) => { const url = create(o); if (o.type === "image/jpeg") w.previews.add(url); return url; };
+    URL.revokeObjectURL = (url: string) => { w.previews.delete(url); revoke(url); };
+  });
+  const previews = () => page.evaluate(() => (window as unknown as { previews: Set<string> }).previews.size);
+
   // Choosing an existing photo drives the preview, not just the camera input.
   await pickFile('main input[type="file"]:not([capture])', 1200, 800);
   await expect(page.locator("main button[type=submit]")).toBeEnabled();
+
+  expect(await previews()).toBe(1);
 
   // A 3000px canvas, so the browser genuinely has to resize it down to 2576.
   await pickFile('main input[type="file"][capture="environment"]', 3000, 2000);
 
   // The resize reports its result and the estimates stop reading "—".
   await expect(page.locator("body")).toContainText("2576 × 1717");
+  expect(await previews()).toBe(1);
   await expect(page.locator("main button[type=submit]")).toBeEnabled();
 
   await page.click("main button[type=submit]");
   await page.waitForURL(/\/scan\/\d+\?status=read/);
+  await expect(page.getByRole("heading", { name: /^Scan #/ })).toBeVisible();
+  expect(await previews()).toBe(0);
 
   await expect(page.locator("h1")).toContainText("Scan #");
   await expect(page.locator("body")).toContainText("Ready to add");

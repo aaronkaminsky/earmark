@@ -2,9 +2,10 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { data, redirect } from "react-router";
 import type { RenameProblem } from "../components/RenameNotice";
 import type { Db } from "../db/client.server";
-import { series, work } from "../db/schema";
+import { series, seriesWork, work } from "../db/schema";
 import { getProviders, getSeriesSource } from "../providers/index.server";
 import { encodeUnavailable } from "../providers/outage";
+import { mergeWorks } from "./catalog.server";
 import { handleCompareAction } from "./compare-actions.server";
 import { FOLLOW_STATUSES, getSeriesFollow, setSeriesFollowStatus, type FollowStatus } from "./follows.server";
 import { clearSeriesMatch, hardcoverErrorMessage, resolveSeries, setSeriesManually, unlinkSeries } from "./hardcover-link.server";
@@ -18,7 +19,7 @@ import {
   addWorksToSeries, deleteSeries, mergeSeries, removeWorkFromSeries, setSeriesKind, setWorkPosition,
 } from "./series.server";
 import { deleteWorks, onlyListedIn } from "./screen.server";
-import { deleted, merged, recordUndo } from "./undo.server";
+import { deleted, merged, mergedBooks, recordUndo } from "./undo.server";
 
 function backToSeries(seriesId: number, form: FormData, extraParams?: Record<string, string>): Response {
   const params = new URLSearchParams();
@@ -114,6 +115,15 @@ export async function handleSeriesAction(db: Db, seriesId: number, form: FormDat
       }
       setWorkPosition(db, seriesId, workId, position);
     }
+    return backToSeries(seriesId, form);
+  }
+  if (intent === "merge_copies") {
+    const [keepId, otherId] = ["keepId", "otherId"].map((name) => Number(form.get(name)));
+    const books = db.select({ id: work.id, title: work.title }).from(seriesWork).innerJoin(work, eq(work.id, seriesWork.workId))
+      .where(eq(seriesWork.seriesId, seriesId)).all();
+    const [kept, other] = [keepId, otherId].map((id) => books.find((b) => b.id === id));
+    if (!kept || !other || kept.id === other.id) throw new Response("bad work", { status: 400 });
+    recordUndo(db, { ...mergedBooks([other], kept), path: `/series/${seriesId}` }, () => mergeWorks(db, kept.id, other.id));
     return backToSeries(seriesId, form);
   }
   if (intent === "delete_series") {

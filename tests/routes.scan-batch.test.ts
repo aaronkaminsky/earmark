@@ -607,6 +607,10 @@ test("the review page names statuses in words and still sends their codes", asyn
   const Stub = createRoutesStub([{ id: "batch", path: "/scan/:batchId", Component: route.default as any, loader: () => data }]);
   const html = renderToStaticMarkup(createElement(Stub, { initialEntries: [`/scan/${batchId}`], hydrationData: { loaderData: { batch: data } } }));
   expect(html).toContain("Already in your library — want to read");
+  // A book you already have starts unticked; a new one starts ticked.
+  const tick = (title: string) => html.match(new RegExp(`<input type="checkbox"[^>]*aria-label="Add ${title}"[^>]*>`))![0];
+  expect(tick("Owned Book")).not.toContain("checked=");
+  expect(tick("Ambiguous One")).toContain("checked=");
   const select = html.match(/<select[^>]*aria-label="Status for Ready"[\s\S]*?<\/select>/)![0];
   expect([...select.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual([
     ["read", "Read"], ["in_progress", "In progress"], ["want_to_read", "Want to read"], ["abandoned", "Abandoned"],

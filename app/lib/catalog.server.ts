@@ -18,16 +18,36 @@ import { addWorkToSeries, createSeries } from "./series.server";
 import { nameFits, sameTitle } from "./scan-title";
 import { cleanIsbn, looseDuplicateKey, matchKey, otherIsbnForm } from "./normalize";
 
+type FindByMatchKey = (key: string, skip?: (workId: number) => boolean) => number | null;
+
+const titledWorks = (db: Db) => db.$client.prepare(
+  `SELECT w.id, w.title, c.name FROM work w
+   LEFT JOIN work_creator wc ON wc.work_id = w.id
+   LEFT JOIN creator c ON c.id = wc.creator_id`,
+).all() as { id: number; title: string; name: string | null }[];
+
 export function findWorkByMatchKey(db: Db, key: string, skip: (workId: number) => boolean = () => false): number | null {
-  const rows = db.$client.prepare(
-    `SELECT w.id, w.title, c.name FROM work w
-     LEFT JOIN work_creator wc ON wc.work_id = w.id
-     LEFT JOIN creator c ON c.id = wc.creator_id`,
-  ).all() as { id: number; title: string; name: string | null }[];
-  for (const r of rows) {
+  for (const r of titledWorks(db)) {
     if (matchKey(r.title, r.name ?? undefined) === key && !skip(r.id)) return r.id;
   }
   return null;
+}
+
+/** `findWorkByMatchKey` for many keys: reads the titles once, on the first. Only for as long as no book is added or changed. */
+export function matchKeyFinder(db: Db): FindByMatchKey {
+  let byKey: Map<string, number[]> | null = null;
+  return (key, skip = () => false) => {
+    if (!byKey) {
+      byKey = new Map();
+      for (const r of titledWorks(db)) {
+        const k = matchKey(r.title, r.name ?? undefined);
+        const ids = byKey.get(k);
+        if (ids) ids.push(r.id);
+        else byKey.set(k, [r.id]);
+      }
+    }
+    return byKey.get(key)?.find((id) => !skip(id)) ?? null;
+  };
 }
 
 /** Sources whose ids name a work, not an edition: two different ids from one of them are two different books. */
@@ -90,9 +110,11 @@ function findByIsbns(db: Db, isbns: string[]): number | null {
  * The identity chain `ingestCandidate` uses, without the insert: external id, then
  * isbn, then title+author. Exported so a caller can ask "do we already have this?"
  * — the scan review list has to answer that for every candidate before anything is
- * added, and must not create works as a side effect of asking.
+ * added, and must not create works as a side effect of asking. `byKey` is for a caller with many candidates.
  */
-export function findExistingWork(db: Db, c: WorkCandidate): number | null {
+export function findExistingWork(
+  db: Db, c: WorkCandidate, byKey: FindByMatchKey = (key, skip) => findWorkByMatchKey(db, key, skip),
+): number | null {
   const isbns = c.isbns.map((i) => cleanIsbn(i)).filter((i): i is string => !!i);
   if (c.provider === LIBRARY) {
     const [own] = db.select({ id: work.id }).from(work).where(eq(work.id, Number(c.externalId))).all();
@@ -101,7 +123,7 @@ export function findExistingWork(db: Db, c: WorkCandidate): number | null {
   return (
     findByExternalId(db, c.provider, c.externalId) ??
     findByIsbns(db, isbns) ??
-    findWorkByMatchKey(db, matchKey(c.title, c.authors[0]), (id) => hasOtherWorkId(db, id, c.provider, c.externalId))
+    byKey(matchKey(c.title, c.authors[0]), (id) => hasOtherWorkId(db, id, c.provider, c.externalId))
   );
 }
 

@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.server";
 import { consumptionEvent, creator, edition, externalId, libraryEntry, series, seriesWork, work, workCreator } from "../db/schema";
+import type { GroupedComparison } from "./series-standing";
 import { combineEntries, combineSeriesLinks, type MergeOutcome, type MergePreview, type WorkSnapshot } from "./merge-entries";
 
 export function workSnapshot(db: Db, workId: number): WorkSnapshot | null {
@@ -59,4 +60,13 @@ export function mergePreview(db: Db, currentId: number, otherId: number): MergeP
     defaultKeepId,
     outcomes: { [current.id]: outcome(current, other), [other.id]: outcome(other, current) },
   };
+}
+
+/** For each series entry that several of your books match, a preview of merging the first of them with each other one. */
+export function copyPreviews(db: Db, compare: GroupedComparison | null): MergePreview[] {
+  return (compare?.groups ?? []).flatMap((g) => g.rows).flatMap((row) => {
+    if (row.kind !== "duplicate") return [];
+    const [first, ...others] = row.works;
+    return others.map((w) => mergePreview(db, first.workId, w.workId)).filter((p) => p !== null);
+  });
 }

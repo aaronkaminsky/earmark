@@ -37,7 +37,7 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **Suggested follows, temporary hide.** Dismissing a suggestion already hides it for good (PR #46). Suggestions now live only in Tidy up's collapsible section, so only hiding a suggestion for a while remains.
 - **Hardcover series 2b, slice 3: cleanup tools — reshaped by the 2026-12-14 audit** (`docs/audits/2026-12-14-data-and-ui-audit.md`). Drop "apply all Hardcover numbers" (for comics it would write wrong issue-based numbers in bulk), "clear old suggestions" (0 pending) and "rename to Hardcover's name" (four cases; manual rename exists). Keep merge-through-preview as the fix behind "Same number twice" below, and the "Needs review" worklist as a "needs attention" mark on the Series list driven by Tidy's data-gap checks.
 - **(Low priority) Find books by theme.** Books have up to six tags in `work.subjects` since 2026-12-22, shown on the book page but not indexed or filterable. The user said on 2026-12-22 that searching by subject is unlikely to be useful to them.
-- **Rating sort on the library table.** Sorting is limited to title, author, series, and updated (the `sortCol` map in `app/lib/search.server.ts`). Ratings and notes were unused (0 of 861 entries in 2026-09) because a rating you cannot sort or filter by has nowhere to surface. The star input shipped in UI refresh slice 2; the sort is what's left.
+- **(Waiting) Rating sort on the library table.** Sorting is limited to title, author, series, and updated (the `sortCol` map in `app/lib/search.server.ts`). Nothing had a rating when last counted (2026-12-30), so there is nothing to sort by: pick this up once ratings are in use.
 - **Run the app off the laptop, reachable securely from my phone anywhere.** Today it runs on the laptop, and a phone reaches it anywhere through Tailscale while the laptop is on and awake. Wanted: always on, without exposing private data. A cheap home server is an option if it has other uses too; compare it with a small hosted machine, and a private network (e.g. Tailscale) with a public HTTPS address. Has to cover HTTPS, login hardening for anything public, moving the database and backups, and running the scheduled jobs there (the Docker image has no `scripts/` or `tsx`). Raised by the user 2026-12-22. First step 2026-12-24: private access to the laptop with Tailscale (`APP_URL`, `scripts/install-app-agent.sh`, README "Reaching it from your phone anywhere"); still open is a permanent home, once that has been tried for a while.
 - **Add books by photograph — remaining slices.** Design: `docs/superpowers/specs/2026-08-13-photo-book-capture-design.md` (slices 1a and 1b are done).
   - **Slice 2 — per-book crops.** Request a bounding box per spine, validate it against the image bounds, and render a CSS crop beside each review row. Split out because boxes are the least reliable part of the extraction and shouldn't gate the feature.
@@ -48,16 +48,10 @@ We could brainstorm other ways to add ongoing content to make it easy to keep up
 - **(Possible)** show covers in the series page's Hardcover comparison list; the data is already fetched.
 - **(Possible, after living with Now polish phase 1)** record book-detail edits (title, author, series, merges) in `library_entry_change`, so Recently changed can tell a series or title change from a status change.
 - **(Possible) Fill collection contents from Open Library.** Pre-tick a collection's checklist from an Open Library `table_of_contents` when one exists, for review — worth it once the library has more story collections. Parked from 2b slice 1b.
-- **Series problem panel, slice 2: Merge inside the "two books on one entry" panel**, using the work page's merge preview.
 
 
 ### Bugs and tech debt
 
-- **`seriesAuthors` takes only the top 3 authors per series,** so a series with more than three credited authors won't search all of them (`app/lib/releases.server.ts`).
-- **Photo capture follow-ups:**
-  - **`scanBatch`'s duplicate check is N+1 over a full table scan.** For every candidate of every item, `scanBatch` (`app/lib/scan.server.ts`) calls `findExistingWork`, which falls through to `findWorkByMatchKey` — and that pulls the entire `work × work_creator × creator` join into JS (`app/lib/catalog.server.ts:10`). A 40-book batch with two candidates each is ~80 full-table scans on every load of `/scan/:batchId`. Fine at the current library size; the fix when it bites is to resolve the whole batch's candidates in one pass.
-  - **The scan preview leaks one blob URL per pick-and-submit.** `app/routes/_app.scan.tsx` revokes the previous object URL when you choose another photo, but has no unmount cleanup. One small JPEG per scan — worth a `useEffect` cleanup next time that component is open.
-  - **The "already in your library" scan row has no rendering coverage.** Its grouping is tested at the loader (`tests/routes.scan-batch.test.ts`), but the unchecked-by-default checkbox and the status badge are verified by nothing, and `FIXTURE_VISION` never produces an owned row. Fix with a fixture that seeds one of its three books into the library before scanning.
 - **Library data quality** (as of 2026-12-25):
   - 575 of 1,090 works are in no series, and 76 of 515 series links have no `position`. Many nulls are deliberate (standalones, story collections, unreleased titles, SJPL records missing volume numbers, and Dragaera's Khaavren sub-sequence, which a single `position` column cannot express).
   - 12 works have no creator row at all, which is why the series picker still matches on title as well as author. The tool to fix them exists on the work page; using it is a separate pass.
@@ -89,6 +83,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 - **A Borrow search on BiblioCommons leaves out subtitles and volume labels,** so a volume's link can list its siblings too. Libraries word those differently, and a strict search would find nothing.
 - **Export leaves out the episode bookmark and episode counts.**
 - **The line left by an add or a first follow has no Undo.** Background lookups start writing on the new book or follow at once, and Undo leaves alone whatever has changed since. The line's Open leads to it instead.
+- **The author search for a series asks for its three most credited authors only** (`seriesAuthors` in `app/lib/releases.server.ts`). It is used only when Hardcover can't answer for the series, and each further author is another request to every source.
 
 ### Watch for recurrence
 
@@ -100,6 +95,7 @@ Not planned work. Kept so a future change doesn't rediscover them the hard way.
 
 Newest first. Details are in the linked spec, the PR, and git history.
 
+- 2027-01-01 — **Merge in the series page's problem panel, and scan follow-ups:** "Two books in your library both match this entry" has "Merge A and B…", with the book page's preview and choice of which to keep; it stays on the series page, and Undo returns there. The scan review reads the library's titles once rather than once per candidate. The Scan page lets its preview photo go when you leave. A test covers owned books starting unticked.
 - 2026-12-31 — **Shorter wait for a busy source, and the Volumes/Issues switch stays:** a button press that meets a rate limit tries once more after 2 seconds instead of for 40; background jobs and scan or import batches still wait it out. The switch no longer disappears when Hardcover rejects the token, as long as the comparison is saved.
 - 2026-12-30 — **Library shortcut:** a want-to-read book has a Borrow link in the Library list too, Up next's names the author, and a BiblioCommons library is searched by title and author fields. The hold itself is placed on the library's site.
 - 2026-12-29 — **Seasons without a status:** a season's page has a Not watched button, which clears its status, rating, note and dates and can be undone. A show or a series of films is worded Stop following, not Archive. The Netflix and Prime reviews offer Want to watch.
